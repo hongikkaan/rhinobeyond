@@ -3,7 +3,7 @@ import asyncio
 import pytest
 
 from offline_rhino import (
-    ATTACH, DETACH, EXECUTE, OBSERVE, RECOVER, OfflineRhino, broker_for, rejected, value,
+    ATTACH, DETACH, EXECUTE, OBSERVE, RECOVER, Execution, OfflineRhino, broker_for, rejected, value,
 )
 from project import STORAGE_PROTOCOL, read_json, write_json
 
@@ -15,6 +15,26 @@ FIRST_REPLY_SECONDS = 0.25
 def execution_root(tmp_path_factory):
     # Leave space for the journal's full identifiers and atomic-write suffix.
     return tmp_path_factory.mktemp("e")
+
+
+def test_compact_receipts_fit_deep_generation_and_preserve_completion(execution_root):
+    # Former staging name had 37 extra characters, reaching 262 UTF-16 units.
+    sample = execution_root / "한" / ("a" * 32) / ("rc-" + "b" * 12) / "request.json"
+    padding = max(0, 225 - len(str(sample).encode("utf-16-le")) // 2)
+    root = execution_root / ("한" + "x" * padding)
+    binding = dict(token="a" * 32, call_root=root, pid=1, process_start_ticks="1",
+                   document_serial=1, model_path=str(execution_root / "model.3dm"))
+    execution = Execution(binding, publish=True)
+    manifest = execution.directory / "request.json"
+    assert read_json(manifest)["request_id"] == execution.request_id
+    execution.finish({"answer": 42})
+    completion = execution.directory / "complete.json"
+    original = completion.read_bytes()
+    with pytest.raises(FileExistsError):
+        execution.finish({"answer": 0})
+    assert completion.read_bytes() == original
+    assert read_json(execution.directory / "result.json") == {"answer": 42}
+    assert not list(execution.directory.glob("*.new"))
 
 
 def test_cancel_before_dispatch_keeps_session_usable(execution_root):
@@ -47,6 +67,8 @@ def test_timeout_recovers_exact_result_and_fences_until_worker_returns(execution
             initial = await value(broker, EXECUTE, connection_id=connection_id, code="result = 42")
             execution = target.worker.execution
             assert initial["request_id"] == execution.request_id and not initial["completed"]
+            assert target.reservation == target.worker.caller_request_id
+            assert target.reservation and target.reservation != execution.request_id
             args = {"request_id": execution.request_id, "connection_id": connection_id}
             blocked = await rejected(broker, "script_02-run_rhino", connection_id=connection_id,
                                      language="command", script="_Cancel")
@@ -56,6 +78,7 @@ def test_timeout_recovers_exact_result_and_fences_until_worker_returns(execution
 
             durable = await value(broker, RECOVER, **args)
             assert durable["completed"] and durable["result"] == expected
+            assert target.reservation == target.worker.caller_request_id
             await rejected(broker, OBSERVE, connection_id=connection_id)
             await rejected(broker, RECOVER, **{**args, "connection_id": "a" * 32})
 
@@ -63,6 +86,7 @@ def test_timeout_recovers_exact_result_and_fences_until_worker_returns(execution
             await target.worker.returned.wait()
             observed = await value(broker, RECOVER, **args)
             assert observed["completed"] and observed["result"] == expected
+            assert target.reservation is None
             assert (await value(broker, OBSERVE, connection_id=connection_id))["model"] == "drawing.3dm"
 
         async with broker_for(data, [target]) as restarted:

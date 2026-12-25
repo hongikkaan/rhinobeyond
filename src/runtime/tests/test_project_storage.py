@@ -10,6 +10,7 @@ from uuid import uuid4
 
 import pytest
 from fastmcp import Client, FastMCP
+from mcp.shared.exceptions import MCPError
 
 from almond_mcp.scene.tools import register as register_scenes
 from almond_mcp.retrieval_store import AlmondStore
@@ -932,3 +933,41 @@ def test_same_model_write_gate_serializes_concurrent_waiters_and_times_out(tmp_p
         asyncio.run(run_timeout())
     assert time.monotonic() - t0 >= 0.10
 
+
+
+@pytest.mark.parametrize("block_finish", [False, True])
+def test_operation_publication_failure_never_replays_work(tmp_path, monkeypatch, block_finish):
+    calls = []
+    readers = []
+    old_temp = os.environ["TEMP"]
+
+    async def observe() -> dict:
+        calls.append("invoked")
+        readers.append(path.open("rb"))
+        return {"value": 1}
+
+    _, paths, runtime, server = _make_runtime_server(
+        tmp_path, "Scope.3dm", "A", store=None, monkeypatch=monkeypatch,
+        tools=[("scene_04-get", observe)],
+    )
+    runtime.workspace = None
+    path = Path(paths["session_dir"]) / "operation.json"
+    write_json(path, {"state": "previous"})
+    if not block_finish:
+        readers.append(path.open("rb"))
+
+    async def run():
+        async with Client(server) as client:
+            with pytest.raises(MCPError, match="Internal server error"):
+                await client.call_tool("scene_04-get", {})
+
+    try:
+        asyncio.run(run())
+    finally:
+        for reader in readers:
+            reader.close()
+    assert calls == (["invoked"] if block_finish else [])
+    assert read_json(path)["state"] == ("running" if block_finish else "previous")
+    assert runtime.unconfirmed is block_finish
+    assert not runtime.operation_active and os.environ["TEMP"] == old_temp
+    assert not list(path.parent.glob("operation.json.new-*"))

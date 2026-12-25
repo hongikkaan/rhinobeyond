@@ -36,6 +36,7 @@ from mcp.types import TextContent
 from project import (FileLease, LOCK_WAIT_SECONDS, STORAGE_PROTOCOL, serial_gate, read_binding,
                      read_json, verify_process, write_json)
 from native_request import RequestBatch
+from operation_record import OperationRecord
 
 
 # These reviewed tools use the native bridge and files without reading the
@@ -398,6 +399,7 @@ class ProjectRuntime(Middleware):
         self.work_scope = ContextVar("almond_workspace_" + args.token, default=None)
         self.serial = asyncio.Lock()
         self.worker = read_json(Path(locations["session_dir"]) / "worker.json")
+        self.record = OperationRecord(locations["session_dir"], args.token, self.worker)
         self.last = {"pending": False, "uncertain": False, "operation_id": None}
         self.unconfirmed = False
         self.workspace = None
@@ -479,18 +481,7 @@ class ProjectRuntime(Middleware):
                 and not state.get("uncertain")):
             # Only exact external completion may reconcile external uncertainty.
             # Native acknowledgement loss remains latched in RequestBatch.
-            operation_path = Path(self.locations["session_dir"]) / "operation.json"
-            operation = read_json(operation_path)
-            if (operation.get("token") == self.args.token
-                    and operation.get("operation_id") == state.get("operation_id")):
-                operation["state"] = "completed"
-                operation.pop("native_uncertain", None)
-                operation.pop("external_uncertain", None)
-                write_json(operation_path, operation)
-                if operation.get("artifact_write"):
-                    operation_path.with_name("artifact-write.json").unlink(missing_ok=True)
-            else:
-                raise RuntimeError("Execution recovery does not match the owned operation.")
+            self.record.reconcile(state.get("operation_id"))
             self.unconfirmed = False
             self.last = state
         if isinstance(result, dict):
@@ -547,13 +538,10 @@ class ProjectRuntime(Middleware):
         if state.get("external_uncertain") and not rhinocode_settled(session_dir):
             return False
         try:
-            operation = read_json(session_dir / "operation.json")
+            operation = self.record.current(state.get("operation_id"))
         except (OSError, ValueError):
             operation = None
-        if (isinstance(operation, dict)
-                and operation.get("token") == self.args.token
-                and operation.get("operation_id") == state.get("operation_id")
-                and operation.get("external_uncertain") is True
+        if (operation is not None and operation.get("external_uncertain") is True
                 and not rhinocode_settled(session_dir)):
             return False
         return True
@@ -568,22 +556,7 @@ class ProjectRuntime(Middleware):
             return False
         if not self._native_drained() or not self._external_settled():
             return False
-        session_dir = Path(self.locations["session_dir"])
-        operation_path = session_dir / "operation.json"
-        try:
-            operation = read_json(operation_path)
-        except (OSError, ValueError):
-            operation = None
-        op_id = self.last.get("operation_id")
-        if (isinstance(operation, dict)
-                and operation.get("token") == self.args.token
-                and (not op_id or operation.get("operation_id") == op_id)):
-            operation["state"] = "completed"
-            operation.pop("native_uncertain", None)
-            operation.pop("external_uncertain", None)
-            write_json(operation_path, operation)
-            if operation.get("artifact_write"):
-                operation_path.with_name("artifact-write.json").unlink(missing_ok=True)
+        self.record.reconcile(self.last.get("operation_id"), native_drain=True)
         self.unconfirmed = False
         self.last = {
             **self.last,
@@ -751,18 +724,13 @@ class ProjectRuntime(Middleware):
             raise cancellation
         return result
 
-    async def _finish_operation(self, operation_id, batch, operation_path, operation):
-        self.last = await self._completion(operation_id, batch)
+    async def _finish_operation(self, batch, operation):
+        evidence = await self._completion(operation["operation_id"], batch)
         if operation.get("caller_request_id"):
-            self.last["caller_request_id"] = operation["caller_request_id"]
-        self.unconfirmed = self.last["uncertain"]
-        operation["state"] = "unconfirmed" if self.unconfirmed else "completed"
-        if self.unconfirmed:
-            operation["native_uncertain"] = bool(self.last.get("native_uncertain", True))
-            operation["external_uncertain"] = bool(self.last.get("external_uncertain", False))
-        write_json(operation_path, operation)
-        if operation["artifact_write"]:
-            write_json(operation_path.with_name("artifact-write.json"), operation)
+            evidence["caller_request_id"] = operation["caller_request_id"]
+        self.record.finish(operation, evidence)
+        self.last = evidence
+        self.unconfirmed = evidence["uncertain"]
 
     async def on_call_tool(self, context, call_next):
         from almond_mcp.public_names import internal_tool_name
@@ -935,21 +903,8 @@ class ProjectRuntime(Middleware):
                     "change_ontological_holon_membership"} and not args.get("expected_model_path"):
             args["expected_model_path"] = self.locations["model_path"]
         message = context.message.model_copy(update={"arguments": args})
-        operation_path = Path(self.locations["session_dir"]) / "operation.json"
-        operation = {
-            "schema": "almond-operation", "storage_protocol": 2,
-            "token": self.args.token, "operation_id": operation_id,
-            "model_path": _model_key(self.locations["model_path"]),
-            "worker_pid": self.worker["pid"],
-            "worker_start_ticks": self.worker["process_start_ticks"],
-            "temp": str(operation_dir), "state": "running",
-            "artifact_write": artifact_write,
-        }
-        if caller_request_id:
-            operation["caller_request_id"] = caller_request_id
-        write_json(operation_path, operation)
-        if operation["artifact_write"]:
-            write_json(operation_path.with_name("artifact-write.json"), operation)
+        operation = self.record.begin(operation_id, _model_key(self.locations["model_path"]),
+                                      operation_dir, artifact_write, caller_request_id)
         self.last = {"pending": True, "uncertain": False, "operation_id": operation_id}
         if caller_request_id:
             self.last["caller_request_id"] = caller_request_id
@@ -978,7 +933,7 @@ class ProjectRuntime(Middleware):
                 cleanup_cancellation = None
                 try:
                     _, cleanup_cancellation = await self._settle(
-                        self._finish_operation(operation_id, batch, operation_path, operation))
+                        self._finish_operation(batch, operation))
                 except BaseException:
                     self.unconfirmed = True
                     self.last = {"pending": True, "uncertain": True, "operation_id": operation_id}
@@ -997,8 +952,7 @@ class ProjectRuntime(Middleware):
                         else:
                             os.environ[key] = value
                 if not self.unconfirmed:
-                    if operation["artifact_write"]:
-                        operation_path.with_name("artifact-write.json").unlink(missing_ok=True)
+                    self.record.release_marker(operation)
                     if not batch.snapshot()["retain_files"]:
                         remove_owned_tree(operation_dir, Path(self.locations["temp"]))
                 if cleanup_cancellation is not None:

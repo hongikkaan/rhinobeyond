@@ -85,6 +85,34 @@ class Invocation:
     worker_result: types.CallToolResult | None = None
 
 
+@dataclass(frozen=True)
+class Reservation:
+    """Pair control calls by ID. A timeout keeps the reservation until proven recovery."""
+
+    conn: object
+    request_id: str
+
+    async def end(self):
+        await self.conn.control.request("end", session_token=self.conn.token, request_id=self.request_id)
+        self.conn.in_flight = False
+
+    async def admit(self, invocation, deadline, check_binding):
+        conn = self.conn
+        conn.in_flight = True
+        await conn.control.request("begin", session_token=conn.token, request_id=self.request_id)
+        admitted = False
+        try:
+            if conn.watch_again and not invocation.abandoned and not conn.closing and conn.state == "ready":
+                conn.watch_again = False
+                await check_binding(conn)
+            admitted = (not invocation.abandoned and not conn.closing and conn.state == "ready"
+                        and (deadline is None or asyncio.get_running_loop().time() < deadline))
+            return admitted
+        finally:
+            if not admitted:
+                await self.end()
+
+
 class ExecutionInvocations:
     """Operate an already selected connection through narrow lifecycle ports."""
 
@@ -108,6 +136,13 @@ class ExecutionInvocations:
     def _current(state, caller_request_id):
         return (state.get("caller_request_id") == caller_request_id
                 and _identity(state.get("operation_id")))
+
+    def _retain_current(self, reservation, state, scripted):
+        if state is None or not self._cli_only(state):
+            return False
+        if scripted and not self._current(state, reservation.request_id):
+            return False
+        return self._retain_cli(reservation.conn, reservation.request_id)
 
     def _temp_receipt(self, result, state, reservation_id):
         if (state.get("native_uncertain") is not True or state.get("operation_active") is not False
@@ -172,6 +207,11 @@ class ExecutionInvocations:
             value["timed_out"] = True
         return json_result(value, name)
 
+    async def _read_disconnected(self, conn, arguments):
+        value = await self._read(conn, arguments)
+        value.update(connection_state=conn.state, requires_reconnect=True)
+        return json_result(value, GET_EXECUTION)
+
     async def recover_execution(self, conn, arguments):
         active_call = conn.retained_call is not None and not conn.retained_call.done()
         state = None
@@ -179,9 +219,7 @@ class ExecutionInvocations:
             try:
                 state = await asyncio.wait_for(conn.worker.state(), RECOVERY_TIMEOUT)
             except Exception:
-                value = await self._read(conn, arguments)
-                value.update(connection_state=conn.state, requires_reconnect=True)
-                return json_result(value, GET_EXECUTION)
+                return await self._read_disconnected(conn, arguments)
             if active_call or state.get("operation_active"):
                 # script03 in the worker shares the running tool's serial gate.
                 # Files can be observed without releasing its TEMP/DB ownership.
@@ -198,9 +236,7 @@ class ExecutionInvocations:
             value = result_dict(result)
             state = await asyncio.wait_for(conn.worker.state(), RECOVERY_TIMEOUT)
         except Exception:
-            value = await self._read(conn, arguments)
-            value.update(connection_state=conn.state, requires_reconnect=True)
-            return json_result(value, GET_EXECUTION)
+            return await self._read_disconnected(conn, arguments)
         settled_call = conn.retained_call is None or conn.retained_call.done()
         if (conn.state == "recovering" and not conn.closing and settled_call
                 and not state.get("operation_active") and not state.get("pending")
@@ -209,9 +245,7 @@ class ExecutionInvocations:
                 await self.check_binding(conn)
                 if conn.closing or conn.state != "recovering":
                     raise RuntimeError("Connection changed while recovery was checking the binding.")
-                await conn.control.request("end", session_token=conn.token,
-                                           request_id=conn.recovery_request_id)
-                conn.in_flight = False
+                await Reservation(conn, conn.recovery_request_id).end()
                 if not conn.closing and conn.state == "recovering":
                     conn.state, conn.reason = "ready", ""
                     conn.recovery_request_id = ""
@@ -287,9 +321,7 @@ class ExecutionInvocations:
     async def invoke_locked(self, conn, name, arguments, invocation, *, deadline=None):
         if name == GET_EXECUTION:
             if conn.closing:
-                value = await self._read(conn, arguments)
-                value.update(connection_state=conn.state, requires_reconnect=True)
-                return json_result(value, name)
+                return await self._read_disconnected(conn, arguments)
             return await self.recover_execution(conn, arguments)
         if invocation.abandoned:
             raise RuntimeError("Caller stopped while this request was queued. No Rhino request was sent.")
@@ -311,53 +343,22 @@ class ExecutionInvocations:
         scripted = name in SCRIPT_TOOLS
         if scripted and deadline is None:
             deadline = asyncio.get_running_loop().time() + self.call_timeout
-        reservation_id = uuid4().hex
-        conn.in_flight = True
+        reservation = Reservation(conn, uuid4().hex)
         try:
-            await conn.control.request("begin", session_token=conn.token, request_id=reservation_id)
-            if (conn.watch_again and not invocation.abandoned and not conn.closing
-                    and conn.state == "ready"):
-                conn.watch_again = False
-                try:
-                    await self.check_binding(conn)
-                except Exception:
-                    await conn.control.request("end", session_token=conn.token, request_id=reservation_id)
-                    conn.in_flight = False
-                    raise
-            stop_before_dispatch = (invocation.abandoned or conn.closing or conn.state != "ready"
-                                    or (scripted and asyncio.get_running_loop().time() >= deadline))
-            if stop_before_dispatch:
-                await conn.control.request("end", session_token=conn.token, request_id=reservation_id)
-                conn.in_flight = False
+            admitted = await reservation.admit(invocation, deadline, self.check_binding)
         except BaseException as exc:
             await self._fail(conn, str(exc) or "Rhino reservation could not be confirmed.")
             raise
-        if stop_before_dispatch:
+        if not admitted:
             raise RuntimeError("Caller stopped or its first-response budget expired before Rhino execution began.")
 
         invocation.worker_dispatched = True
+        reservation_id = reservation.request_id
         try:
             if scripted:
-                task = asyncio.create_task(conn.worker.call(name, arguments, caller_request_id=reservation_id))
-                task.add_done_callback(self._observe_task)
-                conn.retained_call = task
-                try:
-                    result = await asyncio.wait_for(asyncio.shield(task),
-                        max(0, deadline - asyncio.get_running_loop().time()))
-                except TimeoutError:
-                    if task.done():
-                        result = task.result()
-                    else:
-                        try:
-                            return await self._pending_result(conn, name, reservation_id)
-                        except Exception as exc:
-                            if task.done():
-                                result = task.result()
-                            else:
-                                reason = ("The first response wait ended, but exact current execution recovery is unavailable. "
-                                          "The outcome is unknown; do not repeat the Rhino work. " + str(exc))
-                                await self._fail(conn, reason)
-                                return error_result(reason)
+                result, retained = await self._wait_for_script(reservation, name, arguments, deadline)
+                if retained:
+                    return result
             else:
                 identity = ({"caller_request_id": reservation_id}
                             if name == SET_WORKING and arguments.get("cleanup_temp") else {})
@@ -365,9 +366,7 @@ class ExecutionInvocations:
             invocation.worker_result = result
             state = await conn.worker.state()
             if state.get("pending") or state.get("uncertain"):
-                if (self._cli_only(state) and not conn.closing
-                        and (not scripted or self._current(state, reservation_id))):
-                    self._retain_cli(conn, reservation_id)
+                if self._retain_current(reservation, state, scripted):
                     return result
                 reason = "Rhino execution outcome is unconfirmed. Do not repeat the operation automatically."
                 # Fence Rhino even when this call's worker reply proves the Plan selection save.
@@ -378,8 +377,7 @@ class ExecutionInvocations:
             if invocation.abandoned and self._cli_only(state) and not conn.closing:
                 self._retain_cli(conn, reservation_id)
                 return result
-            await conn.control.request("end", session_token=conn.token, request_id=reservation_id)
-            conn.in_flight = False
+            await reservation.end()
             if scripted:
                 conn.retained_call = None
             return result
@@ -388,9 +386,29 @@ class ExecutionInvocations:
             if not conn.closing:
                 with suppress(Exception):
                     state = await conn.worker.state()
-            if (state is not None and self._cli_only(state) and not conn.closing
-                    and (not scripted or self._current(state, reservation_id))):
-                self._retain_cli(conn, reservation_id)
+            if self._retain_current(reservation, state, scripted):
                 raise RuntimeError(conn.reason) from exc
             await self._fail(conn, str(exc) or "Caller canceled while Rhino might still be executing.")
             raise
+
+    async def _wait_for_script(self, reservation, name, arguments, deadline):
+        """Return (reply, retained). Never start another task to recover a late reply."""
+        conn = reservation.conn
+        task = asyncio.create_task(conn.worker.call(name, arguments, caller_request_id=reservation.request_id))
+        task.add_done_callback(self._observe_task)
+        conn.retained_call = task
+        try:
+            result = await asyncio.wait_for(asyncio.shield(task),
+                                            max(0, deadline - asyncio.get_running_loop().time()))
+            return result, False
+        except TimeoutError:
+            if not task.done():
+                try:
+                    return await self._pending_result(conn, name, reservation.request_id), True
+                except Exception as exc:
+                    if not task.done():
+                        reason = ("The first response wait ended, but exact current execution recovery is unavailable. "
+                                  "The outcome is unknown; do not repeat the Rhino work. " + str(exc))
+                        await self._fail(conn, reason)
+                        return error_result(reason), True
+            return task.result(), False

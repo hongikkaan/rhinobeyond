@@ -11,12 +11,11 @@ from contextlib import ExitStack, asynccontextmanager
 import ctypes
 from ctypes import wintypes
 import json
-import os
 from pathlib import Path
 import re
 import sys
-import uuid
 
+from metadata_io import publish_owned, read_snapshot as read_json
 from process_identity import process_start_ticks
 
 
@@ -122,58 +121,9 @@ def connection_paths(model: str | Path, slot: str, token: str, *, create: bool =
                 call_root=str(calls))
 
 
-def read_json(path: str | Path) -> dict:
-    """Read an immutable metadata snapshot without blocking Windows file replacement."""
-    if sys.platform != "win32":
-        return json.loads(Path(path).read_text(encoding="utf-8-sig"))
-    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
-                                  wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
-    kernel.CreateFileW.restype = wintypes.HANDLE
-    kernel.GetFileSizeEx.argtypes = [wintypes.HANDLE, ctypes.POINTER(ctypes.c_longlong)]
-    kernel.GetFileSizeEx.restype = wintypes.BOOL
-    kernel.ReadFile.argtypes = [wintypes.HANDLE, wintypes.LPVOID, wintypes.DWORD,
-                                ctypes.POINTER(wintypes.DWORD), wintypes.LPVOID]
-    kernel.ReadFile.restype = wintypes.BOOL
-    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
-    kernel.CloseHandle.restype = wintypes.BOOL
-    # READ access; share READ|WRITE|DELETE; OPEN_EXISTING. No path is created.
-    handle = kernel.CreateFileW(str(path), 0x80000000, 7, None, 3, 0x80, None)
-    if handle == ctypes.c_void_p(-1).value:
-        raise OSError(ctypes.get_last_error(), f"Cannot read connection metadata: {path}")
-    try:
-        size = ctypes.c_longlong()
-        if not kernel.GetFileSizeEx(handle, ctypes.byref(size)):
-            raise OSError(ctypes.get_last_error(), "Cannot size connection metadata.")
-        if not 0 <= size.value <= 1024 * 1024:
-            raise ValueError("Connection metadata exceeds the 1 MiB limit.")
-        buffer = ctypes.create_string_buffer(size.value)
-        count = wintypes.DWORD()
-        if not kernel.ReadFile(handle, buffer, size.value, ctypes.byref(count), None):
-            raise OSError(ctypes.get_last_error(), "Cannot read connection metadata.")
-        if count.value != size.value:
-            raise RuntimeError("Connection metadata was truncated.")
-        value = json.loads(buffer.raw.decode("utf-8-sig"))
-        if not isinstance(value, dict):
-            raise ValueError("Connection metadata must be an object.")
-        return value
-    finally:
-        kernel.CloseHandle(handle)
-
-
 def write_json(path: str | Path, value: dict) -> None:
-    """Publish owned metadata atomically; unrelated generations use different paths."""
-    path = Path(path)
-    temporary = path.with_name(path.name + ".new-" + uuid.uuid4().hex)
-    try:
-        with temporary.open("x", encoding="utf-8", newline="\n") as stream:
-            json.dump(value, stream, ensure_ascii=True, indent=2)
-            stream.write("\n")
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, path)
-    finally:
-        temporary.unlink(missing_ok=True)
+    """General metadata has no implicit retry or claim replay."""
+    publish_owned(path, value)
 
 
 class FileLease:

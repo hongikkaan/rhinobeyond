@@ -38,6 +38,8 @@ def source_paths(engine: Path) -> dict[str, Path]:
         "external_session_close": ROOT / "session_close.py",
         "tool_declarations": CHECKOUT / "TOOL-DECLARATIONS-CURRENT.md",
         "project": engine / "project.py",
+        "metadata_io": engine / "metadata_io.py",
+        "operation_record": engine / "operation_record.py",
         "process_identity": engine / "process_identity.py",
         "entry": engine / "mcp_server.py",
         "document_session": engine / "document_session.py",

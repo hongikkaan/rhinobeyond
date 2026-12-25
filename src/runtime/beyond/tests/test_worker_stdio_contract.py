@@ -11,17 +11,20 @@ from beyond_host import Worker
 from fixtures import worker_stdio
 
 
-def test_edited_declaration_blocks_connection(monkeypatch, tmp_path):
-    declaration = host_runtime.CHECKOUT / "TOOL-DECLARATIONS-CURRENT.md"
+def test_edited_contract_or_worker_source_blocks_connection(monkeypatch):
     catalog = host_runtime.load_catalog()
-    revised = tmp_path / declaration.name
-    revised.write_bytes(declaration.read_bytes() + b"\nUpdated description.\n")
     read_bytes = Path.read_bytes
-    # Redirect only this source read so an existing checkout stays untouched.
-    monkeypatch.setattr(Path, "read_bytes", lambda path: read_bytes(revised if path == declaration else path))
-    with pytest.raises(RuntimeError, match="TOOL-DECLARATIONS-CURRENT.md changed") as changed_exc:
-        host_runtime.check_contract(catalog)
-    assert "Do not bypass via ad-hoc subprocess or shell scripts; start a new client session before connecting." in str(changed_exc.value)
+    for source in (host_runtime.CHECKOUT / "TOOL-DECLARATIONS-CURRENT.md",
+                   host_runtime.DOCUMENT_RUNTIME / "metadata_io.py",
+                   host_runtime.DOCUMENT_RUNTIME / "operation_record.py"):
+        # Simulate one edit after startup without touching another worker's checkout.
+        with monkeypatch.context() as patch:
+            revised = read_bytes(source) + b"\n# Changed after startup.\n"
+            patch.setattr(Path, "read_bytes", lambda path: revised if path == source else read_bytes(path))
+            with pytest.raises(RuntimeError) as changed_exc:
+                host_runtime.check_contract(catalog)
+            assert f"Tool source {source.name} changed" in str(changed_exc.value)
+            assert "Do not bypass via ad-hoc subprocess or shell scripts; start a new client session before connecting." in str(changed_exc.value)
 
     stale_catalog = {**catalog, "sources": {k: v for k, v in catalog["sources"].items() if k != "tool_declarations"}}
     with pytest.raises(RuntimeError, match="Tool source inventory changed") as inventory_exc:

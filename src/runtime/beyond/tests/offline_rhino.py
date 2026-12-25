@@ -4,13 +4,14 @@ import asyncio
 from contextlib import asynccontextmanager
 import hashlib
 import json
+import os
 from types import SimpleNamespace
 from uuid import uuid4
 
 from beyond_host import Broker
 from execution_invocation import json_result
 from project import connection_paths, write_json
-from rhinocode import execution_directory
+from rhinocode import _write_request, execution_directory
 
 
 OBSERVE = "context_04-get_project_info"
@@ -194,17 +195,36 @@ class Execution:
         self.directory = execution_directory(binding["call_root"], journal)
         if publish:
             self.directory.mkdir(parents=True)
-            write_json(self.directory / "request.json", journal)
+            _write_request(self.directory / "request.json", journal)
 
     def finish(self, result):
         payload = json.dumps(result).encode("utf-8")
-        (self.directory / "result.json").write_bytes(payload)
-        write_json(self.directory / "complete.json", dict(
+        self._publish_once("result.json", payload)
+        receipt = dict(
             self.identity, schema="almond-rhinocode-completion", version=1, layout="compact-v1",
             status="success", mutation_state="completed", execution_complete=True,
             result_available=True, result_bytes=len(payload),
             result_sha256=hashlib.sha256(payload).hexdigest(),
-        ))
+        )
+        self._publish_once("complete.json", json.dumps(receipt).encode("utf-8"))
+
+    def _publish_once(self, name, data):
+        """Match the CLI receipt layout without replacing previously published evidence."""
+        target = self.directory / name
+        temporary = self.directory / (name + ".new")
+        stream = temporary.open("xb")
+        moved = False
+        try:
+            with stream:
+                stream.write(data)
+            if os.name == "nt":
+                temporary.rename(target)  # Windows rename refuses an existing target.
+                moved = True
+            else:
+                os.link(temporary, target)
+        finally:
+            if not moved:
+                temporary.unlink(missing_ok=True)
 
 
 class NoWatcher:
