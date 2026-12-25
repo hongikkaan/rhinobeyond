@@ -9,9 +9,11 @@ import json
 from pathlib import Path
 import sys
 import types
-from typing import Literal
+from typing import Literal, get_args
 import tomllib
 from almond_mcp.instruction_text import read_tool_instruction, public_tool_name
+from almond_mcp.modeling_guidance import PolicyName
+from almond_mcp.public_names import internal_tool_name
 
 sys.dont_write_bytecode = True
 from runtime import CATALOG, ENGINE, ROOT, digest, source_paths
@@ -32,6 +34,12 @@ def checked_versions() -> dict[str, str]:
 
 def checked_stub(node: ast.FunctionDef) -> ast.FunctionDef:
     node = copy.deepcopy(node)
+    # Resolve the reviewed argument to literal values before compiling the inert stub.
+    if node.name == "get_policy" and public_tool_name(node) == "context_01-get_policy":
+        for argument in node.args.args:
+            annotation = argument.annotation
+            if argument.arg == "policy" and isinstance(annotation, ast.Name) and annotation.id == "PolicyName":
+                argument.annotation = ast.parse(f"Literal[{get_args(PolicyName)!r}]", mode="eval").body
     allowed = (ast.Name, ast.Load, ast.Subscript, ast.Tuple, ast.BinOp, ast.BitOr, ast.Constant)
     inputs = [a.annotation for a in (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs)]
     for annotation in inputs + [node.returns]:
@@ -51,7 +59,7 @@ def checked_stub(node: ast.FunctionDef) -> ast.FunctionDef:
         for part in ast.walk(annotation):
             if not isinstance(part, allowed):
                 raise ValueError(f"Review annotation in {node.name}: {ast.dump(part)}")
-            if isinstance(part, ast.Name) and part.id not in {"str", "int", "StrictInt", "StrictFloat", "StrictBool", "float", "bool", "list", "dict", "StringListPatch", "Literal"}:
+            if isinstance(part, ast.Name) and part.id not in {"str", "int", "StrictInt", "StrictFloat", "StrictBool", "float", "bool", "list", "dict", "StringListPatch", "Literal", "CreateRequest", "GetRequest", "ListRequest", "UpdateRequest"}:
                 raise ValueError(f"Review annotation name {part.id} in {node.name}")
     for default in [*node.args.defaults, *node.args.kw_defaults]:
         if default is not None:
@@ -74,10 +82,10 @@ def checked_stub(node: ast.FunctionDef) -> ast.FunctionDef:
                     or not isinstance(decorator.args[0], ast.Name)
                     or decorator.args[0].id != "__file__"
                     or not isinstance(decorator.args[1], ast.Constant)
-                    or decorator.args[1].value != public_tool_name(node)
+                    or decorator.args[1].value != internal_tool_name(public_tool_name(node))
                     or not hasattr(node, "_guidance_source")):
                 raise ValueError(f"Unexpected instruction decorator: {node.name}")
-            external_doc = read_tool_instruction(node._guidance_source, public_tool_name(node))
+            external_doc = read_tool_instruction(node._guidance_source, internal_tool_name(public_tool_name(node)))
             continue
         if not (isinstance(decorator, ast.Call) and isinstance(decorator.func, ast.Attribute)
                 and isinstance(decorator.func.value, ast.Name) and decorator.func.value.id == "mcp"
@@ -103,12 +111,12 @@ def checked_stub(node: ast.FunctionDef) -> ast.FunctionDef:
                 call = keyword.value
                 if (not isinstance(call, ast.Call) or not isinstance(call.func, ast.Name)
                         or call.func.id != "public_output_schema" or len(call.args) != 1
-                        or ast.literal_eval(call.args[0]) != public_tool_name(node)
+                        or ast.literal_eval(call.args[0]) != internal_tool_name(public_tool_name(node))
                         or len(call.keywords) != 1 or call.keywords[0].arg != "wrapped"
                         or type(ast.literal_eval(call.keywords[0].value)) is not bool):
                     raise ValueError(f"Review output schema in {node.name}")
                 from almond_mcp.output_contracts import public_output_schema
-                resolved = public_output_schema(public_tool_name(node), ast.literal_eval(call.keywords[0].value))
+                resolved = public_output_schema(internal_tool_name(public_tool_name(node)), ast.literal_eval(call.keywords[0].value))
                 keyword.value = ast.parse(repr(resolved), mode="eval").body
                 continue
             if keyword.arg != "annotations":
@@ -153,6 +161,7 @@ async def generate(engine: Path = ENGINE) -> dict:
     from fastmcp.tools import ToolResult
     from pydantic import StrictInt, StrictFloat, StrictBool
     from almond_mcp.features.planning.updates import StringListPatch
+    from almond_mcp.features.planning.requests import CreateRequest, GetRequest, ListRequest, UpdateRequest
     paths = source_paths(engine)
     sources = {name: digest(path) for name, path in paths.items()}
     functions = collect_tool_functions(paths["server"])
@@ -173,6 +182,10 @@ async def generate(engine: Path = ENGINE) -> dict:
     module.StrictBool = StrictBool
     module.Literal = Literal
     module.StringListPatch = StringListPatch
+    module.CreateRequest = CreateRequest
+    module.GetRequest = GetRequest
+    module.ListRequest = ListRequest
+    module.UpdateRequest = UpdateRequest
     sys.modules[module.__name__] = module
     tree = ast.Module(body=[checked_stub(n) for n in functions], type_ignores=[])
     exec(compile(ast.fix_missing_locations(tree), "<Almond external schemas only>", "exec"), module.__dict__)

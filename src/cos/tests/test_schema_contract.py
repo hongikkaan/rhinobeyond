@@ -3,8 +3,10 @@ import ast
 import copy
 from pathlib import Path
 import sys
+from typing import get_args
 
 import pytest
+from almond_mcp.modeling_guidance import PolicyName
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "src/cos"))
@@ -32,15 +34,15 @@ def get_asset_drawing(asset_id: str) -> dict:
 
 
 def test_literal_public_tool_alias_survives_inert_catalog_generation():
-    source = '@mcp.tool(name="get_phase_plan_step", title="get_phase·plan·step")\ndef get_details(plan_id: str = "") -> str:\n    raise RuntimeError("original body")'
+    source = '@mcp.tool(name="sample_01-get_details", title="Sample·details")\ndef get_details(plan_id: str = "") -> str:\n    raise RuntimeError("original body")'
     node = checked_stub(ast.parse(source).body[0])
-    assert ast.literal_eval(node.decorator_list[0].keywords[0].value) == "get_phase_plan_step"
-    assert ast.literal_eval(node.decorator_list[0].keywords[1].value) == "get_phase·plan·step"
+    assert ast.literal_eval(node.decorator_list[0].keywords[0].value) == "sample_01-get_details"
+    assert ast.literal_eval(node.decorator_list[0].keywords[1].value) == "Sample·details"
     assert "original body" not in ast.unparse(node)
     with pytest.raises(ValueError):
-        checked_stub(ast.parse(source.replace('"get_phase_plan_step"', 'get_name()')).body[0])
+        checked_stub(ast.parse(source.replace('"sample_01-get_details"', 'get_name()')).body[0])
     with pytest.raises(ValueError):
-        checked_stub(ast.parse(source.replace('"get_phase·plan·step"', 'get_title()')).body[0])
+        checked_stub(ast.parse(source.replace('"Sample·details"', 'get_title()')).body[0])
 
 
 def test_list_patch_annotation_is_reviewed_without_importing_the_server():
@@ -52,6 +54,27 @@ def update_step(output_refs: StringListPatch | None = None) -> str:
     assert "StringListPatch" in ast.unparse(node.args.args[0].annotation)
     with pytest.raises(ValueError, match="annotation name"):
         checked_stub(ast.parse(ast.unparse(node).replace("StringListPatch", "UnreviewedType")).body[0])
+
+
+def test_policy_name_annotation_is_reviewed_only_for_the_get_policy_argument():
+    source = '''
+@mcp.tool(name="context_01-get_policy")
+def get_policy(policy: PolicyName = "") -> ToolResult:
+    raise RuntimeError("original body")
+'''
+    node = checked_stub(ast.parse(source).body[0])
+    annotation = node.args.args[0].annotation
+    assert ast.unparse(annotation.value) == "Literal"
+    assert ast.literal_eval(annotation.slice) == get_args(PolicyName)
+    for changed in (
+        source.replace("context_01-get_policy", "context_02-get_other_policy"),
+        source.replace("get_policy(", "other_function("),
+        source.replace("policy: PolicyName", "other: PolicyName"),
+        source.replace("PolicyName", "list[PolicyName]"),
+        source.replace("-> ToolResult", "-> PolicyName"),
+    ):
+        with pytest.raises(ValueError, match="annotation name"):
+            checked_stub(ast.parse(changed).body[0])
 
 
 def test_worker_schema_and_name_mismatch_are_rejected():
@@ -82,6 +105,14 @@ def test_stale_fingerprint_and_package_version_are_rejected(monkeypatch, tmp_pat
     catalog["packages"]["sdk"] = "2"
     with pytest.raises(RuntimeError, match="expects"):
         check_contract(catalog)
+
+
+def test_activity_policy_files_are_part_of_the_external_source_fingerprint():
+    from runtime import ENGINE, PACKAGE, source_paths
+
+    policy_files = set((PACKAGE / "features/guidance/policies").glob("*.md"))
+    assert policy_files
+    assert policy_files <= set(source_paths(ENGINE).values())
 
 
 @pytest.mark.parametrize("name", ["get_rhino_context", "get_objects", "get_object_intersections"])

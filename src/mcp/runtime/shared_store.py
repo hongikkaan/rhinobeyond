@@ -15,8 +15,10 @@ from pathlib import Path
 import tempfile
 import time
 import uuid
+from almond_mcp.features.planning.output import STEP_HANDOFF_FIELDS
 from almond_mcp.managed_paths import project_path, relative_output, relative_path
 from almond_mcp.tool_response import error_payload
+from almond_mcp.public_names import internal_tool_name
 from storage_cleanup import plain_descendant, process_identity_alive, remove_owned_tree, rhinocode_settled
 
 import anyio
@@ -40,11 +42,9 @@ NATIVE_ONLY_TOOLS = frozenset({
 })
 BINDING_TOOLS = frozenset({"worker_state", "get_rhino_execution"})
 FILE_TOOLS = frozenset({"execute_rhino_script", "save_rhino_document", "execute_project_python", "export_structural_report",
-    "export_asset_contract", "get_blender_helper_script", "capture_conditioning_pass",
-    "import_asset_contract", "rename_artifact_folder", "execute_looping", "prepare_drawing_asset",
+    "capture_conditioning_pass", "rename_artifact_folder", "execute_looping", "prepare_drawing_asset",
     "capture_rhino_inspection"})
-OUTPUT_TOOLS = frozenset({"execute_project_python", "export_structural_report", "export_asset_contract",
-                         "get_blender_helper_script", "capture_conditioning_pass"})
+OUTPUT_TOOLS = frozenset({"execute_project_python", "export_structural_report", "capture_conditioning_pass"})
 
 
 def writes_artifacts(name, arguments):
@@ -127,7 +127,7 @@ def validate_artifact_writers(storage: str | Path) -> None:
                 continue
             if not rhinocode_settled(session):
                 raise RuntimeError("An earlier RhinoCode execution has no confirmed completion. "
-                                   "Use get_rhino_execution to retrieve its outcome before writing artifacts.")
+                                   "Use script_03-get_execution tool to retrieve its outcome before writing artifacts.")
             if (native.get("schema") == "almond-native" and native.get("token") == token
                     and native.get("phase") in {"stopped", "faulted"}
                     and native.get("pending") == 0):
@@ -142,13 +142,9 @@ def output_arguments(name: str, arguments: dict, operation_dir: Path, *, relativ
     arguments = dict(arguments)
     fields = {
         "export_structural_report": ("path", operation_dir / "reports" / "structural-validation.md"),
-        "export_asset_contract": ("output_dir", operation_dir / "exchange"),
-        "get_blender_helper_script": ("output_dir", operation_dir / "exchange"),
         "capture_conditioning_pass": ("out_dir", operation_dir / "conditioning"),
     }
     if name not in fields:
-        return arguments
-    if name == "get_blender_helper_script" and str(arguments.get("action", "")).strip().lower() != "export":
         return arguments
     field, target = fields[name]
     if arguments.get(field) and relative_only:
@@ -166,6 +162,10 @@ def public_result(result, name):
     if name == "project_info" or not os.environ.get("ALMOND_PROJECT_ROOT"):
         return result
 
+    preserve_text_fields = (
+        STEP_HANDOFF_FIELDS if name in {"get_planning", "execute_looping", "get_selection_references"} else ()
+    )
+
     def convert(value, *, decode_json=True):
         if isinstance(value, str) and decode_json:
             try:
@@ -177,7 +177,8 @@ def public_result(result, name):
                 # its body are user data, not additional response envelopes.
                 return json.dumps(convert(decoded, decode_json=False), ensure_ascii=False)
         if isinstance(value, dict):
-            converted = {key: convert(item, decode_json=decode_json) for key, item in value.items()}
+            converted = {key: item if key in preserve_text_fields and isinstance(item, str)
+                         else convert(item, decode_json=decode_json) for key, item in value.items()}
             package = value.get("package_dir")
             if (name in {"generate_asset_drawing_views", "get_asset_drawing", "register_drawing_asset", "refresh_asset"}
                     and isinstance(package, str)):
@@ -424,7 +425,7 @@ class ProjectRuntime(Middleware):
             write_json(operation_path.with_name("artifact-write.json"), operation)
 
     async def on_call_tool(self, context, call_next):
-        name = context.message.name
+        name = internal_tool_name(context.message.name)
         if name == "get_rhino_execution":
             async with serial_gate(self.serial, self.queue_timeout):
                 return await call_next(context)
@@ -471,13 +472,12 @@ class ProjectRuntime(Middleware):
                     raise
                 # A legacy Plan path prevents persistence, never the PNG observation.
                 capture_save_error = capture_save_error or str(exc)
-        if name in OUTPUT_TOOLS and (name != "get_blender_helper_script" or str(args.get("action", "")).lower() == "export"):
+        if name in OUTPUT_TOOLS:
             artifact_dir = self.workspace.artifact_path() if self.workspace is not None else operation_dir
             args = output_arguments(name, args, artifact_dir, relative_only=self.workspace is not None, create=False)
         if self.workspace is not None:
             input_fields = {"register_drawing_asset": ("source_3dm", "preparation_job"),
                             "prepare_drawing_asset": ("source_file", "job_dir"),
-                            "import_asset_contract": ("contract_path",),
                             "audit_asset_drawing": ("source_glb",),
                             "generate_asset_drawing_views": ("source_glb",)}
             for field in input_fields.get(name, ()):
@@ -506,18 +506,17 @@ class ProjectRuntime(Middleware):
             value = error_payload(str(exc), error_code="invalid_arguments")
             serialized = json.dumps(value)
             server_context = getattr(context, "fastmcp_context", None)
-            tool = await server_context.fastmcp.get_tool(name) if server_context else None
+            tool = await server_context.fastmcp.get_tool(context.message.name) if server_context else None
             schema = tool.output_schema if tool else None
             structured = {"result": serialized} if (schema or {}).get("x-fastmcp-wrap-result") else value
             return ToolResult(content=[TextContent(type="text", text=serialized)],
                               structured_content=structured, is_error=True)
-        if name in OUTPUT_TOOLS and (name != "get_blender_helper_script" or str(args.get("action", "")).lower() == "export"):
-            output_field = {"export_structural_report": "path", "export_asset_contract": "output_dir",
-                            "get_blender_helper_script": "output_dir", "capture_conditioning_pass": "out_dir"}.get(name)
+        if name in OUTPUT_TOOLS:
+            output_field = {"export_structural_report": "path", "capture_conditioning_pass": "out_dir"}.get(name)
             if output_field and args.get(output_field):
                 target = Path(args[output_field])
                 (target.parent if name == "export_structural_report" else target).mkdir(parents=True, exist_ok=True)
-        if name in {"execute_project_python", "publish_objects_to_chestnut"}:
+        if name == "execute_project_python":
             operation_dir.mkdir(parents=True, exist_ok=False)
         # Bound document expectations are supplied internally. Optional
         # public arguments remain available to standalone consumers.
