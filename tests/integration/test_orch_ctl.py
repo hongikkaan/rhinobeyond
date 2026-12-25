@@ -23,6 +23,27 @@ OBSERVATION = "북측 접근은 가능하나 단차가 있다. 단면에서 폐�
 DRAFT = dict(grounding="V1의 접근 단차", goal="폐관 후 통과 검증", input_refs=["U8.pdf"], feedback="미술관 연결")
 
 
+def test_installed_controller_loads_sibling_from_unrelated_cwd(tmp_path):
+    scripts = tmp_path / "installed" / "scripts"
+    scripts.mkdir(parents=True)
+    for source in (SCRIPT, SCRIPT.with_name("orch_review.py")):
+        (scripts / source.name).write_bytes(source.read_bytes())
+    cwd = tmp_path / "unrelated"
+    cwd.mkdir()
+    (cwd / "orch_review.py").write_text("raise AssertionError('wrong module')", encoding="utf8")
+    python = [sys.executable, "-E", "-s", "-B", "-X", "utf8"]
+    controller = str(scripts / SCRIPT.name)
+    direct = """import importlib.util, sys
+spec = importlib.util.spec_from_file_location("installed_ctl", sys.argv[1])
+ctl = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(ctl)
+ctl.main(["--help"])
+"""
+    for arguments in ([controller, "--help"], ["-c", direct, controller]):
+        result = subprocess.run(python + arguments, cwd=cwd, capture_output=True, encoding="utf8", check=True)
+        assert "dispatch" in result.stdout and "verify" in result.stdout
+
+
 class Project:
     def __init__(self, root, capture):
         self.root, self.capture = root, capture
@@ -111,15 +132,18 @@ class Project:
                 f.truncate(14 * 1024 * 1024)
         self.write_state(self.building() | {"agy_conversation_id": "session"})
 
+    def open_second(self):
+        self.sql("""UPDATE generation_plans SET version_no=2 WHERE plan_id='p';
+                    INSERT INTO plan_versions VALUES('p',2,'V1의 접근 단차','폐관 후 통과 검증','','','',
+                                                     'running','','["U8.pdf"]','[]','');""")
+
     def pdf(self, version=1, *, media=b"595 842"):
         path = self.folder / f"{version:02}" / "study.pdf"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"%PDF-1.4\n1 0 obj << /Type /Page /MediaBox [0 0 " + media + b"] >> endobj\n%%EOF\n")
         relative = path.relative_to(self.model.parent)
-        if version == 2:
-            self.sql("""UPDATE generation_plans SET version_no=2 WHERE plan_id='p';
-                        INSERT INTO plan_versions VALUES('p',2,'V1의 접근 단차','폐관 후 통과 검증','','','',
-                                                         'running','','["U8.pdf"]','[]','');""")
+        if version == 2 and self.building().get("version_no") != 2:
+            self.open_second()
         self.sql(f"""UPDATE plan_versions SET status='running', artifact_dir='{relative.parent.as_posix()}',
                   output_refs_json='["file: {relative.as_posix()}"]' WHERE plan_id='p' AND version_no={version};""")
         return path
@@ -390,11 +414,14 @@ def test_checkpoint_requires_coordinator_review_and_continues_same_session(proje
     p = project
     p.session(25)
     plan_run = p.dispatch()
-    assert "connect_05-close_session" in prompt(plan_run)
+    text = prompt(plan_run)
+    assert "connect_05-close_session" not in text and "script_04-save_document" not in text
+    assert all(x in text for x in ("connect_04-disconnect", "released", "전용", "미확정", "창 유지", "Terminal"))
     reviewed = p.ready(plan_run)
     exec_run = p.execute(reviewed["review_run"])
     exec_prompt = prompt(exec_run)
     assert "STATUS: CHECKPOINT" in exec_prompt and "connect_05-close_session" in exec_prompt
+    assert "script_04-save_document" in exec_prompt and "허가된 작업 창만" in exec_prompt
     assert exec_run["resume_agy_conversation_id"] == "session"
 
     # Worker saves 2.5D bare-plan study, closes Rhino, and returns a checkpoint without final PDF
@@ -432,6 +459,126 @@ def test_checkpoint_requires_coordinator_review_and_continues_same_session(proje
     pdf = p.pdf()
     done = p.finish(manifest(pdf))
     assert done["status"] == "SUBMITTED" and done["pdf_audit"]["page_count"] == 1
+
+
+CHECKPOINT = "SAVE: OK\nSTATUS: CHECKPOINT\nCHECKPOINT: 중간 검토"
+
+
+@pytest.mark.parametrize("with_output", [False, True])
+def test_checkpoint_before_and_after_opening_reviewed_round(project, with_output):
+    p = project
+    p.session(25)
+    first = p.pdf()
+    p.write_state(p.building() | dict(status="SUBMITTED", version_no=1, custom={"keep": 42}))
+    review = p.ready(p.dispatch(), DRAFT)
+    assert "next_version" in prompt(p.execute(review["review_run"]))
+    before = p.finish(CHECKPOINT)
+    assert before["checkpoint"]["version_no"] == 1
+    assert "next_version" in prompt(p.execute(before["review_run"]))
+    if with_output:
+        p.pdf(2)
+    else:
+        p.open_second()
+    opened = p.finish(CHECKPOINT)
+    assert opened["checkpoint"]["version_no"] == 2
+    owner = p.call("handoff", "--to", "codex:second")["owner"]
+    p.execute(opened["review_run"], code=2)
+    p.options[-1] = owner
+    p.execute(before["review_run"], code=2)
+    for pause_again in (True, False):
+        resume = p.execute(p.status()["review_run"])
+        assert "start" in prompt(resume) and "next_version" not in prompt(resume)
+        assert resume["resume_agy_conversation_id"] == "session"
+        if pause_again:
+            assert p.finish(CHECKPOINT)["status"] == "CHECKPOINT_REVIEW"
+    assert p.finish(manifest(p.pdf(2)))["status"] == "SUBMITTED"
+    assert p.building()["custom"] == {"keep": 42}
+    assert first.exists() and not (p.folder / "03").exists()
+
+
+@pytest.mark.parametrize("approved", [None, {"plan_id": "q", "version_no": 2},
+                                      {"plan_id": "p", "version_no": 3}])
+def test_unproven_checkpoint_target_preserves_review(project, approved):
+    p = project
+    p.pdf()
+    p.execute(p.ready(p.dispatch(), DRAFT)["review_run"])
+    review = p.finish(CHECKPOINT)
+    b = p.building()
+    if approved is None:
+        b.pop("approved_proposal_plan")
+    else:
+        b["approved_proposal_plan"] = approved
+    p.write_state(b)
+    before = p.state.read_bytes()
+    assert "CHECKPOINT_REVIEW_STALE" in p.status()["warnings"]
+    assert "CHECKPOINT_REVIEW_STALE" in p.execute(review["review_run"], code=2)
+    assert p.state.read_bytes() == before and Path(review["verify_log"]).is_file()
+
+
+def test_inconsistent_active_and_latest_versions_block_resume(project):
+    p = project
+    p.execute(p.ready(p.dispatch())["review_run"])
+    checkpoint = p.finish(CHECKPOINT)
+    saved = p.state.read_bytes()
+    p.open_second()
+    p.sql("UPDATE generation_plans SET version_no=1 WHERE plan_id='p';")
+    assert "CHECKPOINT_REVIEW_STALE" in p.status()["warnings"]
+    assert "PLAN_TARGET_REQUIRED" in p.execute(checkpoint["review_run"], code=2)
+    assert p.state.read_bytes() == saved
+
+
+def test_legacy_current_checkpoint_is_unambiguous(project):
+    p = project
+    p.execute(p.ready(p.dispatch())["review_run"])
+    review = p.finish(CHECKPOINT)
+    b = p.building()
+    b.pop("approved_proposal_plan")
+    p.write_state(b)
+    assert "start" in prompt(p.execute(review["review_run"]))
+
+
+@pytest.mark.parametrize("fault", ["log", "ledger"])
+def test_failed_verify_write_keeps_binding_and_result(project, monkeypatch, fault):
+    p = project
+    run = p.dispatch()
+    before = p.state.read_bytes()
+    write = Path.write_text
+    replace = os.replace
+
+    def log_write(path, *args, **kwargs):
+        if path.name.startswith("orch_verify_"):
+            raise OSError("verify log unavailable")
+        return write(path, *args, **kwargs)
+
+    def commit(src, dst):
+        if Path(dst) == p.state:
+            raise OSError("ledger unavailable")
+        return replace(src, dst)
+
+    with monkeypatch.context() as patch:
+        if fault == "log":
+            patch.setattr(Path, "write_text", log_write)
+        else:
+            patch.setattr(os, "replace", commit)
+        assert "unavailable" in p.finish(OBSERVATION + "\nPLAN_READY: " + run["run_id"], code=2)
+    assert p.state.read_bytes() == before and p.result_path(run["proc_id"]).exists()
+    p.dispatch(code=2)
+    assert p.call(*run["verify_args"])["status"] == "PLAN_REVIEW"
+    assert len(p.building()["progress"]) == 1
+
+
+def test_steer_written_before_failed_ledger_commit(project, monkeypatch):
+    p = project
+    p.session(10)
+    p.dispatch()
+    before = p.state.read_bytes()
+    with monkeypatch.context() as patch:
+        def fail(*args):
+            raise OSError("ledger unavailable")
+        patch.setattr(ctl, "_atomic_write_json", fail)
+        assert "unavailable" in p.call("steer", "--building", "museum", "--message", "보류", code=2)
+    assert p.state.read_bytes() == before
+    assert p.call("steer", "--building", "museum", "--list")["pending_count"] == 1
 
 
 def test_live_steer_queue_and_status_tracking(project):

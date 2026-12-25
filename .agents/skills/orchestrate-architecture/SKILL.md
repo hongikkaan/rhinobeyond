@@ -13,9 +13,9 @@ version: 5.0.0
 **독립 Chores를 제외한 모든 설계 파견은 구상만 시키고 결과를 받는다. 총괄이 직접 읽고 보완 또는 실행을 새로 지시한다.** 건물 하나, 기존 Plan, 같은 agy 대화, 후속 수정, 피드백 반영, 익환이 실행까지 맡긴 요청에도 매번 적용한다.
 
 1. **대상과 단계 선택** — 조회는 `status`로 끝낸다. 설계는 기본 `plan`으로 보낸다. 지시받은 새 Plan은 `plan_02-create` tool로 대상 모델을 등록하고 반환된 ID를 `--plan-id`로 지정한다. 다른 `DB pending` 후보는 건드리지 않는다. 구상에는 [Defining Goal](../rhinobeyond/references/defining-goal.md)을 적용한다. 원문에 섞인 정리도 실행 전에는 보류한다.
-2. **구상 반환** — 워커는 현황을 직접 조사하고 Grounding·Goal·근거와 제안·반론·검증 방법·미결 사항을 반환한 뒤 종료한다. `PLAN_REVIEW`는 총괄 검토 대기다. 실행 바인딩, 모델·시트 변경, 저장, 제출을 요구하지 않는다.
+2. **구상 반환** — 워커는 현황을 직접 조사하고 Grounding·Goal·근거와 제안·반론·검증 방법·미결 사항을 반환한 뒤 종료한다. `PLAN_REVIEW`는 총괄 검토 대기다. 실행 바인딩, 모델·시트 변경, 저장, 창 종료, 제출은 금지한다. 조사 연결은 아래의 구상 절차를 따른다.
 3. **총괄 검토** — 원문과 `proposal.plan`의 대상·회차·본문·`input_refs`, `proposal.source`의 선행 결정·피드백, `proposal.worker_reply`의 해석을 직접 대조한다. 지적이 빠지거나 가정이 사실로 바뀌지 않았는가? 보존 범위와 열린 선택이 구분되는가? 어느 도면의 어떤 차이로 성패를 가릴 수 있는가? 필드 충족이나 종료 알림만으로 실행을 넘기지 않는다.
-4. **보완·실행 및 체크포인트 재개** — 구상이 미흡하면 같은 Plan에 `--action plan --review-note`로 보완을 요청한다. 충분하면 마지막 `review_run`과 채택할 제안·실행 범위·보존 조건·제출 증거를 지정해 `execute`를 파견한다. 워커는 한 턴에 최종 PDF까지 무리하게 밀어붙이지 않고, 무가구 평면 골격·2.5D 구획 스터디 완료 시점이나 대안·정합 분기점에서 저장 및 Rhino 창 종료 후 `STATUS: CHECKPOINT`를 반환할 수 있다(`CHECKPOINT_REVIEW`). 총괄은 체크포인트 요약과 `work/` 산출물을 직접 검토한 뒤(사용자 소유 결정이면 익환에게 확인), 해당 `review_run`을 `--reviewed-run`에 넣고 `--review-note "체크포인트 검토 완료. 작업 이어서 계속 해: ..."`와 함께 다시 `--action execute`를 파견해 **같은 `agy --conversation <id>` 세션**에서 다음 단계를 이어가게 한다.
+4. **보완·실행 및 체크포인트 재개** — 구상이 미흡하면 같은 Plan에 `--action plan --review-note`로 보완을 요청한다. 충분하면 마지막 `review_run`과 채택할 제안·실행 범위·보존 조건·제출 증거를 지정해 `execute`를 파견한다. 워커는 한 턴에 최종 PDF까지 무리하게 밀어붙이지 않고, 무가구 평면 골격·2.5D 구획 스터디 완료 시점이나 대안·정합 분기점에서 저장 확인과 허가된 창 정리 후 `STATUS: CHECKPOINT`를 반환할 수 있다(`CHECKPOINT_REVIEW`). 총괄은 체크포인트 요약과 `work/` 산출물을 직접 검토한 뒤(사용자 소유 결정이면 익환에게 확인), 해당 `review_run`을 `--reviewed-run`에 넣고 `--review-note "체크포인트 검토 완료. 작업 이어서 계속 해: ..."`와 함께 다시 `--action execute`를 파견해 교체 조건에 해당하지 않으면 같은 `agy --conversation <id>` 세션에서 이어간다. 승인한 Plan과 회차가 기준이다. V2를 승인했으면 V1에서만 `next_version`으로 한 번 열고 이미 V2라면 `start`로 재개한다. 기존 PDF나 중간 저장은 V3 개설 근거가 아니다.
 5. **실행 전 재확인 및 실시간 Steering** — 파견 사이에 지시·모델·회차·근거가 바뀌면 다시 구상한다. 세션이 바뀌어도 같은 원문과 최신 검토 내용을 인계한다. 현 회차가 미제출이면 그 회차에서 실행하고, 기존 제출이 있으면 검토한 `NEXT_PLAN` 초안으로 한 번만 다음 회차를 연다. `AGY_RUNNING` 도중 프로세스를 끊지 않고 방향만 미세 조정해야 할 때는 `orch steer --building <slug> --message "..."`로 `agy`의 다음 스텝(`PreInvocation`)에 실시간 지시를 주입한다.
 
 ### 독립 Chores와 별도 경로
@@ -26,7 +26,7 @@ version: 5.0.0
 
 ## 총괄 시작과 인계
 
-Python 3.12 이상으로 이 스킬의 `scripts/orch_ctl.py`를 실행한다. `orch_runner.py`는 같은 디렉터리에 둔다. 프로젝트 루트에 기존 `.orchestrate/state.json`이 있어야 한다. 다음 예시는 Windows Bash 기준이다. `SKILL_DIR`에 지금 읽고 있는 `SKILL.md`의 상위 폴더 절대경로를 지정한다. 명령마다 새 셸을 쓰는 환경에서는 인자를 다시 전달한다.
+Python 3.12 이상으로 이 스킬의 `scripts/orch_ctl.py`를 실행한다. `orch_review.py`와 `orch_runner.py`를 컨트롤러와 같은 디렉터리에 둔다. 모든 신규 agy 파견은 구상까지 자동 승인 옵션을 사용한다. 신뢰하는 프로젝트에서 허가한 작업만 파견한다. 프로젝트 루트에 기존 `.orchestrate/state.json`이 있어야 한다. 다음 예시는 Windows Bash 기준이다. `SKILL_DIR`에 지금 읽고 있는 `SKILL.md`의 상위 폴더 절대경로를 지정한다. 명령마다 새 셸을 쓰는 환경에서는 인자를 다시 전달한다.
 
 ```bash
 PY="/c/Python314/python.exe"
@@ -96,8 +96,9 @@ orch steer --building museum --message "서측 벽체는 유지하고 중앙 코
 
 ### 세션 유지 · 실시간 Steering · 창 정리
 
-- 한 Plan의 `plan` → `execute` → `CHECKPOINT_REVIEW` 재개 → 후속 피드백 회차는 모두 같은 `agy --conversation <id>` 대화를 이어 쓴다. 다른 Plan으로 전환하거나 `DONE` 뒤에는 새 대화를 쓴다. 수동 세션은 종료 확인 후 `--adopt-agy-id`로 인수한다.
-- **비대화형 CLI 창 닫기**: 최대 10개 건물을 병렬 운용할 때 메모리 고갈을 막기 위해 워커는 `plan`·`execute`(`CHECKPOINT` 및 `SUBMITTED`)·`chores`·`complete` 모든 단계의 응답 직전(변경이 있으면 `script_04-save_document` 저장 확인 직후)에 반드시 `connect_05-close_session` tool로 해당 Rhino 창을 닫는다.
+- 한 Plan의 `plan` → `execute` → `CHECKPOINT_REVIEW` 재개 → 후속 피드백 회차는 대화가 남아 있고 교체 조건에 해당하지 않으면 같은 `agy --conversation <id>` 대화를 이어 쓴다. 다른 Plan으로 전환하거나 `DONE` 뒤에는 새 대화를 쓴다. 수동 세션은 종료 확인 후 `--adopt-agy-id`로 인수한다.
+- **구상과 보완**에서는 창을 쓰지 않았으면 연결 관리 호출도 하지 않는다. 이번 읽기 전용 파견이 직접 확보한 전용 beyond 연결만 진행 중·미확정 작업이 없을 때 `connect_04-disconnect` tool로 해제하고 `released=true`를 확인한다. 창을 사용했다면 창 유지와 해제 여부를 보고한다. 기존 사용자·공용 연결, Terminal과 대화형 세션은 그대로 둔다.
+- **비대화형 실행**에서는 `execute`(중간 검토 포함)·`chores`·`complete`의 변경을 `script_04-save_document` tool로 저장하고 성공을 확인한다. 응답 전에 종료가 허가된 작업 창만 `connect_05-close_session` tool로 닫는다. 종료 요청 자체에도 저장이 포함된다. 저장·종료가 미확정이면 [연결 복구](../rhinobeyond/references/connection.md)를 따른다.
 - **400스텝 이상**이면 다음 일반 파견에서 대화를 교체한다. 진행 중인 프로세스를 중단하지 않는다. 스텝이 확인되면 0도 실측값이다. 계측할 수 없는 경우에만 14 MiB 이상을 보조 기준으로 쓴다. 별도 한도는 하위 명령 앞에 `--step-rollover-limit N`을 일관되게 적용한다. `--no-rollover`와 완료 정리는 자동 교체에서 제외한다.
 - `DISPATCHING`은 준비 완료, `AGY_RUNNING`은 핸들 연결 상태다. 같은 건물·대화를 중복 기동하지 않는다. 진행 중 방향 수정은 `orch steer`로 주입하고, 오파견은 소유 핸들을 확인해 중단 권한이 있을 때만 정리한다.
 
@@ -108,7 +109,7 @@ orch steer --building museum --message "서측 벽체는 유지하고 중앙 코
 | 반환 상태 | 총괄의 조치 |
 |---|---|
 | `PLAN_REVIEW` | 구상과 근거를 검토한다. 이전 PDF는 참고 자료다. `PLAN_REVIEW_STALE`이면 재구상한다. |
-| `CHECKPOINT_REVIEW` | 중간 저장(`SAVE: OK`)과 체크포인트 요약·`work/` 스터디 산출물을 검토한다. 사용자 소유 결정이 없으면 `--action execute --reviewed-run <run_id> --review-note "작업 이어서 계속 해: ..."`로 같은 세션을 이어가게 하고, 사용자 컨펌이 필요한 대안 선택이면 익환에게 확인 후 재개한다. |
+| `CHECKPOINT_REVIEW` | 중간 저장(`SAVE: OK`)과 체크포인트 요약·`work/` 스터디 산출물을 검토한다. 사용자 소유 결정이 없으면 `--action execute --reviewed-run <run_id> --review-note "작업 이어서 계속 해: ..."`로 검토한 회차를 이어간다. 사용자 결정은 익환에게 확인한다. `CHECKPOINT_REVIEW_STALE`이면 기존 기록을 유지하고 다시 구상한다. |
 | `NEEDS_PLAN` | 설계 판단이 필요해 멈춘 사유를 확인하고 구상부터 다시 지시한다. |
 | `CHORES_DONE` | PDF 없는 정리의 저장과 확인 결과를 보고한다. |
 | `SUBMITTED` | `SAVE`·`SHEETS`·`PDF`, 해당 회차 경로·실재·매수·용지·해시·DB 참조와 경고를 확인한다. 이번 PDF를 익환에게 열어 주고 핵심 결과를 보고한다. |

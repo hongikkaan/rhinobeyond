@@ -6,7 +6,9 @@ from __future__ import annotations
 import argparse
 from contextlib import closing, contextmanager
 from datetime import datetime, timedelta, timezone
+from copy import deepcopy
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -26,17 +28,19 @@ DEFAULT_MODEL = "Gemini Neon (High)"
 DEFAULT_STEP_ROLLOVER_LIMIT = 400
 DEFAULT_DB_BYTES_ROLLOVER_LIMIT = 14 * 1024 * 1024  # ~14 MiB trajectory DB fallback proxy
 
-SAVE_RE = re.compile(r"^\s*(?:[-*]\s*)?(?:\*\*|`)?SAVE(?:\*\*|`)?\s*:\s*(.+?)\s*$", re.IGNORECASE | re.MULTILINE)
-SHEETS_RE = re.compile(r"^\s*(?:[-*]\s*)?(?:\*\*|`)?SHEETS(?:\*\*|`)?\s*:\s*(.+?)\s*$", re.IGNORECASE | re.MULTILINE)
-PDF_RE = re.compile(r"^\s*(?:[-*]\s*)?(?:\*\*|`)?PDF(?:\*\*|`)?\s*:\s*(.+?)\s*$", re.IGNORECASE | re.MULTILINE)
-STATUS_LINE_RE = re.compile(r"^\s*(?:[-*]\s*)?(?:\*\*|`)?STATUS(?:\*\*|`)?\s*:\s*([A-Z_]+)\s*$", re.MULTILINE)
-CHECKPOINT_RE = re.compile(
-    r"^\s*(?:[-*]\s*)?(?:\*\*|`)?CHECKPOINT(?:\*\*|`)?\s*:\s*(.+?)\s*$", re.IGNORECASE | re.MULTILINE
-)
-CLEANUP_RE = re.compile(r"^\s*(?:[-*]\s*)?(?:\*\*|`)?CLEANUP(?:\*\*|`)?\s*:\s*(.+?)\s*$", re.IGNORECASE | re.MULTILINE)
-PLAN_STATUS_RE = re.compile(
-    r"^\s*(?:[-*]\s*)?(?:\*\*|`)?PLAN_STATUS(?:\*\*|`)?\s*:\s*(.+?)\s*$", re.IGNORECASE | re.MULTILINE
-)
+
+# The controller is also loaded by file path outside this checkout. Resolve
+# only the deployed sibling, without relying on cwd or editing sys.path.
+def _load_review():
+    path = Path(__file__).resolve().with_name("orch_review.py")
+    spec = importlib.util.spec_from_file_location("orch_review", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+review = _load_review()
+
 SHEET_COUNT_RE = re.compile(r"(\d+)\s*(?:매|장|sheets?|pages?)", re.IGNORECASE)
 ROUND_DIR_RE = re.compile(r"^\d{2,}$")
 
@@ -132,7 +136,34 @@ def _owner(state: dict) -> str | None:
     return f"{session}@{state.get('coordinator_generation', 0)}" if session else None
 
 
-def _change_owner(args: argparse.Namespace, path: Path, state: dict) -> int:
+class LedgerWriter:
+    """One locked snapshot with explicit durable writes, never an implicit commit."""
+
+    def __init__(self, root: Path):
+        self.root = root
+        self.path, self.original = _load_state(root)
+        self.state = deepcopy(self.original)
+
+    def commit(self) -> None:
+        _atomic_write_json(self.path, self.state)
+
+    def restore_unlaunched(self) -> None:
+        _atomic_write_json(self.path, self.original)
+
+
+@contextmanager
+def writer_session(root: Path, args: argparse.Namespace):
+    with _writer_lock(root):
+        writer = LedgerWriter(root)
+        if args.subcommand != "claim" and (not args.owner or args.owner != _owner(writer.state)):
+            print("NOT_COORDINATOR: claim or obtain handoff before writing. Check status.", file=sys.stderr)
+            yield None
+            return
+        yield writer
+
+
+def _change_owner(args: argparse.Namespace, writer: LedgerWriter) -> int:
+    state = writer.state
     current = _owner(state)
     if args.subcommand == "claim" and args.take_over != current:
         print("OWNER_CHANGED: inspect status before taking over an existing session.", file=sys.stderr)
@@ -145,7 +176,7 @@ def _change_owner(args: argparse.Namespace, path: Path, state: dict) -> int:
     state["updated_at"] = _iso_now()
     change = dict(previous=current, owner=_owner(state), at=state["updated_at"], action=args.subcommand)
     state.setdefault("coordinator_history", []).append(change)
-    _atomic_write_json(path, state)
+    writer.commit()
     print(json.dumps(change, ensure_ascii=False))
     return 0
 
@@ -285,10 +316,6 @@ def _plan_snapshot(conn: sqlite3.Connection, plan_id: str, rhino_file: str) -> d
     return plan
 
 
-def _digest(value: Any) -> str:
-    return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
-
-
 def _read_object(path: Path) -> dict:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -360,55 +387,15 @@ def cmd_wait(args: argparse.Namespace) -> int:
         time.sleep(min(remaining, 0.5))
 
 
-def _protected_plan(snapshot: dict[str, Any], next_draft: bool) -> str:
-    # Only the current unsubmitted version's proposal fields may change in PLAN_ONLY.
-    if next_draft:
-        return _digest(snapshot)
-    current = {k: v for k, v in snapshot["current"].items() if k not in ("grounding", "goal", "input_refs")}
-    return _digest(snapshot | {"current": current})
-
-
-def _proposal(snapshot: dict[str, Any] | None, b: dict[str, Any], output: str) -> dict[str, Any] | None:
-    """Never open the next working version just to write or revise its proposal."""
-    if not snapshot or not b.get("run_id"):
-        return None
-    if _protected_plan(snapshot, b["next_draft"]) != b.get("source_digest"):
-        return None
-    current = snapshot["current"]
-    if current["plan_id"] != b["plan_id"] or current["version_no"] != b["version_no"]:
-        return None
-    lines = [line.strip() for line in output.splitlines() if line.strip()]
-    markers = [line for line in lines if line.startswith("PLAN_READY:")]
-    if markers != [f"PLAN_READY: {b['run_id']}"]:
-        return None
-    drafts = [line.removeprefix("NEXT_PLAN:").strip() for line in lines if line.startswith("NEXT_PLAN:")]
-    summary = "\n".join(line for line in lines if not line.startswith(("PLAN_READY:", "NEXT_PLAN:")))
-    if not summary or bool(drafts) != b["next_draft"]:
-        return None
-    target = current
-    if drafts:
-        if len(drafts) != 1:
-            return None
-        try:
-            draft = json.loads(drafts[0])
-        except json.JSONDecodeError:
-            return None
-        if not isinstance(draft, dict) or not isinstance(draft.get("feedback"), str):
-            return None
-        target = {k: draft.get(k) for k in ("grounding", "goal", "input_refs")}
-        target.update(plan_id=b["plan_id"], version_no=b["version_no"] + 1, previous_feedback=draft["feedback"])
-    refs = target.get("input_refs")
-    if (not isinstance(refs, list) or not refs or any(not isinstance(r, str) or not r.strip() for r in refs)
-            or not all(isinstance(target.get(k), str) and target[k].strip() for k in ("grounding", "goal"))):
-        return None
-    return {"plan": target, "source": snapshot if drafts else snapshot.get("previous"), "worker_reply": summary}
-
-
-def _review_digest(root: Path, b: dict[str, Any], snapshot: dict[str, Any], proposal: dict[str, Any]) -> str:
-    # Track observable local changes without loading model bytes or following external URLs.
+def _evidence_digest(root: Path, b: dict, snapshot: dict, evidence: dict) -> str:
+    # Preserve both existing stamp sequences and the serialized digest format.
+    planning = "plan" in evidence
+    refs = [*(b.get("feedback_paths") or []), *(b.get("ref_paths") or []), b.get("rhino_file") or ""]
+    if planning:
+        refs = [*evidence["plan"]["input_refs"], *refs]
     stamps = []
-    for ref in [*proposal["plan"]["input_refs"], *b["feedback_paths"], *b["ref_paths"], b["rhino_file"]]:
-        if "://" in ref:
+    for ref in refs:
+        if (not planning and not ref) or "://" in ref:
             continue
         path = Path(_norm_slash(ref.removeprefix("file:").strip()))
         try:
@@ -423,89 +410,24 @@ def _review_digest(root: Path, b: dict[str, Any], snapshot: dict[str, Any], prop
                 stamps.append((str(p), stat.st_size, stat.st_mtime_ns))
         except (OSError, ValueError):
             stamps.append((ref, None))
-    return _digest([snapshot, proposal, stamps, b["instruction_digest"]])
+    return review.digest([snapshot, evidence, stamps, b.get("instruction_digest")])
 
 
-def _review(root: Path, snapshot: dict[str, Any] | None, b: dict[str, Any], output: str) -> dict[str, Any] | None:
-    if not snapshot or b.get("status") != "PLAN_REVIEW":
+def _review(root: Path, snapshot: dict | None, b: dict, output: str) -> dict | None:
+    if not snapshot:
         return None
-    proposal = _proposal(snapshot, b, output)
-    if proposal and _review_digest(root, b, snapshot, proposal) == b.get("review_digest"):
-        return proposal
-    return None
-
-
-def _checkpoint_payload(
-    snapshot: dict[str, Any] | None,
-    b: dict[str, Any],
-    output: str,
-) -> dict[str, Any] | None:
-    if not snapshot or not b.get("run_id"):
+    if b.get("status") == "PLAN_REVIEW":
+        evidence = review.proposal(snapshot, b, review.parse_reply(output))
+        key = "review_digest"
+    elif b.get("status") == "CHECKPOINT_REVIEW":
+        evidence = review.checkpoint_payload(snapshot, b, review.parse_reply(output))
+        if not evidence or not review.checkpoint_matches(b, evidence):
+            return None
+        key = "checkpoint_digest"
+    else:
         return None
-    m_status = STATUS_LINE_RE.search(output)
-    m_save = SAVE_RE.search(output)
-    if not m_status or m_status.group(1).strip() != "CHECKPOINT":
-        return None
-    save_val = m_save.group(1).strip() if m_save else ""
-    if save_val.upper() != "OK":
-        return None
-    if SHEETS_RE.search(output) or PDF_RE.search(output):
-        return None
-    m_cp = CHECKPOINT_RE.search(output)
-    cp_summary = m_cp.group(1).strip() if m_cp else ""
-    body_lines = [
-        line.strip()
-        for line in output.splitlines()
-        if line.strip() and not STATUS_LINE_RE.match(line) and not SAVE_RE.match(line)
-    ]
-    worker_reply = "\n".join(body_lines).strip()
-    if not worker_reply:
-        return None
-    current = snapshot["current"]
-    return {
-        "plan_id": current["plan_id"],
-        "version_no": current["version_no"],
-        "db_status": current["status"],
-        "save": "OK",
-        "summary": cp_summary or body_lines[0],
-        "worker_reply": worker_reply,
-    }
-
-
-def _checkpoint_digest(
-    root: Path,
-    b: dict[str, Any],
-    snapshot: dict[str, Any],
-    checkpoint: dict[str, Any],
-) -> str:
-    stamps = []
-    for ref in [*(b.get("feedback_paths") or []), *(b.get("ref_paths") or []), b.get("rhino_file") or ""]:
-        if not ref or "://" in ref:
-            continue
-        path = Path(_norm_slash(ref.removeprefix("file:").strip()))
-        try:
-            if not path.is_absolute():
-                path = root / "modeling" / path
-            paths = sorted(p for p in path.iterdir() if p.is_file()) if path.is_dir() else [path]
-            for p in paths:
-                stat = p.stat()
-                stamps.append((str(p), stat.st_size, stat.st_mtime_ns))
-        except (OSError, ValueError):
-            stamps.append((ref, None))
-    return _digest([snapshot, checkpoint, stamps, b.get("instruction_digest")])
-
-
-def _checkpoint_review(
-    root: Path,
-    snapshot: dict[str, Any] | None,
-    b: dict[str, Any],
-    output: str,
-) -> dict[str, Any] | None:
-    if not snapshot or b.get("status") != "CHECKPOINT_REVIEW":
-        return None
-    cp = _checkpoint_payload(snapshot, b, output)
-    if cp and _checkpoint_digest(root, b, snapshot, cp) == b.get("checkpoint_digest"):
-        return cp
+    if evidence and _evidence_digest(root, b, snapshot, evidence) == b.get(key):
+        return evidence
     return None
 
 
@@ -852,7 +774,7 @@ def _build_thin_prompt(
             f"- 완료 대상 플랜: `{plan_label}` (현재 version_no={version_no or '?'}, status={db_status or '?'})",
             "- 작업 시작 전 `rhinobeyond` 스킬(`SKILL.md` 4절 완료 게이트)을 확인하고 정확한 공개 도구명(`plan_03-set_working`, `script_04-save_document`, `connect_05-close_session`)만 사용하라.",
             "- 완료 처리만 수행하라: `plan_03-set_working(mode=\"complete\")` 1차 호출로 `cleanup_pending`/`cleanup_audit` 대상을 확인한 뒤, 해당 플랜 전용 Layout·Detail·NamedView·ClippingPlane·임시 검토 지오메트리를 정리하고 `script_04-save_document`로 저장한 다음, 2차 `cleanup_confirmed=true` + `completed_summary` + `cleanup_note`로 완료 확정하라.",
-            "- 완료 회고 인터뷰, 후속 플랜 재작성, 범위 밖 추가 설계 변경, 백그라운드 워처(`wait_for_reply`) 등록을 하지 마라. 완료 확정 직후 응답 전에 반드시 `connect_05-close_session` tool로 해당 Rhino 창을 닫는다.",
+            "- 완료 회고 인터뷰, 후속 플랜 재작성, 범위 밖 추가 설계 변경, 백그라운드 워처(`wait_for_reply`) 등록을 하지 마라. 저장 성공과 완료 확정 후 종료가 허가된 작업 창만 `connect_05-close_session` tool로 닫는다. 사용자·공용 창과 Terminal은 유지하고 미확정 요청을 재전송하지 않는다.",
         ]
         if instruction.strip():
             lines.extend(["", "[사용자 추가 지시 원문]", instruction])
@@ -887,8 +809,10 @@ def _build_thin_prompt(
         lines.extend([
             "이번 파견은 구상만 한다. 원문에 실행이나 단순 정리가 있어도 이번에는 구분해 계획에만 담는다.",
             "rhinobeyond/references/defining-goal.md를 읽고 원본과 현황을 조사·실측한다. "
-            "plan_03-set_working tool의 모든 모드, 모델·시트·참조 변경, 저장·출력은 금지하되, "
-            "조사를 위해 Rhino 창을 열거나 연결했다면 응답 직전 connect_05-close_session tool로 해당 Rhino 창을 닫는다.",
+            "plan_03-set_working tool의 모든 모드, 모델·시트·참조 변경, 저장·출력과 창 종료는 금지한다. "
+            "창을 쓰지 않았으면 연결 관리 호출도 하지 않는다. 이번 조사에서 직접 확보한 전용 beyond 연결만 "
+            "진행 중이거나 미확정인 작업이 없을 때 connect_04-disconnect tool로 해제하고 released=true를 확인한다. "
+            "기존 사용자·공용 연결과 Terminal·대화형 세션은 유지한다. 창 사용 시 창 유지와 해제 여부를 보고한다.",
         ])
         if next_draft:
             lines.extend([
@@ -908,7 +832,7 @@ def _build_thin_prompt(
             )
             if next_draft:
                 lines.append(
-                    "직전 체크포인트가 새 회차 개설 전이었으므로 이제 plan_03-set_working tool의 next_version으로 새 회차를 한 번만 열고 이어간다."
+                    "직전 체크포인트가 새 회차 개설 전이었으므로 이제 plan_03-set_working tool의 next_version으로 새 회차를 한 번만 연다. plan_12-update tool로 검토한 구상을 기록하고 plan_05-get tool로 대조한다."
                 )
                 if checkpoint.get("approved_plan"):
                     lines.append(json.dumps(checkpoint["approved_plan"], ensure_ascii=False))
@@ -953,14 +877,14 @@ def _build_thin_prompt(
         ])
     else:
         lines.append(
-            "실행·실측 검증 후 script_04-save_document tool로 저장하고, 응답 직전 반드시 connect_05-close_session tool로 "
-            "해당 Rhino 창을 닫는다(다중 건물 병렬 실행 메모리 보호)."
+            "실행·실측 검증 후 script_04-save_document tool로 저장하고 성공을 확인한다. 응답 직전 connect_05-close_session tool로 "
+            "종료가 허가된 작업 창만 닫는다. 사용자·공용 창과 Terminal은 유지한다. 부분 실행·미확정 요청은 재전송하지 않는다."
         )
         if action == "execute":
             lines.extend([
                 "한 번의 실행 턴에 최종 PDF까지 무리하게 모두 끝낼 필요 없다. 무가구 평면 골격·2.5D 구획 스터디를 마친 시점, "
                 "대안 선택이나 타 건물 정합 불일치를 발견한 시점, 또는 본 모델링·도면 작도 전 중간 확인이 유리한 시점에는 "
-                "저장 및 Rhino 창 종료 후 SHEETS:/PDF: 줄 없이 아래 형식으로 중간 체크포인트를 반환하라(총괄이 검토 후 같은 대화 세션으로 계속 진행을 지시한다):",
+                "저장 확인과 허가된 창 정리 후 SHEETS:/PDF: 줄 없이 아래 형식으로 중간 체크포인트를 반환하라(총괄이 검토 후 같은 대화 세션으로 계속 진행을 지시한다):",
                 "SAVE: OK",
                 "STATUS: CHECKPOINT",
                 "CHECKPOINT: <이번 단계에서 수행한 모델링/스터디 요약, 검토할 work/ 경로, 다음 단계 계획>",
@@ -1065,24 +989,16 @@ def cmd_status(args: argparse.Namespace) -> int:
                 "db_pending_candidates_do_not_start": db_info.get("db_pending_candidates_do_not_start", []),
                 "warnings": warnings,
             }
-            if b.get("status") == "PLAN_REVIEW":
+            if b.get("status") in {"PLAN_REVIEW", "CHECKPOINT_REVIEW"}:
                 snapshot = _plan_snapshot(db_conn, plan_id, rhino_file) if db_conn else None
-                proposal = _review(project_root, snapshot, b, result.get("output", ""))
-                if proposal:
+                evidence = _review(project_root, snapshot, b, result.get("output", ""))
+                if evidence and db_info.get("latest_version_no") == b.get("version_no"):
                     report_buildings[slug]["review_run"] = b["run_id"]
                     if args.building:
-                        report_buildings[slug]["proposal"] = proposal
+                        key = "proposal" if b["status"] == "PLAN_REVIEW" else "checkpoint"
+                        report_buildings[slug][key] = evidence
                 else:
-                    warnings.append("PLAN_REVIEW_STALE")
-            elif b.get("status") == "CHECKPOINT_REVIEW":
-                snapshot = _plan_snapshot(db_conn, plan_id, rhino_file) if db_conn else None
-                cp = _checkpoint_review(project_root, snapshot, b, result.get("output", ""))
-                if cp:
-                    report_buildings[slug]["review_run"] = b["run_id"]
-                    if args.building:
-                        report_buildings[slug]["checkpoint"] = cp
-                else:
-                    warnings.append("CHECKPOINT_REVIEW_STALE")
+                    warnings.append(b["status"] + "_STALE")
     finally:
         if db_conn is not None:
             db_conn.close()
@@ -1154,9 +1070,8 @@ def _start_runner(root: Path, slug: str, b: dict, model: str, command: list[str]
         subprocess.Popen(argv, cwd=root, env=env, stdin=prompt, stdout=subprocess.DEVNULL, stderr=err, **options)
 
 
-def cmd_dispatch(args: argparse.Namespace) -> int:
-    project_root = Path(_norm_slash(args.project_root)).resolve()
-    state_path, state = _load_state(project_root)
+def cmd_dispatch(args: argparse.Namespace, writer: LedgerWriter) -> int:
+    project_root, state = writer.root, writer.state
     buildings_cfg: dict[str, Any] = state.get("buildings") or {}
     slug = args.building
     if slug not in buildings_cfg:
@@ -1209,8 +1124,11 @@ def cmd_dispatch(args: argparse.Namespace) -> int:
     is_checkpoint_resume = (not plan_changed and b.get("status") == "CHECKPOINT_REVIEW" and args.action == "execute")
     previous = _read_result(project_root, args, slug, b) if b.get("status") in {"PLAN_REVIEW", "CHECKPOINT_REVIEW"} else {}
     output = previous.get("output", "")
-    proposal = None if (plan_changed or is_checkpoint_resume) else _review(project_root, snapshot, b, output)
-    checkpoint = _checkpoint_review(project_root, snapshot, b, output) if is_checkpoint_resume else None
+    evidence = None
+    if not plan_changed and db_info.get("latest_version_no") == b.get("version_no"):
+        evidence = _review(project_root, snapshot, b, output)
+    proposal = evidence if b.get("status") == "PLAN_REVIEW" else None
+    checkpoint = evidence if is_checkpoint_resume else None
     if checkpoint and b.get("approved_proposal_plan"):
         checkpoint = {**checkpoint, "approved_plan": b["approved_proposal_plan"]}
     if args.action == "execute":
@@ -1220,10 +1138,10 @@ def cmd_dispatch(args: argparse.Namespace) -> int:
             print("PLAN_REVIEW_REQUIRED: supply --reviewed-run and explicit --review-note.", file=sys.stderr)
             return 2
         if is_checkpoint_resume:
-            if not checkpoint or _digest(instruction) != b.get("instruction_digest"):
+            if not checkpoint or review.digest(instruction) != b.get("instruction_digest"):
                 print("CHECKPOINT_REVIEW_STALE: checkpoint state changed; dispatch plan first.", file=sys.stderr)
                 return 2
-        elif not proposal or _digest(instruction) != b.get("instruction_digest"):
+        elif not proposal or review.digest(instruction) != b.get("instruction_digest"):
             print("PLAN_REVIEW_STALE: dispatch plan for these instructions first.", file=sys.stderr)
             return 2
 
@@ -1308,15 +1226,11 @@ def cmd_dispatch(args: argparse.Namespace) -> int:
         if args.action == "execute" and (feedback_paths != (b.get("feedback_paths") or []) or ref_paths != (b.get("ref_paths") or [])):
             print("PLAN_REVIEW_STALE: new feedback or references require planning.", file=sys.stderr)
             return 2
-    # A previous SUBMITTED flag is consumed by dispatch. Carry that evidence through
-    # review even if an older project omitted output_refs or moved its PDF.
-    reviewed_submission = b.get("next_draft") and b.get("expected_action") == "plan"
-    carried_unopened_next = is_checkpoint_resume and b.get("next_draft") and b.get("version_no") == version_no
-    next_draft = bool(snapshot and (
-        db_info.get("output_refs")
-        or (disk_info["latest_round"] == f"{version_no:02d}" and plan_dir and any((plan_dir / f"{version_no:02d}").glob("*.pdf")))
-        or (not plan_changed and b.get("version_no") == version_no
-            and (b.get("status") == "SUBMITTED" or reviewed_submission or carried_unopened_next))
+    next_draft = bool(snapshot and review.needs_next_version(
+        b, version_no, resume=is_checkpoint_resume, plan_changed=plan_changed,
+        submitted=bool(db_info.get("output_refs") or (
+            disk_info["latest_round"] == f"{version_no:02d}" and plan_dir
+            and any((plan_dir / f"{version_no:02d}").glob("*.pdf")))),
     ))
     if args.action == "execute" and not is_checkpoint_resume and next_draft != b.get("next_draft"):
         print("PLAN_REVIEW_STALE: submission changed.", file=sys.stderr)
@@ -1368,10 +1282,10 @@ def cmd_dispatch(args: argparse.Namespace) -> int:
     elif args.action != "execute" or plan_changed:
         b.pop("approved_proposal_plan", None)
     if args.action == "plan":
-        b["source_digest"] = _protected_plan(snapshot, next_draft)
+        b["source_digest"] = review.protected_plan(snapshot, next_draft)
     b["next_draft"] = next_draft
     b["run_id"] = run_id
-    b["instruction_digest"] = _digest(instruction)
+    b["instruction_digest"] = review.digest(instruction)
     b["feedback_paths"] = feedback_paths
     b["ref_paths"] = ref_paths
     b["plan_id"] = plan_id
@@ -1415,13 +1329,12 @@ def cmd_dispatch(args: argparse.Namespace) -> int:
     progress.append({"wrapper": wrapper_entry, "cli": []})
     b["progress"] = progress
 
-    _, prior = _load_state(project_root)
-    _atomic_write_json(state_path, state)
+    writer.commit()
     try:
         _start_runner(project_root, slug, b, args.model or DEFAULT_MODEL, command, agy_home)
     except OSError:
         # Popen failed before a worker existed. Preserve the last review for retry.
-        _atomic_write_json(state_path, prior)
+        writer.restore_unlaunched()
         prompt_path.unlink(missing_ok=True)
         raise
 
@@ -1447,9 +1360,8 @@ def cmd_dispatch(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_bind(args: argparse.Namespace) -> int:
-    project_root = Path(_norm_slash(args.project_root)).resolve()
-    state_path, state = _load_state(project_root)
+def cmd_bind(args: argparse.Namespace, writer: LedgerWriter) -> int:
+    project_root, state = writer.root, writer.state
     buildings_cfg: dict[str, Any] = state.get("buildings") or {}
 
     pairs: list[tuple[str, str]] = []
@@ -1483,14 +1395,13 @@ def cmd_bind(args: argparse.Namespace) -> int:
         bound.append({"building": slug, "proc_id": proc_id, "status": "AGY_RUNNING"})
 
     state["updated_at"] = now_iso
-    _atomic_write_json(state_path, state)
+    writer.commit()
     print(json.dumps({"updated_at": now_iso, "bound": bound}, indent=2, ensure_ascii=False))
     return 0
 
 
-def cmd_verify(args: argparse.Namespace) -> int:
-    project_root = Path(_norm_slash(args.project_root)).resolve()
-    state_path, state = _load_state(project_root)
+def cmd_verify(args: argparse.Namespace, writer: LedgerWriter) -> int:
+    project_root, state = writer.root, writer.state
     buildings_cfg: dict[str, Any] = state.get("buildings") or {}
     slug = args.building
     if slug not in buildings_cfg:
@@ -1555,20 +1466,10 @@ def cmd_verify(args: argparse.Namespace) -> int:
     db_status = db_info.get("latest_status")
     db_output_refs: list[str] = [str(r) for r in (db_info.get("output_refs") or [])]
 
-    # 5. Parse manifest & blocker lines
-    m_save = SAVE_RE.search(output_text)
-    m_sheets = SHEETS_RE.search(output_text)
-    m_pdf = PDF_RE.search(output_text)
-    m_status = STATUS_LINE_RE.search(output_text)
-    m_cleanup = CLEANUP_RE.search(output_text)
-    m_plan_status = PLAN_STATUS_RE.search(output_text)
-
-    save_val = m_save.group(1).strip() if m_save else None
-    sheets_val = m_sheets.group(1).strip() if m_sheets else None
-    pdf_val = _norm_slash(m_pdf.group(1).strip().strip("`")) if m_pdf else None
-    explicit_status = m_status.group(1).strip() if m_status else None
-    cleanup_val = m_cleanup.group(1).strip() if m_cleanup else None
-    plan_status_val = m_plan_status.group(1).strip() if m_plan_status else None
+    reply = review.parse_reply(output_text)
+    save_val, sheets_val, explicit_status = reply.save, reply.sheets, reply.status
+    pdf_val = _norm_slash(reply.pdf.strip("`")) if reply.pdf else None
+    cleanup_val, plan_status_val = reply.cleanup, reply.plan_status
 
     plan_dir = _resolve_plan_dir(
         project_root,
@@ -1580,26 +1481,13 @@ def cmd_verify(args: argparse.Namespace) -> int:
     disk_info = _scan_round_dirs(plan_dir)
 
     discrepancies: list[str] = []
-    proposal = _proposal(snapshot, b, output_text) if planning else None
+    proposal = review.proposal(snapshot, b, reply) if planning else None
     is_checkpoint = expected_action == "execute" and explicit_status == "CHECKPOINT"
-    checkpoint_data = _checkpoint_payload(snapshot, b, output_text) if is_checkpoint else None
-    lines = [line.strip() for line in output_text.splitlines() if line.strip()]
-    chores_done = (expected_action == "chores" and run_id and not m_pdf and not m_sheets
-                   and save_val == "OK" and f"CHORES_DONE: {run_id}" in lines
-                   and any(not line.startswith(("SAVE:", "CHORES_DONE:")) for line in lines))
+    checkpoint_data = review.checkpoint_payload(snapshot, b, reply) if is_checkpoint else None
+    chores_done = expected_action == "chores" and review.chores_complete(reply, run_id)
     blocked = explicit_status in ("BLOCKED_USER", "NEEDS_PLAN")
     if is_checkpoint:
-        if not save_val:
-            discrepancies.append("MISSING_MANIFEST_SAVE_LINE")
-        elif save_val.upper() != "OK":
-            discrepancies.append(f"SAVE_NOT_OK: {save_val}")
-        if m_sheets or m_pdf:
-            discrepancies.append("CHECKPOINT_MUST_NOT_INCLUDE_FINAL_SHEETS_OR_PDF_MANIFEST")
-        allowed_versions = {b.get("version_no"), (b.get("version_no") or 1) + int(bool(b.get("next_draft")))}
-        if version_no not in allowed_versions:
-            discrepancies.append("UNREVIEWED_VERSION")
-        if not checkpoint_data:
-            discrepancies.append("INVALID_CHECKPOINT_RESPONSE")
+        discrepancies.extend(review.checkpoint_errors(b, reply, version_no, checkpoint_data))
     submission = expected_action in ("execute", "work", "chores") and not chores_done and not blocked and not is_checkpoint
     target_pdf_str = pdf_val if submission else None
     if submission and not target_pdf_str:
@@ -1646,7 +1534,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
                 discrepancies.append(f"DB_OUTPUT_REFS_NOT_UPDATED_WITH_PDF: {pdf.name}")
             if any(ref.lower().startswith("modeling/.almond/") for ref in refs):
                 discrepancies.append("DB_OUTPUT_REFS_HAS_REDUNDANT_MODELING_PREFIX")
-            if expected_action == "execute" and version_no != b["version_no"] + int(b["next_draft"]):
+            if expected_action == "execute" and (not snapshot or snapshot["current"]["version_no"] != version_no
+                                                 or version_no != review.approved_version(b)):
                 discrepancies.append("UNREVIEWED_VERSION")
 
         if plan_dir and disk_info.get("latest_round"):
@@ -1665,37 +1554,14 @@ def cmd_verify(args: argparse.Namespace) -> int:
                         )
 
     rhino_alive = bool(live_procs["rhino_pids"])
-    if exit_code != 0:
-        final_status = "FAILED"
-        discrepancies.append(f"NON_ZERO_EXIT_CODE: {exit_code}")
-    elif blocked:
-        final_status = explicit_status
-    elif planning:
-        if not proposal or m_pdf or m_sheets or m_save:
-            final_status = "FAILED"
-            discrepancies.append("EXPECTED_PLAN_ONLY_RESPONSE_WITH_GROUNDING_GOAL_AND_INPUT_REFS")
-        else:
-            final_status = "PLAN_REVIEW"
-            b["review_digest"] = _review_digest(project_root, b, snapshot, proposal)
-    elif is_checkpoint:
-        if checkpoint_data and not discrepancies:
-            final_status = "CHECKPOINT_REVIEW"
-            b["checkpoint_digest"] = _checkpoint_digest(project_root, b, snapshot, checkpoint_data)
-        else:
-            final_status = "FAILED"
-    elif chores_done:
-        final_status = "CHORES_DONE"
-    elif expected_action == "complete":
-        if db_status == "completed" and (not run_id or (save_val == "OK" and cleanup_val and plan_status_val == "completed")):
-            final_status = "DONE"
-        else:
-            final_status = "FAILED"
-            discrepancies.append(f"CHECK_COMPLETE_CLEANUP_AND_DB_STATUS: {db_status!r}")
-    elif expected_action == "work":
-        # Finish pre-upgrade runs under the original acceptance contract, retaining audit warnings.
-        final_status = "SUBMITTED" if pdf_audit["exists"] and (save_val or "").upper().startswith("OK") else "FAILED"
-    else:
-        final_status = "SUBMITTED" if submission and not discrepancies else "FAILED"
+    final_status, discrepancies = review.decide_result(
+        expected_action, reply, exit_code=exit_code, run_id=run_id, db_status=db_status,
+        proposal=proposal, pdf_exists=pdf_audit["exists"], discrepancies=discrepancies,
+    )
+    if final_status == "PLAN_REVIEW":
+        b["review_digest"] = _evidence_digest(project_root, b, snapshot, proposal)
+    elif final_status == "CHECKPOINT_REVIEW":
+        b["checkpoint_digest"] = _evidence_digest(project_root, b, snapshot, checkpoint_data)
 
     # Only an already bound, existing version may own a log. Never claim the next folder.
     verify_dir = project_root / ".orchestrate" / "verify_fallback"
@@ -1789,7 +1655,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
             progress.append({"wrapper": [f"{expected_action} 검증 ({plan_id})"], "cli": cli_items})
     b["progress"] = progress
 
-    _atomic_write_json(state_path, state)
+    writer.commit()
 
     result_summary = {
         "status": final_status,
@@ -1820,7 +1686,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
         result_summary.update(review_run=run_id, checkpoint=checkpoint_data)
     elif final_status == "CHORES_DONE":
         result_summary["verification"] = "\n".join(
-            line for line in lines if not line.startswith(("SAVE:", "CHORES_DONE:"))
+            line for line in reply.lines if not line.startswith(("SAVE:", "CHORES_DONE:"))
         )
     elif final_status in ("BLOCKED_USER", "NEEDS_PLAN"):
         result_summary["reason"] = output_text.strip()
@@ -1828,9 +1694,13 @@ def cmd_verify(args: argparse.Namespace) -> int:
     return 1 if final_status == "FAILED" else 0
 
 
-def cmd_steer(args: argparse.Namespace) -> int:
-    project_root = Path(_norm_slash(args.project_root)).resolve()
-    state_path, state = _load_state(project_root)
+def cmd_steer(args: argparse.Namespace, writer: LedgerWriter | None = None) -> int:
+    if args.list:
+        project_root = Path(_norm_slash(args.project_root)).resolve()
+        _, state = _load_state(project_root)
+    else:
+        assert writer is not None
+        project_root, state = writer.root, writer.state
     buildings_cfg: dict[str, Any] = state.get("buildings") or {}
     slug = args.building
     if slug not in buildings_cfg:
@@ -1854,7 +1724,7 @@ def cmd_steer(args: argparse.Namespace) -> int:
         if agy_id and not args.list:
             b["agy_conversation_id"] = agy_id
             state["updated_at"] = _iso_now()
-            _atomic_write_json(state_path, state)
+            writer.commit()
 
     if not agy_id:
         print(
@@ -1924,7 +1794,7 @@ def cmd_steer(args: argparse.Namespace) -> int:
         progress.append({"wrapper": [note], "cli": []})
     b["progress"] = progress
     state["updated_at"] = now_iso
-    _atomic_write_json(state_path, state)
+    writer.commit()
 
     print(
         json.dumps(
@@ -2034,15 +1904,13 @@ def main(argv: list[str] | None = None) -> int:
         if args.subcommand == "steer" and not args.clear and args.message is None and not args.message_file:
             args.message = sys.stdin.read()
         root = Path(_norm_slash(args.project_root)).resolve()
-        with _writer_lock(root):
-            path, state = _load_state(root)
-            if args.subcommand != "claim" and (not args.owner or args.owner != _owner(state)):
-                print("NOT_COORDINATOR: claim or obtain handoff before writing. Check status.", file=sys.stderr)
+        with writer_session(root, args) as writer:
+            if writer is None:
                 return 2
             if args.subcommand in {"claim", "handoff"}:
-                return _change_owner(args, path, state)
+                return _change_owner(args, writer)
             return {"dispatch": cmd_dispatch, "bind": cmd_bind,
-                    "verify": cmd_verify, "steer": cmd_steer}[args.subcommand](args)
+                    "verify": cmd_verify, "steer": cmd_steer}[args.subcommand](args, writer)
     except (OSError, json.JSONDecodeError) as exc:
         print(f"Controller I/O failed: {exc}. Inspect status before retrying.", file=sys.stderr)
         return 2
