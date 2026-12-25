@@ -45,6 +45,21 @@ Require(uncertain.Status == "error" && uncertain.MutationState == "unknown" &&
     uncertain.RequiresReconciliation && repair.Objects.Contains(prior) &&
     uncertain.BakedGuids.Count == 1 && uncertain.BakedGuids.SequenceEqual(retained),
     "A failed recovery did not identify the exact geometry retained in the document.");
+Require(original.Undos == 1 && original.RedoClears == 1 && repair.Undos == 1 && repair.RedoClears == 0,
+    "Only a successful nonempty recovery may clear Redo.");
+var empty = new RhinoDoc { UndoSucceeds = true };
+empty.Objects.Add(Guid.NewGuid());
+var failure = AlmondEngine.NativeUndoRecord.Run(empty, "empty", () => throw new InvalidOperationException());
+Require(!failure.Success && empty.Undos == 0 && empty.RedoClears == 0 && empty.Objects.Count == 1,
+    "An empty failure consumed prior history.");
+var changedOwner = AlmondEngine.NativeUndoRecord.Run(empty, "ours", () =>
+{
+    empty.EndUndoRecord(empty.CurrentUndoRecordSerialNumber);
+    empty.BeginUndoRecord("someone else");
+});
+Require(changedOwner.State == "unknown" && empty.UndoRecordingIsActive && empty.Undos == 0 && empty.RedoClears == 0,
+    "Recovery closed someone else's record.");
+Console.WriteLine("PASS: empty failure, foreign record and failed Undo preserve history");
 Console.WriteLine("PASS: partial Grasshopper bake preserves prior geometry and reports retained additions");
 
 (RhinoDoc Doc, Guid Existing, DefinitionRunResult Result) RunFailedBake(Recovery recovery)

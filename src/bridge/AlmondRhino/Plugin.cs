@@ -11,6 +11,7 @@ public sealed class RhinoPlugin : PlugIn
 {
     internal static RhinoPlugin Instance { get; private set; } = null!;
     internal RhinoHost? Host;
+    bool stopping;
     public RhinoPlugin() => Instance = this;
 
     // Load automatically at Rhino startup so saved documents are discoverable
@@ -25,7 +26,7 @@ public sealed class RhinoPlugin : PlugIn
 
     void OnStartupIdle(object? sender, EventArgs e)
     {
-        if (Command.InCommand()) return;
+        if (stopping || Command.InCommand()) return;
         RhinoApp.Idle -= OnStartupIdle;
         if (Host != null) return;
         try
@@ -41,9 +42,11 @@ public sealed class RhinoPlugin : PlugIn
 
     protected override void OnShutdown()
     {
+        if (stopping) return;
+        stopping = true;
         RhinoApp.Idle -= OnStartupIdle;
-        Host?.Dispose();
-        base.OnShutdown();
+        try { Host?.Dispose(); }
+        finally { base.OnShutdown(); }
     }
 }
 

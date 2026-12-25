@@ -23,7 +23,7 @@ namespace RhinoAlmondBridge
         internal static string StartPage = "home";
         private string _page = StartPage;
         private readonly AnalysisWorkspace _analysis;
-        private bool _disposed;
+        private bool _disposed, _disposedResources;
         private string _lastPalette;
         private string _lastDisplay;
         private readonly UITimer _displayTimer;
@@ -48,7 +48,8 @@ namespace RhinoAlmondBridge
         protected override void Dispose(bool disposing)
         {
             _disposed = true;
-            if (disposing) {
+            if (disposing && !_disposedResources) {
+                _disposedResources = true;
                 _analysis.Dispose();
                 RhinoApp.AppSettingsChanged -= AppearanceChanged;
                 _displayTimer.Stop();
@@ -109,8 +110,9 @@ namespace RhinoAlmondBridge
         private void AppearanceChanged(object sender, EventArgs e)
         {
             // Defer until Rhino has applied its colours. No global appearance is changed.
+            var current = _view;
             Application.Instance.AsyncInvoke(() => {
-                if (_disposed || !_ready || _view == null) return;
+                if (_disposed || !_ready || current == null || !ReferenceEquals(_view, current)) return;
                 var palette = Palette();
                 if (palette == _lastPalette) return;
                 _view.ExecuteScript("window.almondThemeReceive && window.almondThemeReceive(" + palette + ");");
@@ -125,12 +127,15 @@ namespace RhinoAlmondBridge
                 _archive = new Uri(AlmondLibraryCommand.ArchiveUrl);
                 _ready = false;
                 var view = new WebView(); // Rhino 8 supplies its Edge WebView2 handler.
+                bool Current() => !_disposed && ReferenceEquals(view, _view);
                 view.DocumentLoaded += (s, e) => {
+                    if (!Current()) return;
                     _ready = e.Uri != null && e.Uri.Scheme == _archive.Scheme && e.Uri.Authority == _archive.Authority && e.Uri.AbsolutePath == "/";
                     if (_ready) { _lastPalette = null; _lastDisplay = null; AppearanceChanged(s, EventArgs.Empty); SendDisplayMode(); }
                 };
                 view.DocumentLoading += (s, e) =>
                 {
+                    if (!Current()) { e.Cancel = true; return; }
                     if (!e.IsMainFrame || e.Uri == null) return;
                     bool local = e.Uri.Scheme == _archive.Scheme && e.Uri.Authority == _archive.Authority;
                     if (local && e.Uri.AbsolutePath.StartsWith("/almond-action/", StringComparison.Ordinal))
@@ -157,15 +162,17 @@ namespace RhinoAlmondBridge
                     e.Cancel = true;
                     OpenExternal(e.Uri.AbsoluteUri);
                 };
-                view.OpenNewWindow += (s, e) => { if (e.Uri != null) OpenExternal(e.Uri.AbsoluteUri); };
+                view.OpenNewWindow += (s, e) => { if (Current() && e.Uri != null) OpenExternal(e.Uri.AbsoluteUri); };
                 _body.Content = view;
                 _view = view;
                 view.Url = PanelUrl();
             }
             catch (Exception ex)
             {
-                _view?.Dispose();
+                var failed = _view;
                 _view = null;
+                _ready = false;
+                failed?.Dispose();
                 var fallback = new DynamicLayout { Padding = new Padding(8), Spacing = new Size(4, 4) };
                 var browser = new Button { Text = "Open in browser" };
                 browser.Click += (s, e) => OpenExternal(null);

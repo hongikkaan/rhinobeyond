@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../AlmondRhino/HostSession.cs" />
+    <Compile Include="../../AlmondRhino/RhinoHost.cs" />
+    <Compile Include="../../Engine/NativeBinding.cs" />
+    <Compile Include="../../Engine/SessionFiles.cs" />
+    <Compile Include="../../Engine/SharedStorageLease.cs" />
+  </ItemGroup>
+</Project>

@@ -22,10 +22,14 @@ Bridge의 유일한 plugin entry가 패널 등록과 Terminal 종료를 담당�
 Bridge 로드는 패널과 기존 native handler/helper만 준비한다. 구형 5000번 포트 listener와 `AlmondMCPStart`·`AlmondMCPStop`·`AlmondMCPStatus` 명령은 제거했으며 별칭을 등록하지 않는다.
 모델 작업용 transport는 문서·token에 바인딩된 Engine 세션에서만 시작한다. Engine은 고정 plugin GUID에서 `IBridgeProvider`를 찾아 `IBridgeRequestHandler`를 사용한다. private 필드명·정확한 배포 버전 문자열을 실행 계약으로 사용하지 않는다. `BridgeDispatchContext`가 인증한 문서·모델 경로·세션·작업·요청 identity를 전달하며 Bridge는 처리 전후 문서를 확인하고 같은 문서를 기능 구현에 전달한다. 기존 JSON opcode와 payload는 유지한다.
 
+Engine의 BoundBridge는 수신 중인 연결까지 포함한 pending과 승인된 요청 수를 구별한다. NativeRequestState는 한 연결 세대 안에서 승인한 요청 ID를 다시 받지 않는다. 같은 작업에서 서로 다른 요청은 가능하지만 동시에 UI 실행에 진입하지 않는다. UI 예약 결과가 불명확하면 정지 상태에서 실제 콜백 종료를 기다린다. 응답 전송 실패는 작업 재실행의 근거가 아니다. DocumentDispatch는 검증한 문서 참조를 그대로 전달하고 실행 후 다시 검사한다. 전송 완료와 내부 도구의 성공 여부는 별개다.
+
 문서 identity, UI thread, 요청·완료 envelope, 공유 저장소 lease와 Undo/Redo 계약을 보존한다. 고정 관찰은 geometry·layer·selection·camera·Undo를 바꾸지 않는다.
 고정 조회와 화면 동작은 [Inspect](../mcp/inspect/SPEC.md)와 [Capture](../mcp/capture/SPEC.md)에 정의한다.
 
 `NativeBinding`이 두 호스트의 공통 binding 구성·소유자 확인 발행·무효화·문서 identity·native drain 이후 worker gate를 잡은 locator/lease 해제를 소유한다. Terminal의 PTY와 AlmondRhino의 discovery·worker·slot 수명은 각 호스트가 소유한다. 다른 token의 ready/locator 기록은 덮어쓰거나 삭제하지 않는다.
+
+AlmondRhino의 RhinoHost는 문서 이벤트와 발견 정보를 소유한다. 연결마다 새 HostSession이 worker, 슬롯, 저장소 잠금과 지연 해제 안내를 관리한다. 이전 worker의 종료 콜백은 현재 연결과 worker가 모두 같은 경우에만 처리한다. worker 생존, native 실행 미종료, 다른 소유자 기록이나 worker 잠금 때문에 해제하지 못하면 기존 소유권을 유지한다. 종료 요청 자체는 해제 완료 증거가 아니다.
 
 Terminal과 AlmondRhino는 모델 경로를 표시하고 비교할 때 Engine의 `SessionFiles.Canonical`과 `SessionFiles.Same`을 사용한다. 각 호스트는 연결할 문서의 저장 상태와 문서 식별번호를 확인한다.
 두 호스트는 공용 `RuntimeEnvironment`로 고정 RHP 출력 위치에서 `src/runtime`에 해당하는 실제 경로를 계산해 사용한다. 개발 워크트리로 일상 Rhino 등록을 변경하지 않는다.
@@ -39,6 +43,8 @@ Terminal의 shell·AlmondHost 수명은 패널과 독립적이다. Rhino 시작�
 `NativeUndoRecord`는 ScriptExecutor의 기존 Undo 소유권·빈 record purge·복구 후 Redo 정리를 공유한다. 도면 스타일과 GH 형상 출력은 변경 전에 전용 record를 확보한다. 모든 GH 출력 포트 존재를 베이크 전에 확인한다. 응답의 `mutation_state`는 `none`, `completed`, `rolled_back`, `unknown`이며 `requires_reconciliation`이 참이면 자동 재시도 대신 실제 문서와 반환된 GUID를 확인한다. Rhino 명령이 소유한 배치 Undo는 기존 command 경로에 남긴다.
 
 패널의 대기 중 작업은 요청 문서를 다시 확인한다. 비동기 해석 결과 적용과 결과 객체 선택은 현재 문서 serial·경로·단위·허용오차·객체 형상/속성 fingerprint가 원 요청과 같아야 한다. overlay는 그 문서에서만 그려지며 다른 문서의 기존 결과를 재사용하지 않는다. 해제된 패널의 비동기 응답은 적용하지 않는다.
+
+DashboardCoordinator가 활성 문서 변경과 저장·닫기 이벤트를 한 번씩 처리해 패널에 같은 선택을 전달한다. 기존 DB만 조회하며 일반 재표시에서는 웹 화면의 수동 선택과 필터를 유지한다. 문서 교체와 명시적 재선택에서는 이전 화면을 숨기고 WebView를 교체한다. 현재 선택의 화면에서 같은 경로와 파일 쿼리로 완료된 탐색만 표시한다. 인증 조각은 웹 앱이 이미 제거했을 수 있다. 화면 로드 자체는 DB 인증 성공을 뜻하지 않는다. 마지막 패널이 닫히면 Dashboard가 소유한 프로세스를 정리한다. Library와 Results가 공유하는 archive는 플러그인 종료까지 유지한다. Library의 배치 명령은 요청을 같은 문서에서 한 번만 소비한다.
 
 도면 전용 레이어·선종·해치와 Undo 검사 시점은 [도면 명세](../mcp/drawing/SPEC.md)를 따른다.
 

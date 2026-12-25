@@ -8,6 +8,7 @@ namespace Rhino
         public UnitSystem ModelUnitSystem => UnitSystem.Millimeters;
         public Objects Objects { get; } = new();
         public Views Views { get; } = new();
+        public int Undos, RedoClears;
         public bool UndoSucceeds { get; init; }
         public bool UndoRecordingIsActive { get; private set; }
         public bool UndoActive => false;
@@ -41,6 +42,7 @@ namespace Rhino
 
         public bool Undo()
         {
+            Undos++;
             if (!UndoSucceeds)
             {
                 return false;
@@ -50,7 +52,7 @@ namespace Rhino
             return true;
         }
 
-        public void ClearRedoRecords() { }
+        public void ClearRedoRecords() => RedoClears++;
     }
     public sealed class Objects : List<Guid>
     {

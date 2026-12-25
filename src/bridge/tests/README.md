@@ -10,8 +10,10 @@ Native 또는 전체 검사를 처음 실행할 개발 PC는 [오프라인 검�
 
 | 검사 | 확인하는 동작 |
 | --- | --- |
-| [NativeBehavior](NativeBehavior/Program.cs) | Windows 공유·배타 잠금, localhost TCP 요청 인증, UI 콜백 직전 같은 경로의 다른 문서 인스턴스 거절, 일치하는 RhinoCode 완료 영수증을 받은 뒤 연결 해제를 확인한다. |
-| [CapsuleRecovery](CapsuleRecovery/Program.cs) | Grasshopper 출력을 일부 배치한 뒤 실패했을 때 기존 객체를 보존하는지 확인한다. Undo 실패 시 남은 객체 GUID와 재확인 필요 상태를 돌려주는지 확인한다. |
+| [NativeBehavior](NativeBehavior/Program.cs) | Windows 공유·배타 잠금, localhost TCP 요청 인증, UI 콜백 직전 같은 경로의 다른 문서 인스턴스 거절, 중복 ID와 UI 재진입 거절, 모호한 예약 뒤 지연 콜백, 실행 후 문서 교체와 RhinoCode 완료 영수증을 확인한다. |
+| [HostLifecycle](HostLifecycle/Program.cs) | 실제 세션·잠금 코드에 worker와 native 대역을 연결해 부분 초기화 실패, 미완료 해제 보류, 다른 소유자의 기록 보존과 반복 종료를 검사한다. |
+| [PanelLifecycle](PanelLifecycle/Program.cs) | 문서 이벤트와 WebView·프로세스 대역으로 두 패널의 선택 공유, 같은 주소로 돌아온 뒤 옛 완료 무시, 필터 유지와 한 번만 소비하는 배치를 확인한다. 설치 경로 해석이나 Python 기동은 검사하지 않는다. |
+| [CapsuleRecovery](CapsuleRecovery/Program.cs) | Grasshopper 출력을 일부 배치한 뒤 실패했을 때 기존 객체를 보존하는지 확인한다. 빈 실패와 다른 기록 소유자를 보호하고 Undo 실패 시 Redo 보존, 남은 객체 GUID와 재확인 필요 상태를 확인한다. |
 | [AssetVisibility](AssetVisibility/Program.cs) | Rhino3dm으로 시험 3DM을 저장하고 다시 열어 객체·부모 레이어·블록·뷰의 표시 상태와 보존할 수 없는 조합의 거절을 확인한다. |
 | [AssetPlacement](AssetPlacement/Program.cs) | 배치 실행부에 문서·import 대역을 붙여 목적지를 검증한다. Rhino3dm 재열기로 같은 ID의 소속·변환, 래스터의 XY/XZ 방향, 래스터·벡터의 페이지 단위 환산 및 공유 정의 재사용을 확인한다. 해치 파일 대역으로 라이브러리 범위와 같은 이름의 패턴 재사용을 검사한다. |
 | [InspectionScope](InspectionScope/Program.cs) | 공통·타일별 혼합 범위의 블록 배치 격리, 중첩 변환을 반영한 경계, 배치 귀속을 확인할 수 없는 이미지의 거절을 SDK 대역으로 확인한다. |

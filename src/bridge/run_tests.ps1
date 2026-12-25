@@ -26,7 +26,7 @@ try {
     $node = Get-Command node.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1
     $artifacts = Join-Path $work 'artifacts'
 
-    foreach ($scenario in @('TerminalProbe', 'NativeBehavior', 'CapsuleRecovery', 'AssetVisibility', 'AssetPlacement', 'InspectionScope', 'CaptureLabels', 'MaterialUserText', 'IntersectionDecision', 'HolonRegistry', 'DrawingStyle')) {
+    foreach ($scenario in @('TerminalProbe', 'NativeBehavior', 'HostLifecycle', 'PanelLifecycle', 'CapsuleRecovery', 'AssetVisibility', 'AssetPlacement', 'InspectionScope', 'CaptureLabels', 'MaterialUserText', 'IntersectionDecision', 'HolonRegistry', 'DrawingStyle')) {
         $project = if ($scenario -eq 'TerminalProbe') {
             Join-Path $repo 'src/runtime/tests/terminal/TerminalProbe.csproj'
         } else { Join-Path $PSScriptRoot "tests/$scenario/$scenario.csproj" }
@@ -38,7 +38,7 @@ try {
         if ($LASTEXITCODE) { throw "Native behavior check failed: $scenario" }
     }
 
-    & $env:ALMOND_TEST_PYTHON -B -X utf8 ./src/mcp/drawing/PlanSection/tests/test_update_placement.py -v
+    & $env:ALMOND_TEST_PYTHON -E -s -B -X utf8 ./src/mcp/drawing/PlanSection/tests/test_update_placement.py -v
     if ($LASTEXITCODE) { throw 'PlanSection behavior checks failed.' }
 
     & $node.Source --test ./src/bridge/Asset_Panel/tests/results_view.test.mjs

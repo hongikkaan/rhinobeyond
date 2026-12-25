@@ -69,12 +69,7 @@ namespace RhinoAlmondBridge
         /// Routes a JSON request to the appropriate handler based on the "type" field.
         /// </summary>
         public string HandleRequest(AlmondEngine.BridgeDispatchContext context, string json)
-        {
-            context.ValidateDocument();
-            string response = Dispatch(context.Document, json);
-            context.ValidateDocument();
-            return response;
-        }
+            => DocumentDispatch.Run(context, json, Dispatch);
 
         private static string PlaceAsset(FurnitureAssetManager library, RhinoDoc doc, JObject request) =>
             JsonConvert.SerializeObject(library.Place(doc, request.ToObject<FurniturePlacementRequest>()));

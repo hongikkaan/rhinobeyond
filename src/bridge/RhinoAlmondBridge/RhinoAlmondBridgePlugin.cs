@@ -11,6 +11,7 @@ namespace RhinoAlmondBridge
     public class RhinoAlmondBridgePlugin : PlugIn, AlmondEngine.IBridgeProvider
     {
         private BridgeServer _server;
+        private bool _stopping;
         public AlmondEngine.IBridgeRequestHandler RequestHandler => _server;
 
         public static RhinoAlmondBridgePlugin Instance { get; private set; }
@@ -67,11 +68,18 @@ namespace RhinoAlmondBridge
 
         protected override void OnShutdown()
         {
+            if (_stopping) return;
+            _stopping = true;
             try { RhinoTerminal.TerminalPanel.StopAll(); }
             catch (System.Exception ex) { RhinoApp.WriteLine("RhinoTerminal shutdown failed: " + ex.Message); }
-            AlmondLibraryCommand.StopArchive();
-            RhinoApp.WriteLine("RhinoAlmondBridge: Plugin shut down.");
-            base.OnShutdown();
+            try { AlmondDashboardPanel.StopAll(); }
+            catch (System.Exception ex) { RhinoApp.WriteLine("Dashboard shutdown failed: " + ex.Message); }
+            try
+            {
+                AlmondLibraryCommand.StopArchive();
+                RhinoApp.WriteLine("RhinoAlmondBridge: Plugin shut down.");
+            }
+            finally { base.OnShutdown(); }
         }
     }
 }

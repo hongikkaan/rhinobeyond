@@ -48,14 +48,20 @@ internal sealed record DashboardDocumentContext(string? DocumentPath, uint Seria
 internal sealed class DashboardDocumentSession : IDisposable
 {
     readonly Func<string, DashboardRuntime> create;
+    readonly Func<string?, uint, DashboardDocumentContext> resolve;
     internal DashboardDocumentContext? Context { get; private set; }
     internal DashboardRuntime? Runtime { get; private set; }
 
-    internal DashboardDocumentSession(Func<string, DashboardRuntime> create) => this.create = create;
+    internal DashboardDocumentSession(Func<string, DashboardRuntime> create,
+        Func<string?, uint, DashboardDocumentContext>? resolve = null)
+    {
+        this.create = create;
+        this.resolve = resolve ?? DashboardDocumentContext.Resolve;
+    }
 
     internal DashboardDocumentContext Select(string? modelPath, uint serialNumber, bool reselect = false)
     {
-        var next = DashboardDocumentContext.Resolve(modelPath, serialNumber);
+        var next = resolve(modelPath, serialNumber);
         if (reselect || next.DatabasePath == null || Context?.DatabasePath == null ||
             !SessionFiles.Same(next.DatabasePath, Context.DatabasePath))
         {

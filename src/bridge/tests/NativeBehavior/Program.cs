@@ -12,6 +12,7 @@ var root = Directory.CreateDirectory(Path.GetFullPath(args.Single())).FullName;
 CheckRuntimeLayout(root);
 CheckStorageLease(root);
 await CheckNativeDispatch(root);
+await CheckNativeDispatch(Directory.CreateDirectory(Path.Combine(root, "late")).FullName, true);
 
 static void CheckRuntimeLayout(string root)
 {
@@ -68,7 +69,7 @@ static void ExpectConflict(Func<IDisposable> acquire)
     throw new InvalidOperationException("Exclusive storage acquisition overlapped an active lease.");
 }
 
-static async Task CheckNativeDispatch(string root)
+static async Task CheckNativeDispatch(string root, bool schedulingFailure = false)
 {
     const uint documentSerial = 17;
     const int storageProtocol = 2;
@@ -107,12 +108,32 @@ static async Task CheckNativeDispatch(string root)
     });
 
     using var bridge = new BoundBridge(port, paths.ReadyPath, token, model, documentSerial,
-        new RhinoBridgeTarget(), action => callbacks.Writer.TryWrite(action));
+        new RhinoBridgeTarget(), action =>
+        {
+            callbacks.Writer.TryWrite(action);
+            if (schedulingFailure) throw new IOException("Queue outcome unknown.");
+        });
     bridge.Start();
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
 
     try
     {
+        if (schedulingFailure)
+        {
+            using var client = new TcpClient();
+            var reply = SendRequest(client, token, NewId());
+            var queued = await callbacks.Reader.ReadAsync(timeout.Token);
+            while (bridge.IsRunning) await Task.Delay(5, timeout.Token);
+            Require(!bridge.IsDrained && bridge.Pending > 0 && !reply.IsCompleted, "Lost a possibly scheduled callback.");
+            queued();
+            try { Require((await reply).GetProperty("completion_status").GetString() == "rejected", "Faulted work succeeded."); }
+            catch (IOException) { /* Stopping may close the response stream. */ }
+            while (!bridge.IsDrained) await Task.Delay(5, timeout.Token);
+            Require(plugin.Calls == 0, "Executed after ambiguous scheduling.");
+            Console.WriteLine("PASS: scheduling failure waits for the outstanding UI callback without editing");
+            return;
+        }
+
         using (var foreign = new TcpClient())
         {
             var reply = await SendRequest(foreign, NewId(), NewId());
@@ -144,13 +165,41 @@ static async Task CheckNativeDispatch(string root)
         using var sameDocument = new TcpClient();
         var acceptedId = NewId();
         var accepted = SendRequest(sameDocument, token, acceptedId);
-        (await callbacks.Reader.ReadAsync(timeout.Token))();
+        var execute = await callbacks.Reader.ReadAsync(timeout.Token);
+        using var duplicate = new TcpClient();
+        Require((await SendRequest(duplicate, token, acceptedId)).GetProperty("completion_status").GetString() == "rejected",
+            "An already queued ID was accepted twice.");
+        execute();
         var completed = await accepted;
         Require(completed.GetProperty("completion_status").GetString() == "completed" &&
             completed.GetProperty("request_id").GetString() == acceptedId &&
             completed.GetProperty("payload").GetString() == responsePayload && original.Changed,
             "The authenticated requester did not receive the bound document's completed mutation.");
         Console.WriteLine("PASS: authenticated native work remains bound to its queued document");
+
+        using var replay = new TcpClient();
+        Require((await SendRequest(replay, token, acceptedId)).GetProperty("completion_status").GetString() == "rejected"
+            && !callbacks.Reader.TryRead(out _) && plugin.Calls == 1, "Replayed a completed edit.");
+
+        using var first = new TcpClient();
+        using var second = new TcpClient();
+        var outer = SendRequest(first, token, NewId());
+        var enter = await callbacks.Reader.ReadAsync(timeout.Token);
+        var inner = SendRequest(second, token, NewId());
+        plugin.DuringEdit = await callbacks.Reader.ReadAsync(timeout.Token);
+        enter();
+        Require((await inner).GetProperty("completion_status").GetString() == "rejected" &&
+            (await outer).GetProperty("completion_status").GetString() == "completed" && plugin.Calls == 2,
+            "A reentrant request ran during another edit.");
+
+        using var switched = new TcpClient();
+        var after = SendRequest(switched, token, NewId());
+        plugin.DuringEdit = () => RhinoDoc.ActiveDoc = new RhinoDoc { Path = model, RuntimeSerialNumber = documentSerial };
+        (await callbacks.Reader.ReadAsync(timeout.Token))();
+        Require((await after).GetProperty("completion_status").GetString() == "failed" &&
+            plugin.Calls == 3 && !RhinoDoc.ActiveDoc!.Changed, "Lost document identity after the edit.");
+        RhinoDoc.ActiveDoc = original;
+        Console.WriteLine("PASS: replay, reentrancy and document replacement after dispatch");
 
         await CheckExternalDrain(bridge, paths, documentSerial, token, process, timeout.Token);
     }
@@ -277,9 +326,17 @@ sealed class DocumentHandler(string root, string response) : Rhino.PlugIns.PlugI
         ["RHINO_MCP_DRAWING_ASSET_DIR"] = root
     };
 
-    public string HandleRequest(BridgeDispatchContext context, string request)
-    {
-        context.Document.Changed = true;
-        return response;
-    }
+    public int Calls { get; private set; }
+    public Action? DuringEdit { get; set; }
+
+    public string HandleRequest(BridgeDispatchContext context, string request) =>
+        RhinoAlmondBridge.DocumentDispatch.Run(context, request, (doc, _) =>
+        {
+            Calls++;
+            doc.Changed = true;
+            var callback = DuringEdit;
+            DuringEdit = null;
+            callback?.Invoke();
+            return response;
+        });
 }

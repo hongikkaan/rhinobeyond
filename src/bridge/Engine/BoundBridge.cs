@@ -19,9 +19,8 @@ public sealed class BoundBridge : IDisposable
         internal readonly IPEndPoint Peer;
         internal WorkerIdentity Worker;
         internal OperationIdentity Operation;
-        internal bool Authorized, NativeEntered, NativeFinished;
+        internal NativeRequestState.Request? Request;
         internal string RequestToken = "", RequestOperation = "", RequestId = "", Payload = "";
-        internal string Phase = "receiving", Completion = "rejected";
         internal long NativeSequence;
         internal Ticket(TcpClient client)
         {
@@ -40,15 +39,14 @@ public sealed class BoundBridge : IDisposable
     readonly Action<Action> dispatch;
     readonly SessionPaths paths;
     readonly CancellationTokenSource stop = new();
-    readonly List<Ticket> authorized = new();
-    readonly HashSet<string> requestIds = new(StringComparer.Ordinal);
+    readonly NativeRequestState requests = new();
     TcpListener? listener;
     Task? acceptTask;
     SafeWaitHandle? processLease;
     bool started, stopping, listenerExited = true, disposed;
     int pending;
     long sequence;
-    string operationId = "", lastRequestId = "", completedStatus = "none", fault = "", lastError = "";
+    string lastRequestId = "", fault = "", lastError = "";
 
     public BoundBridge(int port, string readyPath, string token, string modelPath, uint documentSerial)
         : this(port, readyPath, token, modelPath, documentSerial, new RhinoBridgeTarget(),
@@ -264,7 +262,7 @@ public sealed class BoundBridge : IDisposable
     static string ResponseEnvelope(Ticket ticket, string payload) => JsonSerializer.Serialize(new {
         schema = "almond-native-response", storage_protocol = SessionFiles.StorageProtocol,
         token = ticket.RequestToken, operation_id = ticket.RequestOperation, request_id = ticket.RequestId,
-        completion_status = ticket.Completion, native_sequence = ticket.NativeSequence, payload
+        completion_status = ticket.Request?.Completion ?? "rejected", native_sequence = ticket.NativeSequence, payload
     });
 
     async Task Serve(Ticket ticket)
@@ -290,21 +288,16 @@ public sealed class BoundBridge : IDisposable
                 lock (sync)
                 {
                     ValidateTicket(ticket, false);
-                    if (authorized.Count != 0 && operationId != ticket.Operation.Id)
-                        throw new IOException("A previous native operation has not drained.");
-                    if (!requestIds.Add(ticket.RequestId))
-                        throw new IOException("This native request ID has already been accepted.");
-                    if (operationId != ticket.Operation.Id)
-                    { operationId = ticket.Operation.Id; completedStatus = "none"; lastError = ""; }
-                    ticket.Authorized = true;
-                    authorized.Add(ticket);
+                    bool newOperation = requests.OperationId != ticket.Operation.Id;
+                    ticket.Request = requests.Accept(ticket.Operation.Id, ticket.RequestId);
+                    if (newOperation) lastError = "";
                     if (!PublishLocked(ticket)) throw new IOException("Cannot publish native acceptance.");
                 }
                 ValidateTicket(ticket, false);
                 var completion = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
                 lock (sync)
                 {
-                    ticket.Phase = "queued";
+                    ticket.Request.Queue();
                     if (!PublishLocked(ticket)) throw new IOException("Cannot publish native UI queue.");
                 }
                 try { dispatch(() =>
@@ -317,27 +310,21 @@ public sealed class BoundBridge : IDisposable
                         lock (sync)
                         {
                             if (stopping || fault.Length != 0) throw new IOException("The native session is draining.");
-                            if (authorized.Any(other => other != ticket && other.Phase == "running"))
-                                throw new IOException("Another native request is still executing in this session.");
-                            ticket.NativeEntered = true;
-                            ticket.Phase = "running";
+                            requests.BeginUi(ticket.Request);
                             if (!PublishLocked(ticket)) throw new IOException("Cannot publish native execution.");
                         }
                         response = target.Handle(ticket.Payload, new NativeRequestIdentity(modelPath, documentSerial,
                             token, ticket.Operation.Id, ticket.RequestId));
-                        ticket.Completion = "completed";
                     }
                     catch (Exception ex)
                     {
                         failure = ex;
-                        ticket.Completion = ticket.NativeEntered ? "failed" : "rejected";
                     }
                     finally
                     {
                         lock (sync)
                         {
-                            ticket.NativeFinished = true;
-                            ticket.Phase = "sending";
+                            ticket.Request.FinishUi(failure == null);
                             if (PublishLocked(ticket)) ticket.NativeSequence = sequence;
                         }
                     }
@@ -364,16 +351,15 @@ public sealed class BoundBridge : IDisposable
             }
             catch (Exception ex)
             {
-                if (ticket.Authorized)
+                if (ticket.Request != null)
                 {
                     lock (sync)
                     {
                         lastError = ex.GetBaseException().Message;
                         // Validation/queue failures before dispatch have no outstanding native delegate.
-                        if (!ticket.NativeFinished)
+                        if (ticket.Request.Phase != "sending")
                         {
-                            ticket.NativeFinished = true;
-                            ticket.Phase = "sending";
+                            ticket.Request.FinishUi(false);
                             if (PublishLocked(ticket)) ticket.NativeSequence = sequence;
                         }
                     }
@@ -386,7 +372,7 @@ public sealed class BoundBridge : IDisposable
             try { await WriteFrame(ticket.Client.GetStream(), ResponseEnvelope(ticket, payload), stop.Token).ConfigureAwait(false); }
             catch (Exception ex) when (ex is IOException or SocketException or OperationCanceledException or ObjectDisposedException)
             {
-                if (ticket.Authorized) lock (sync) lastError = ex.GetBaseException().Message;
+                if (ticket.Request != null) lock (sync) lastError = ex.GetBaseException().Message;
             }
         }
         finally
@@ -395,37 +381,27 @@ public sealed class BoundBridge : IDisposable
             lock (sync)
             {
                 pending--;
-                if (ticket.Authorized)
+                if (ticket.Request != null)
                 {
-                    authorized.Remove(ticket);
-                    completedStatus = Worst(completedStatus, ticket.Completion);
+                    requests.FinishSend(ticket.Request);
                     PublishLocked(ticket);
                 }
             }
         }
     }
 
-    static string Worst(string first, string second)
-    {
-        static int Rank(string value) => value switch { "failed" => 3, "rejected" => 2, "completed" => 1, _ => 0 };
-        return Rank(first) >= Rank(second) ? first : second;
-    }
-
     bool PublishLocked(Ticket? ticket = null)
     {
         if (ticket != null) lastRequestId = ticket.RequestId;
-        string phase = fault.Length != 0 ? "faulted" : stopping ? (listenerExited && authorized.Count == 0 ? "stopped" : "draining") :
-            authorized.Any(t => t.Phase == "running") ? "running" :
-            authorized.Any(t => t.Phase == "queued") ? "queued" :
-            authorized.Any(t => t.Phase == "receiving") ? "receiving" :
-            authorized.Count != 0 ? "sending" : "listening";
+        string phase = fault.Length != 0 ? "faulted" : stopping ? (listenerExited && requests.Pending == 0 ? "stopped" : "draining") :
+            requests.Phase;
         try
         {
             SessionFiles.WriteJson(paths.NativePath, new {
                 schema = "almond-native", storage_protocol = SessionFiles.StorageProtocol, token,
                 capabilities = new { rhinocode_fence = 1 },
-                operation_id = operationId, request_id = lastRequestId, pending = authorized.Count, phase, sequence = ++sequence,
-                completion_status = authorized.Count != 0 ? "running" : completedStatus,
+                operation_id = requests.OperationId, request_id = lastRequestId, pending = requests.Pending, phase, sequence = ++sequence,
+                completion_status = requests.Completion,
                 error = lastError.Length == 0 ? null : lastError
             });
             return true;

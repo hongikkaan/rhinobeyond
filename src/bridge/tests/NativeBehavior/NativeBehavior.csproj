@@ -7,6 +7,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../Engine/BoundBridge.cs" />
+    <Compile Include="../../Engine/NativeRequestState.cs" />
+    <Compile Include="../../RhinoAlmondBridge/DocumentDispatch.cs" />
     <Compile Include="../../Engine/BridgeDispatchContext.cs" />
     <Compile Include="../../Engine/ExternalExecutionFence.cs" />
     <Compile Include="../../Engine/NativeLibraryRoots.cs" />

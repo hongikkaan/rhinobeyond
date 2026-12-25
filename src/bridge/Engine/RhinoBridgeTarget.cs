@@ -27,7 +27,10 @@ internal sealed class RhinoBridgeTarget : IBridgeTarget
         handler = provider.RequestHandler ?? throw new InvalidOperationException("The Bridge is not initialized.");
     }
 
-    public void Validate(string modelPath, uint documentSerial)
+    public void Validate(string modelPath, uint documentSerial) =>
+        ResolveValidatedDocument(modelPath, documentSerial);
+
+    RhinoDoc ResolveValidatedDocument(string modelPath, uint documentSerial)
     {
         if (!ReferenceEquals(Rhino.PlugIns.PlugIn.Find(PluginId), provider) ||
             !ReferenceEquals(provider.RequestHandler, handler))
@@ -36,14 +39,15 @@ internal sealed class RhinoBridgeTarget : IBridgeTarget
         if (document == null || document.RuntimeSerialNumber != documentSerial ||
             string.IsNullOrWhiteSpace(document.Path) || !SessionFiles.Same(document.Path, modelPath))
             throw new InvalidOperationException("The active Rhino document changed. Reconnect.");
+        return document;
     }
 
     public void ValidateLibraries(JsonElement libraries) => NativeLibraryRoots.Validate(handler.LibraryDirectories, libraries);
 
     public string Handle(string request, NativeRequestIdentity identity)
     {
-        Validate(identity.ModelPath, identity.DocumentSerial);
-        var context = new BridgeDispatchContext(RhinoDoc.ActiveDoc!, identity.ModelPath, identity.DocumentSerial,
+        var document = ResolveValidatedDocument(identity.ModelPath, identity.DocumentSerial);
+        var context = new BridgeDispatchContext(document, identity.ModelPath, identity.DocumentSerial,
             identity.SessionToken, identity.OperationId, identity.RequestId);
         return handler.HandleRequest(context, request);
     }

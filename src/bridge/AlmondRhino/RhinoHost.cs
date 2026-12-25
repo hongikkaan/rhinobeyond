@@ -17,18 +17,8 @@ internal sealed class RhinoHost : IDisposable
     readonly string pipeName, startTicks;
     readonly int pid = Environment.ProcessId;
     readonly ControlPipe control;
-    Dictionary<string, object?>? binding;
-    FileStream? launcherLease, rhinoLease;
-    SharedStorageLease? storageLease;
-    SessionPaths? sessionPaths;
-    Mutex? slotMutex;
-    Process? worker;
-    BoundBridge? bridge;
-    string readyPath = "", activePath = "", requestId = "";
-    string problem = "";
-    string? invalidationReason;
-    bool invalidationPublished;
-    bool busy, invalid, disposed, notifyDisconnect;
+    HostSession session = new();
+    bool disposed;
 
     internal RhinoHost()
     {
@@ -52,7 +42,7 @@ internal sealed class RhinoHost : IDisposable
             RhinoDoc.CloseDocument += BeforeClose;
             RhinoApp.Idle += AfterIdle;
         }
-        catch { control.Dispose(); throw; }
+        catch { Dispose(); throw; }
     }
 
     static string Text(JsonElement value, string key) => value.GetProperty(key).GetString() ?? "";
@@ -104,7 +94,7 @@ internal sealed class RhinoHost : IDisposable
         for (int attempt = 0; attempt < 100; attempt++)
         {
             bool released = (bool)await OnUi(() => {
-                if (binding != null) Own(request);
+                if (session.Attached) session.Own(request);
                 return Release();
             }, cancellation).ConfigureAwait(false);
             if (released) return new { detached = true };
@@ -118,40 +108,29 @@ internal sealed class RhinoHost : IDisposable
         if (disposed) return;
         await OnUi(() =>
         {
-            if (binding != null && token == (string)binding["token"]!)
+            if (!disposed && session.Owns(token))
             {
-                Invalidate(busy ? "MCP 연결이 실행 중 끊겨 결과 확인이 필요합니다." : "MCP 연결 종료");
+                session.Invalidate(session.Busy ? "MCP 연결이 실행 중 끊겨 결과 확인이 필요합니다." : "MCP 연결 종료");
                 Release();
             }
             return true;
         }).ConfigureAwait(false);
     }
 
-    string State => binding == null ? "available" : busy ? "unconfirmed_or_running" : invalid ? "cleanup_pending" : "connected";
-
-    internal string StatusText() => binding == null
-        ? "RhinoBeyond 연결 준비됨. connect_01-list_up tool → connect_02-session tool로 저장된 현재 문서를 선택하세요."
-        : "RhinoBeyond " + binding["label"] + " · " + Path.GetFileName((string)binding["model_path"]!) +
-          (busy ? " · 요청 처리 중 또는 결과 확인 필요" : invalid ? " · 연결 정리 대기" : " · 연결됨");
+    internal string StatusText() => session.StatusText();
 
     object Describe()
     {
-        CheckDocument();
+        session.CheckDocument();
         // Background Rhino windows can skip RhinoApp.Idle; clear exited/invalid sessions on demand.
-        if (invalid && !busy) Release();
+        if (session.NeedsCleanup && !session.Busy) Release();
         var doc = RhinoDoc.ActiveDoc;
         bool saved = doc != null && !string.IsNullOrWhiteSpace(doc.Path) && File.Exists(doc.Path);
         return new { host_id = hostId, pid, process_start_ticks = startTicks,
             model_path = saved ? SessionFiles.Canonical(doc!.Path) : null,
             document_serial = saved ? doc!.RuntimeSerialNumber.ToString() : null,
-            supported_slots = Slots, state = State, reason = problem, saved,
+            supported_slots = Slots, state = session.State, reason = session.Problem, saved,
             modified = doc?.Modified, read_only = doc?.IsReadOnly };
-    }
-
-    void Own(JsonElement request)
-    {
-        if (binding == null || Text(request, "session_token") != (string)binding["token"]!)
-            throw new InvalidOperationException("다른 연결이거나 종료된 RhinoBeyond 연결입니다.");
     }
 
     object Handle(JsonElement request)
@@ -161,63 +140,46 @@ internal sealed class RhinoHost : IDisposable
         {
             case "describe": return Describe();
             case "attach": return Attach(request);
-            case "status": Own(request); return Describe();
+            case "status": session.Own(request); return Describe();
             case "worker":
-                Own(request);
-                if (invalid || worker != null) throw new InvalidOperationException("Worker 등록 상태가 다릅니다.");
-                var candidate = Process.GetProcessById(request.GetProperty("pid").GetInt32());
-                try
+                var owner = session;
+                owner.Own(request);
+                owner.RegisterWorker(request, pid, candidate =>
                 {
-                    if (candidate.Id == pid || !candidate.ProcessName.Equals("python", StringComparison.OrdinalIgnoreCase) ||
-                        candidate.StartTime.ToUniversalTime().Ticks.ToString() != Text(request, "process_start_ticks"))
-                        throw new InvalidOperationException("Worker 프로세스가 다릅니다.");
-                    _ = candidate.Handle;
-                    worker = candidate;
-                    candidate.EnableRaisingEvents = true;
-                    var token = (string)binding!["token"]!;
-                    candidate.Exited += (_, _) =>
+                    if (disposed) return;
+                    _ = OnUi(() =>
                     {
-                        if (disposed) return;
-                        _ = OnUi(() =>
+                        if (!disposed && ReferenceEquals(session, owner) && owner.IsWorker(candidate))
                         {
-                            if (binding != null && (string)binding["token"]! == token)
-                            { Invalidate(busy ? "Worker가 실행 중 종료됐습니다. 결과를 확인하세요." : "Worker 종료"); Release(); }
-                            return true;
-                        });
-                    };
-                    if (candidate.HasExited) throw new InvalidOperationException("Worker가 이미 종료됐습니다.");
-                }
-                catch { if (worker == candidate) worker = null; candidate.Dispose(); throw; }
+                            owner.Invalidate(owner.Busy ? "Worker가 실행 중 종료됐습니다. 결과를 확인하세요." : "Worker 종료");
+                            owner.Release();
+                        }
+                        return true;
+                    });
+                });
                 return new { registered = true };
             case "begin":
-                Own(request); CheckDocument();
-                if (invalid || busy || worker == null || worker.HasExited || bridge?.IsRunning != true)
-                    throw new InvalidOperationException("Rhino 연결이 변경됐거나 이전 요청이 아직 끝나지 않았습니다.");
-                requestId = Text(request, "request_id");
-                if (!Guid.TryParseExact(requestId, "N", out _)) throw new InvalidOperationException("잘못된 요청 ID입니다.");
-                busy = true;
+                session.Own(request);
+                session.CheckDocument();
+                session.Begin(request);
                 return new { accepted = true };
             case "end":
-                Own(request);
-                if (!busy || Text(request, "request_id") != requestId)
-                    throw new InvalidOperationException("완료할 요청이 현재 요청과 다릅니다.");
-                busy = false; requestId = "";
+                session.Own(request);
+                session.End(request);
                 return new { completed = true };
             case "fail":
-                Own(request); Invalidate("요청 결과 확인 필요: " + Text(request, "reason"));
-                return new { state = State, retained = true };
+                session.Own(request);
+                session.Invalidate("요청 결과 확인 필요: " + Text(request, "reason"));
+                return new { state = session.State, retained = true };
             default: throw new InvalidOperationException("지원하지 않는 AlmondRhino 제어 요청입니다.");
         }
     }
 
-    static bool Acquire(Mutex mutex, int milliseconds)
+    internal static bool Acquire(Mutex mutex, int milliseconds)
     {
         try { return mutex.WaitOne(milliseconds); }
         catch (AbandonedMutexException) { return true; }
     }
-
-    static FileStream Lease(string storage, string name)
-        => new(Path.Combine(storage, name), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
 
     static bool Listening(int port) => IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(x => x.Port == port);
 
@@ -254,7 +216,7 @@ internal sealed class RhinoHost : IDisposable
 
     object Attach(JsonElement request)
     {
-        if (binding != null) throw new InvalidOperationException("이미 연결됐거나 정리를 기다리는 Rhino입니다.");
+        if (session.Attached) throw new InvalidOperationException("이미 연결됐거나 정리를 기다리는 Rhino입니다.");
         // Original external launch markers persist even after its old worker exits.
         var start = Path.Combine(engine, "rhino_start.py");
         var oldStart = Path.Combine(RuntimeEnvironment.SourceRoot(engine), "mcp", "runtime", "rhino_start.py");
@@ -278,141 +240,28 @@ internal sealed class RhinoHost : IDisposable
         try
         {
             CheckOtherOwner();
-            Directory.CreateDirectory(Path.Combine(storage, "tmp"));
-            storageLease = new SharedStorageLease(storage);
-            string? selected = null;
-            foreach (var slot in Slots)
-            {
-                var candidate = new Mutex(false, @"Local\Almond_Dedicated_CLI_" + slot);
-                bool owned = false, keep = false;
-                try
-                {
-                    owned = Acquire(candidate, 0);
-                    if (owned && SlotAvailable(slot))
-                    { slotMutex = candidate; selected = slot.ToString(); keep = true; break; }
-                }
-                finally
-                {
-                    if (!keep) { if (owned) candidate.ReleaseMutex(); candidate.Dispose(); }
-                }
-            }
-            if (selected == null) throw new InvalidOperationException("사용 가능한 Almond 슬롯 A-J가 없습니다.");
-            int port = 5501 + Slots.IndexOf(selected, StringComparison.Ordinal);
-            sessionPaths = SessionFiles.Paths(model, selected, token, true);
-            launcherLease = Lease(sessionPaths.SessionDir, "launcher.lock");
-            rhinoLease = Lease(sessionPaths.SessionDir, "rhino.lock");
-            using (Lease(sessionPaths.SessionDir, "mcp.lock")) { }
-            readyPath = sessionPaths.ReadyPath;
-            activePath = Path.Combine(commonData, selected, "active.json");
-            binding = NativeBinding.Create(sessionPaths, selected, port, doc.RuntimeSerialNumber,
-                pid, startTicks, engine, doc.ModelUnitSystem.ToString(), "beyond");
-            binding["call_root"] = sessionPaths.CallRoot;
-            invalid = false; busy = false; problem = "";
-            Directory.CreateDirectory(Path.GetDirectoryName(activePath)!);
-            // Existing maintenance and the original RHP see this reservation.
-            Save(activePath, binding);
-            NativeBinding.Publish(binding, readyPath);
-            bridge = new BoundBridge(port, readyPath, token, model, doc.RuntimeSerialNumber);
-            bridge.Start();
-            if (!bridge.IsRunning) throw new IOException("이 Rhino의 브리지 포트 시작을 확인하지 못했습니다.");
-            binding["status"] = "started";
-            NativeBinding.Publish(binding, sessionPaths.LaunchPath);
-            NativeBinding.Publish(binding, readyPath);
-            NativeBinding.Publish(binding, activePath);
-            RhinoApp.WriteLine(StatusText());
-            return binding;
-        }
-        catch
-        {
-            if (binding != null) Release();
-            else ReleaseLeases();
-            throw;
+            session = new HostSession();
+            return session.Attach(storage, model, token, doc, commonData, engine, pid, startTicks, SlotAvailable,
+                slot => new Mutex(false, @"Local\Almond_Dedicated_CLI_" + slot));
         }
         finally { gate.ReleaseMutex(); }
     }
 
-    void Invalidate(string reason)
-    {
-        if (binding == null) { return; }
-        problem = reason;
-        invalid = true;
-        // Idle can retry release while the worker or native work still holds ownership.
-        if (invalidationPublished && invalidationReason == reason) { return; }
-        invalidationReason = reason;
-        invalidationPublished = false;
-        try
-        {
-            NativeBinding.Invalidate(binding, readyPath, reason, bridge);
-            invalidationPublished = true;
-        }
-        catch (Exception ex) { RhinoApp.WriteLine("Almond 연결 무효화/중단 확인 필요: " + ex.Message); }
-    }
-
-    void CheckDocument()
-    {
-        if (binding == null || invalid) return;
-        var doc = RhinoDoc.ActiveDoc;
-        if (doc == null || !NativeBinding.MatchesDocument(binding, doc.Path, doc.RuntimeSerialNumber))
-            Invalidate("연결된 문서 또는 파일명이 변경됐습니다.");
-        else if (bridge != null && !bridge.IsRunning)
-            Invalidate("이 연결의 native bridge가 종료됐습니다.");
-    }
-
-    void DocumentChanged(object? sender, DocumentEventArgs e) => CheckDocument();
-    void AfterSave(object? sender, DocumentSaveEventArgs e) => CheckDocument();
+    void DocumentChanged(object? sender, DocumentEventArgs e) => session.CheckDocument();
+    void AfterSave(object? sender, DocumentSaveEventArgs e) => session.CheckDocument();
     void AfterIdle(object? sender, EventArgs e)
     {
-        if (!disposed && binding != null && invalid) Release();
+        if (!disposed && session.NeedsCleanup) Release();
     }
     void BeforeClose(object? sender, DocumentEventArgs e)
     {
-        if (binding != null && e.Document != null &&
-            e.Document.RuntimeSerialNumber.ToString() == (string)binding["document_serial"]!)
-            Invalidate("연결된 문서가 닫혔습니다.");
+        if (e.Document != null && session.MatchesSerial(e.Document.RuntimeSerialNumber))
+            session.Invalidate("연결된 문서가 닫혔습니다.");
     }
 
-    internal bool Release()
-    {
-        if (binding == null) return true;
-        Invalidate(invalidationReason ?? "MCP 연결 종료");
-        if (worker != null && !worker.HasExited) return false;
-        try
-        {
-            if (!NativeBinding.Release(binding, sessionPaths!.SessionDir, readyPath, activePath, bridge, ReleaseLeases)) return false;
-        }
-        catch (Exception ex) { problem = "점유 기록 정리 실패: " + ex.Message; return false; }
-        worker?.Dispose(); worker = null;
-        bridge = null; binding = null;
-        busy = false; invalid = false; requestId = ""; problem = "";
-        invalidationReason = null; invalidationPublished = false;
-        if (notifyDisconnect)
-        {
-            notifyDisconnect = false;
-            RhinoApp.WriteLine("RhinoBeyond 연결 해제를 완료했습니다. Rhino와 작업 파일은 유지됩니다.");
-        }
-        return true;
-    }
+    internal bool Release() => session.Release();
 
-    void ReleaseLeases()
-    {
-        rhinoLease?.Dispose(); rhinoLease = null;
-        launcherLease?.Dispose(); launcherLease = null;
-        storageLease?.Dispose(); storageLease = null;
-        sessionPaths = null;
-        if (slotMutex != null) { slotMutex.ReleaseMutex(); slotMutex.Dispose(); slotMutex = null; }
-    }
-
-    internal string DisconnectFromRhino()
-    {
-        if (binding == null) return "RhinoBeyond 연결이 없습니다.";
-        notifyDisconnect = false;
-        Invalidate("Rhino에서 MCP 연결 해제 요청");
-        if (Release()) return "RhinoBeyond 연결을 해제했습니다. Rhino와 작업 파일은 유지됩니다.";
-        notifyDisconnect = true;
-        return busy
-            ? "RhinoBeyond 연결 해제를 요청했습니다. 처리 중인 작업의 완료를 확인한 뒤 자동으로 정리합니다. 완료 여부가 불확실하면 잠금을 유지합니다."
-            : "RhinoBeyond 연결 해제를 요청했습니다. 연결한 클라이언트가 worker와 점유를 자동으로 정리합니다. 완료 안내를 기다리세요.";
-    }
+    internal string DisconnectFromRhino() => session.DisconnectFromRhino();
 
     public void Dispose()
     {
@@ -423,9 +272,12 @@ internal sealed class RhinoHost : IDisposable
         RhinoDoc.EndSaveDocument -= AfterSave;
         RhinoDoc.CloseDocument -= BeforeClose;
         RhinoApp.Idle -= AfterIdle;
-        Release();
-        control.Dispose();
-        try { File.Delete(discoveryPath); }
-        catch (IOException) { }
+        try { Release(); } // A pending session retains its leases. Shutdown is not a detach receipt.
+        finally
+        {
+            control.Dispose();
+            try { File.Delete(discoveryPath); }
+            catch (IOException) { }
+        }
     }
 }

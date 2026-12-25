@@ -16,11 +16,21 @@ namespace RhinoAlmondBridge
         [DllImport("user32.dll")] private static extern bool ReleaseCapture();
         [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
         private static bool LeftDown => (GetAsyncKeyState(1) & 0x8000) != 0;
-        internal static string PendingId;
-        internal static RhinoDoc PendingDocument;
-        internal static bool PendingDrag;
-        internal static bool PendingLight;
-        internal static bool Busy;
+        private static PlacementRequest pending;
+        internal static bool Busy { get; private set; }
+
+        internal static PlacementRequest Take(RhinoDoc document)
+        {
+            if (pending == null)
+            {
+                RhinoApp.WriteLine("Use Place or drag a model from AlmondLibrary.");
+                return null;
+            }
+            if (!pending.TryConsume(document)) return null;
+            var request = pending;
+            pending = null;
+            return request;
+        }
 
         internal static void Request(string id, bool drag, bool light)
         {
@@ -31,6 +41,7 @@ namespace RhinoAlmondBridge
                 RhinoApp.WriteLine("Finish the current Rhino command before placing a library model.");
                 return;
             }
+            var request = new PlacementRequest(doc, id, drag, light);
             Busy = true;
             Eto.Forms.Application.Instance.AsyncInvoke(() =>
             {
@@ -39,11 +50,11 @@ namespace RhinoAlmondBridge
                     if (!ReferenceEquals(RhinoDoc.ActiveDoc, doc))
                         throw new InvalidOperationException("The active document changed. Place the asset again in the intended document.");
                     if (drag && !LeftDown) return;
-                    PendingDocument = doc; PendingId = id; PendingDrag = drag; PendingLight = light;
+                    pending = request;
                     RhinoApp.RunScript("_AlmondPlaceLibraryAsset", false);
                 }
                 catch (Exception ex) { RhinoApp.WriteLine("Almond placement: {0}", ex.Message); }
-                finally { PendingId = null; PendingDocument = null; Busy = false; }
+                finally { pending = null; Busy = false; }
             });
         }
 
@@ -116,11 +127,9 @@ namespace RhinoAlmondBridge
         public override string EnglishName => "AlmondPlaceLibraryAsset";
         protected override Result RunCommand(RhinoDoc doc, RunMode mode)
         {
-            string id = LibraryPlacement.PendingId;
-            if (id == null) { RhinoApp.WriteLine("Use Place or drag a model from AlmondLibrary."); return Result.Cancel; }
-            if (!ReferenceEquals(doc, LibraryPlacement.PendingDocument)) return Result.Cancel;
-            LibraryPlacement.PendingId = null;
-            try { return LibraryPlacement.Place(doc, id, LibraryPlacement.PendingDrag, LibraryPlacement.PendingLight); }
+            var request = LibraryPlacement.Take(doc);
+            if (request == null) return Result.Cancel;
+            try { return LibraryPlacement.Place(doc, request.Id, request.Drag, request.Light); }
             catch (Exception ex) { RhinoApp.WriteLine("Almond placement: {0}", ex.Message); return Result.Failure; }
         }
     }
