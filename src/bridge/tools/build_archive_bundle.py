@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import sys
@@ -17,7 +18,7 @@ from almond_mcp.asset.generation.document_generation_sources import build_regist
 
 
 def build_bundle(destination: Path):
-    destination = destination.resolve()
+    destination = Path(os.path.abspath(destination))
     if destination.exists() and any(destination.iterdir()):
         raise ValueError("Archive destination must be new or empty")
     generated = ROOT / "asset" / "models" / "GeneratedAssetfiles"

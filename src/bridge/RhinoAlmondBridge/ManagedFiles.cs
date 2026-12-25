@@ -38,9 +38,7 @@ namespace RhinoAlmondBridge
             if (context.Artifact.Length == 0)
             {
                 throw new InvalidOperationException(
-                    "Use plan_03-execute_looping tool to start or resume work before writing artifacts. " +
-                    "For final output after approved Plan completion, follow plan_12-update tool's guide " +
-                    "and use the same connection that finished the Loop.");
+                    "Use plan_03-set_working tool to select a Plan and version before writing artifacts.");
             }
             var root = Resolve(context.Root, context.Artifact);
             var path = Resolve(root, relativePath);

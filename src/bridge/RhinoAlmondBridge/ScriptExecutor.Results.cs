@@ -74,6 +74,9 @@ namespace RhinoAlmondBridge
                     return JValue.CreateNull();
                 }
 
+                if (value is JValue jvalue)
+                    return Project(jvalue.Value, depth);
+
                 if ((value is double d && (double.IsNaN(d) || double.IsInfinity(d))) ||
                     (value is float f && (float.IsNaN(f) || float.IsInfinity(f))))
                     throw new ResultCaptureException("result_non_finite: NaN and Infinity are not JSON numbers.");
@@ -99,6 +102,32 @@ namespace RhinoAlmondBridge
                 ancestors.Add(value);
                 try
                 {
+                    if (value is JObject jobject)
+                    {
+                        var obj = new JObject();
+                        foreach (var property in jobject.Properties())
+                        {
+                            ReserveProperty(property.Name, obj.Count > 0);
+                            obj.Add(property.Name, Project(property.Value, depth + 1));
+                        }
+                        return obj;
+                    }
+
+                    if (value is JArray jarray)
+                    {
+                        var items = new JArray();
+                        for (int i = 0; i < jarray.Count; i++)
+                        {
+                            if (i > 0)
+                                Reserve(1);
+                            items.Add(Project(jarray[i], depth + 1));
+                        }
+                        return items;
+                    }
+
+                    if (value is JToken)
+                        throw new ResultCaptureException("result_unsupported_type: Return JSON scalars, dictionaries, lists, or anonymous objects.");
+
                     if (value is IDictionary dictionary)
                     {
                         var obj = new JObject();

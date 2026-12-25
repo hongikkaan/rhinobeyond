@@ -59,6 +59,13 @@ Check(AttributeUserText.Write(newAttributes, new Dictionary<string, string> { [r
 Check(AttributeUserText.Read(newAttributes)[reference] == "" && newAttributes.UserStringCount == 1, "First blank key was lost.");
 Check(AttributeUserText.Write(newAttributes, new Dictionary<string, string> { [reference] = " " }), "Cannot write a single space.");
 Check(AttributeUserText.Read(newAttributes)[reference] == " ", "A single space was changed.");
+Check(AttributeUserText.Write(newAttributes, new Dictionary<string, string> { [role] = "", [detail] = "d1" }), "Cannot add extra keys for removal test.");
+var removedKeys = new List<string>();
+Check(AttributeUserText.Remove(newAttributes, new[] { detail, "absent_key" }, removedKeys), "Remove did not report deleted key.");
+Check(removedKeys.SequenceEqual(new[] { detail }), "Removed key list mismatch.");
+var remainingText = AttributeUserText.Read(newAttributes);
+Check(!remainingText.ContainsKey(detail) && remainingText[role] == "" && remainingText[reference] == " ",
+    "Remove altered unrelated or empty-string User Text.");
 MetadataQueryCases.Run(Path.Combine(Path.GetDirectoryName(path)!, "metadata-query.3dm"));
 AssignmentCases.Run(Path.Combine(Path.GetDirectoryName(path)!, "material-assignment.3dm"));
 DuplicateMetadataCases.Run();

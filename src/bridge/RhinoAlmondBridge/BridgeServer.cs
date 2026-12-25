@@ -106,6 +106,9 @@ namespace RhinoAlmondBridge
                     case "manipulate_view":
                         return ViewManipulation.Handle(doc, jobj).ToString(Formatting.None);
 
+                    case "save_named_view":
+                        return NamedViewManagement.Handle(doc, jobj).ToString(Formatting.None);
+
                     case "get_rhino_objects":
                         return ObjectObservation.Handle(doc, jobj).ToString(Formatting.None);
 
@@ -115,9 +118,25 @@ namespace RhinoAlmondBridge
                     case "edit_planar_faces":
                         return PlanarFaceEditing.HandleBatch(doc, jobj).ToString(Formatting.None);
 
+                    case "update_object_metadata":
+                        return ObjectMetadataEdit.Handle(doc, jobj).ToString(Formatting.None);
+
                     case "plan_section":
                         return PlanSectionTool.Handle(doc, jobj).ToString(Formatting.None);
 
+                    case "export_layouts_pdf":
+                        return LayoutPdfExport.Handle(doc, jobj).ToString(Formatting.None);
+
+                    case "resolve_plan_section_sources":
+                        return PlanSectionSources.Handle(doc, jobj).ToString(Formatting.None);
+
+                    case "manage_layout":
+                        return LayoutManagement.ManageLayout(doc, jobj).ToString(Formatting.None);
+
+                    case "manage_detail":
+                        return LayoutManagement.ManageDetail(doc, jobj).ToString(Formatting.None);
+
+                    case "cleanup_temp":
                     case "cleanup_step_temp":
                         return StepTempCleanup.Handle(doc, jobj).ToString(Formatting.None);
 

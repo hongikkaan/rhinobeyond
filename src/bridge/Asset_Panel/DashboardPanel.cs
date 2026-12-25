@@ -30,7 +30,7 @@ public sealed class AlmondDashboardPanel : Panel, Rhino.UI.IPanel
     {
         panels.Add(this);
         HookDocumentEvents();
-        MinimumSize = new Size(320, 240);
+        MinimumSize = new Size(480, 240);
         var statusLayout = new DynamicLayout { Padding = new Padding(8), Spacing = new Size(4, 4) };
         statusLayout.Add(notice, xscale: true);
         statusLayout.Add(retry);

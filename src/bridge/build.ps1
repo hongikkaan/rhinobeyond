@@ -22,7 +22,7 @@ if(-not (Get-Command $PythonExecutable -ErrorAction SilentlyContinue)) { throw "
 $data=Join-Path $install 'RhinoTerminal/data'
 New-Item -ItemType Directory -Path $data -Force | Out-Null
 $buildData=Join-Path $bridge 'data'
-$buildOutput=Join-Path $buildData ('build-'+[guid]::NewGuid().ToString('N'))
+$buildOutput=Join-Path $buildData ('b-'+[guid]::NewGuid().ToString('N').Substring(0,8))
 New-Item -ItemType Directory -Path $buildOutput -Force | Out-Null
 Initialize-RuntimeBuildEnvironment
 $sdk=Join-Path $data 'sdk\dotnet.exe'

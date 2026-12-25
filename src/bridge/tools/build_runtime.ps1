@@ -24,7 +24,7 @@ function Assert-RuntimeOutputAvailable([string]$OutputDirectory, [string]$Instal
 
 function Publish-RuntimeBuild([string]$Staging, [string]$OutputDirectory, [string]$InstallDirectory, [string]$Data) {
     Assert-RuntimeOutputAvailable $OutputDirectory $InstallDirectory
-    $previous = Join-Path $Data ('previous-build-' + [guid]::NewGuid().ToString('N'))
+    $previous = Join-Path $Data ('p-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
     $dataRoot = [IO.Path]::GetFullPath($Data).TrimEnd('\', '/')
     foreach ($path in $Staging, $previous) {
         if ([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($path)) -ine $dataRoot) {

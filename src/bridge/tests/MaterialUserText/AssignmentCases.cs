@@ -50,7 +50,11 @@ internal static class AssignmentCases
         Check(Write(cleared, "wood-oak", (Detail, "")), "Explicit blank did not change existing detail.");
         Check(Write(changed, "wood-walnut", (Detail, "Exposed joist"), (SystemKey, FloorSystem), (Category, "floor")),
             "Explicit assignment values did not change the object.");
-        Check(!Write(changed, "wood-walnut", (SystemKey, "")), "Blank system or omitted category erased assigned metadata.");
+        Check(!Write(changed, "wood-walnut"), "Omission erased assigned metadata.");
+        Check(AttributeUserText.Read(changed)[SystemKey] == FloorSystem, "Omission erased existing construction_system.");
+        using var systemCleared = changed.Duplicate();
+        Check(Write(systemCleared, "wood-walnut", (SystemKey, "")), "Explicit blank did not change existing construction_system.");
+        Check(AttributeUserText.Read(systemCleared)[SystemKey] == "", "Explicit blank did not store empty construction_system.");
 
         using var legacyOnly = new ObjectAttributes();
         legacyOnly.SetUserString(Legacy, LegacyReference);

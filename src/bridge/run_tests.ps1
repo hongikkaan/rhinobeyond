@@ -26,7 +26,7 @@ try {
     $node = Get-Command node.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1
     $artifacts = Join-Path $work 'artifacts'
 
-    foreach ($scenario in @('NativeBehavior', 'CapsuleRecovery', 'AssetVisibility', 'AssetPlacement', 'InspectionScope', 'MaterialUserText', 'IntersectionDecision', 'HolonRegistry')) {
+    foreach ($scenario in @('NativeBehavior', 'CapsuleRecovery', 'AssetVisibility', 'AssetPlacement', 'InspectionScope', 'CaptureLabels', 'MaterialUserText', 'IntersectionDecision', 'HolonRegistry')) {
         $project = Join-Path $PSScriptRoot "tests/$scenario/$scenario.csproj"
         & $sdk build $project -c Release --artifacts-path $artifacts --nologo `
             -p:UseSharedCompilation=false -p:NuGetAudit=false -nodeReuse:false
