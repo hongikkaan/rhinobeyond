@@ -1,26 +1,4 @@
 "use strict";
-const planStatusLabels = new Map(Object.entries({
-  pending: "대기",
-  running: "진행 중",
-  completed: "완료",
-  failed: "실패",
-  blocked: "막힘",
-  paused: "일시정지",
-}));
-const filterLabels = { file: "파일", phase: "Phase", scene: "Scene", status: "상태", execution: "실행 이력" };
-const fileRelationLabels = {
-  assigned: "직접 배정",
-  context: "Scene·Holon 맥락",
-  legacy_phase: "이관 전 Phase 연결",
-};
-const planRelationLabels = {
-  previous: "직전 Plan",
-  next: "다음 Plan",
-  related: "관련 Plan",
-  parent: "부모 Plan",
-  child: "자식 Plan",
-};
-
 function planSequences(ids, records) {
   const siblings = new Set(ids);
   const children = new Map(ids.map((id) => [id, []]));
@@ -55,28 +33,11 @@ window.DomainExplorer = class {
     this.version = 0;
     this.request = 0;
     this.detailRequest = 0;
-    this.labels = {
-      files: "File 목록",
-      scenes: "Scene 조회",
-      holons: "Holon 조회",
-      phases: "Phase",
-      tasks: "Task",
-      steps: "Step",
-    };
-    this.descriptions = {
-      files: "파일에서 장면과 작업으로 이어지는 프로젝트의 연결을 살펴봅니다.",
-      scenes: "장면에 연결된 Holon과 작업의 맥락을 읽습니다.",
-      holons: "건축 요소의 의미와 저장된 장면·부모 관계를 살펴봅니다.",
-      phases: "Phase별 작업과 진행 맥락을 함께 읽습니다.",
-      tasks: "관계가 있는 작업을 곁에 두고 회차별 Step과 피드백을 읽습니다.",
-      steps: "Task별 현재 회차의 Step과 판단·입출력 기록을 찾아봅니다.",
-    };
+    this.tabs = [...document.querySelectorAll("[data-view]")];
     this.reset();
-    document
-      .querySelectorAll("[data-view]")
-      .forEach((b) =>
-        b.addEventListener("click", () => this.select(b.dataset.view)),
-      );
+    for (const tab of this.tabs) {
+      tab.addEventListener("click", () => this.select(tab.dataset.view));
+    }
     this.$("domain-search-form").addEventListener("submit", (e) => {
       e.preventDefault();
       this.current.search = this.$("domain-search").value;
@@ -99,14 +60,6 @@ window.DomainExplorer = class {
       this.chrome();
       this.load();
     });
-    for (const key of Object.keys(filterLabels))
-      this.$("filter-" + key).addEventListener("change", () => {
-        this.state.filters[key] = this.$("filter-" + key).value;
-        Object.assign(this.current, { offset: 0, focus: "" });
-        this.save();
-        this.chrome();
-        this.load();
-      });
     this.$("clear-context").addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();
@@ -167,7 +120,7 @@ window.DomainExplorer = class {
       ? JSON.stringify(value, null, 2)
       : String(value);
   }
-  storedValue(original, json = false) {
+  storedValue(original, format = "value") {
     const box = this.node("div", undefined, "stored-value");
     let value = original;
     const wrapped =
@@ -176,7 +129,7 @@ window.DomainExplorer = class {
       Object.hasOwn(value, "value") &&
       ["text", "integer", "number"].includes(value.kind);
     if (wrapped) value = value.value;
-    if (json && typeof value === "string") {
+    if (format === "json" && typeof value === "string") {
       try {
         value = JSON.parse(value);
       } catch {
@@ -248,13 +201,64 @@ window.DomainExplorer = class {
       );
     return box;
   }
-  field(name, value, className = "record-field") {
+  field(name, value, { className = "record-field", emptyLabel = "", format = "value" } = {}) {
     const field = this.node("section", undefined, className);
+    const contents = value === "" && emptyLabel
+      ? this.node("div", emptyLabel, "stored-value missing-value")
+      : this.storedValue(value, format);
     field.append(
       this.node("h3", name),
-      this.storedValue(value, name.endsWith("_json")),
+      contents,
     );
     return field;
+  }
+  label(group, key, fallback = key) {
+    const labels = this.schema?.display?.labels?.[group];
+    return labels && Object.hasOwn(labels, key) ? labels[key] : fallback;
+  }
+  copy(key) {
+    return this.label("copy", key);
+  }
+  layout(view, slot) {
+    return this.schema?.display?.views?.[view]?.[slot] || [];
+  }
+  value(record, spec) {
+    if (Object.hasOwn(record, spec.key)) { return record[spec.key]; }
+    if (spec.alias && Object.hasOwn(record, spec.alias)) { return record[spec.alias]; }
+  }
+  fieldFormat(spec, key) {
+    return spec?.alias && spec.alias === key ? spec.alias_format ?? spec.format : spec?.format;
+  }
+  slotText(record, spec) {
+    let value = this.value(record, spec);
+    if (spec.format === "joined") { value = value?.join(" · "); }
+    if (spec.format === "name") { value = value?.name; }
+    if (value === "" || value == null) { value = spec.empty; }
+    if (value == null) { return; }
+    const label = spec.labels ? this.label(spec.labels, spec.label) : spec.label;
+    return label ? label + (spec.separator || " · ") + this.plain(value) : this.plain(value);
+  }
+  appendSlot(host, view, slot, record) {
+    for (const spec of this.layout(view, slot)) {
+      if (spec.format === "status") {
+        host.append(this.status(this.value(record, spec)));
+        continue;
+      }
+      const text = this.slotText(record, spec);
+      if (text != null) { host.append(this.node("span", text, spec.style)); }
+    }
+  }
+  appendFields(host, fields, options = {}, specs = []) {
+    const definitions = new Map();
+    for (const spec of specs) {
+      definitions.set(spec.key, spec);
+      if (spec.alias) { definitions.set(spec.alias, spec); }
+    }
+    for (const [key, value] of Object.entries(fields)) {
+      const spec = definitions.get(key);
+      if (spec && key !== spec.key && Object.hasOwn(fields, spec.key)) { continue; }
+      host.append(this.field(spec?.label ?? key, value, { ...options, format: this.fieldFormat(spec, key) }));
+    }
   }
   save() {
     if (this.schema?.path) {
@@ -270,11 +274,10 @@ window.DomainExplorer = class {
     this.version++;
     const schemaVersion = ++this.schemaVersion;
     this.optionNotes = [];
-    this.hasExecutionHistory = false;
     this.$("task-outline").replaceChildren();
-    for (const key of ["file", "phase", "scene"])
-      this.$("filter-" + key).replaceChildren(new Option("불러오는 중…", ""));
     this.schema = schema;
+    this.filters = {};
+    this.$("domain-filters").replaceChildren();
     this.$("detail").close();
     this.reset();
     try {
@@ -283,17 +286,16 @@ window.DomainExplorer = class {
       );
       if (
         stored &&
-        this.labels[stored.view] &&
+        this.tabs.some((tab) => tab.dataset.view === stored.view) &&
         stored.views &&
         stored.filters &&
         Array.isArray(stored.expanded)
       )
         this.state = stored;
     } catch {}
-    if (!schema.domain_views?.[this.view])
-      this.state.view =
-        Object.keys(this.labels).find((key) => schema.domain_views?.[key]) ||
-        "tasks";
+    if (!schema.domain_views?.[this.view]) {
+      this.state.view = this.tabs.find((tab) => schema.domain_views?.[tab.dataset.view])?.dataset.view || "tasks";
+    }
     this.chrome();
     if (!schema.name) return;
     try {
@@ -302,25 +304,7 @@ window.DomainExplorer = class {
       );
       if (schemaVersion !== this.schemaVersion) return;
       this.optionNotes = options.notes || [];
-      const statusSelect = this.$("filter-status");
-      statusSelect.replaceChildren(new Option("전체 상태", ""));
-      for (const status of options.statuses || [])
-        statusSelect.add(new Option(planStatusLabels.get(status) || status, status));
-      this.hasExecutionHistory = options.has_execution_history;
-      if (!this.hasExecutionHistory) delete this.state.filters.execution;
-      for (const [key, plural, label] of [
-        ["file", "files", "파일"],
-        ["phase", "phases", "Phase"],
-        ["scene", "scenes", "Scene"],
-      ]) {
-        const select = this.$("filter-" + key);
-        select.replaceChildren(new Option("전체 " + label, ""));
-        for (const option of options[plural] || [])
-          select.add(new Option(option.name, option.id));
-        const selected = this.state.filters[key];
-        if (selected && ![...select.options].some((o) => o.value === selected))
-          select.add(new Option("현재 DB에 없는 선택: " + selected, selected));
-      }
+      this.buildFilters(options);
     } catch (error) {
       if (schemaVersion === this.schemaVersion)
         this.notify(error.message, true);
@@ -330,22 +314,61 @@ window.DomainExplorer = class {
       await this.load();
     }
   }
+  buildFilters(options) {
+    const host = this.$("domain-filters");
+    for (const [key, spec] of Object.entries(this.schema.display.filters)) {
+      if (spec.requires && !options[spec.requires]) {
+        delete this.state.filters[key];
+        continue;
+      }
+      const label = this.node("label", spec.label);
+      const select = this.node("select");
+      select.id = "filter-" + key;
+      select.add(new Option(spec.all, ""));
+      for (const option of options[spec.options] || []) {
+        const [id, name] = typeof option === "string" ? [option, this.label(spec.labels, option)] : [option.id, option.name];
+        select.add(new Option(name, id));
+      }
+      for (const [id, name] of Object.entries(spec.choices || {})) { select.add(new Option(name, id)); }
+      const selected = this.state.filters[key];
+      if (selected && ![...select.options].some((o) => o.value === selected)) {
+        select.add(new Option("현재 DB에 없는 선택: " + selected, selected));
+      }
+      label.append(select);
+      if (spec.help) {
+        const hint = this.node("span", spec.help, "filter-help");
+        hint.id = select.id + "-help";
+        select.setAttribute("aria-describedby", hint.id);
+        label.append(hint);
+      }
+      select.addEventListener("change", () => {
+        this.state.filters[key] = select.value;
+        Object.assign(this.current, { offset: 0, focus: "" });
+        this.save();
+        this.chrome();
+        this.load();
+      });
+      this.filters[key] = { spec, label, select };
+      host.append(label);
+    }
+  }
   chrome() {
     const present = !!this.schema?.name;
     this.$("empty").hidden = present;
     this.$("domain-explorer").hidden = !present;
-    document.querySelectorAll("[data-view]").forEach((b) => {
+    this.tabs.forEach((b) => {
       b.disabled = !this.schema?.domain_views?.[b.dataset.view];
       b.setAttribute("aria-pressed", String(b.dataset.view === this.view));
     });
-    this.$("domain-title").textContent = this.labels[this.view];
-    this.$("domain-description").textContent = this.descriptions[this.view];
+    const tab = this.tabs.find((button) => button.dataset.view === this.view);
+    this.$("domain-title").textContent = tab?.querySelector(".tab-label")?.textContent || "Dashboard";
+    this.$("domain-description").textContent = this.schema?.display?.views?.[this.view]?.description || "";
     this.$("domain-search").value = this.current.search;
     const keys = this.filterKeys();
     this.$("task-filters").hidden = !keys.length;
     this.$("filter-title").textContent =
       keys
-        .map((key) => filterLabels[key])
+        .map((key) => this.filters[key].spec.short || this.filters[key].spec.label)
         .join("·") + " 필터";
     this.$("task-chooser").hidden = this.view !== "tasks";
     this.$("task-outline").hidden = this.view !== "tasks";
@@ -355,11 +378,10 @@ window.DomainExplorer = class {
     this.$("filter-summary").textContent = activeFilters
       ? `${activeFilters}개 적용`
       : "전체";
-    for (const key of Object.keys(filterLabels)) {
-      this.$("filter-" + key).closest("label").hidden = !keys.includes(key);
-      this.$("filter-" + key).value = this.state.filters[key] || "";
-      this.$("filter-" + key).disabled =
-        !!this.current.focus || !!this.current.parent;
+    for (const [key, { label, select }] of Object.entries(this.filters)) {
+      label.hidden = !keys.includes(key);
+      select.value = this.state.filters[key] || "";
+      select.disabled = !!this.current.focus || !!this.current.parent;
     }
     this.$("focus-bar").hidden = !this.current.focus && !this.current.parent;
     this.$("focus-label").textContent = this.current.parent
@@ -370,15 +392,7 @@ window.DomainExplorer = class {
     this.$("task-filters").open = this.state.filterPanelOpen ?? this.wideFilters.matches;
   }
   filterKeys() {
-    return (
-      {
-        tasks: ["file", "phase", "scene", "status", ...(this.hasExecutionHistory ? ["execution"] : [])],
-        steps: ["file", "phase", "scene"],
-        phases: ["file"],
-        scenes: ["file"],
-        holons: ["file", "scene"],
-      }[this.view] || []
-    );
+    return Object.keys(this.filters).filter((key) => this.filters[key].spec.views.includes(this.view));
   }
   select(view, focus = "", parent = "") {
     if (!this.schema?.domain_views?.[view]) return;
@@ -444,7 +458,7 @@ window.DomainExplorer = class {
           names.set(item.name, (names.get(item.name) || 0) + 1);
         select.replaceChildren(
           ...candidates.map((item) => {
-            const fileRelation = fileRelationLabels[item.file_relation];
+            const fileRelation = this.label("file_relations", item.file_relation, "");
             const option = new Option(
               item.name + (names.get(item.name) > 1 ? ` · ${item.id}` : "") + (fileRelation ? ` · ${fileRelation}` : ""),
               item.id,
@@ -473,9 +487,7 @@ window.DomainExplorer = class {
               this.path("domain", {
                 ...this.current,
                 ...filters,
-                ...(selected
-                  ? { search: "", file: "", phase: "", scene: "", status: "", execution: "" }
-                  : {}),
+                ...(selected ? { search: "", ...Object.fromEntries(Object.keys(filters).map((key) => [key, ""])) } : {}),
                 ...(this.view === "tasks"
                   ? { focus: task, search: "", offset: 0 }
                   : {}),
@@ -542,10 +554,11 @@ window.DomainExplorer = class {
   status(value) {
     const b = this.node(
       "span",
-      planStatusLabels.get(value) || this.plain(value),
+      this.label("statuses", value, this.plain(value)),
       "status-label",
     );
-    b.dataset.status = value || "";
+    const tones = this.schema?.display?.status_tones;
+    if (tones && Object.hasOwn(tones, value)) { b.dataset.tone = tones[value]; }
     return b;
   }
   planOutline(outline, { selected = "", showCount = false } = {}) {
@@ -597,15 +610,15 @@ window.DomainExplorer = class {
       button.dataset.outlinePlan = id;
       if (selected === id) button.setAttribute("aria-current", "true");
       line.append(button, this.status(item.status));
-      const fileRelation = fileRelationLabels[item.file_relation];
+      const fileRelation = this.label("file_relations", item.file_relation, "");
       if (fileRelation) line.append(this.node("span", fileRelation, "plan-context"));
       if (!item.matches) {
         const files = item.file_names?.join(" · ");
-        line.append(this.node("span", files ? "상위 맥락 · " + files : "상위 맥락", "plan-context"));
+        line.append(this.node("span", [this.copy("ancestor"), files].filter(Boolean).join(" · "), "plan-context"));
       }
-      if (linked) line.append(this.node("span", "연결된 하위 Task", "plan-context"));
+      if (linked) line.append(this.node("span", this.copy("shared_child"), "plan-context"));
       if (item.parents.some((parent) => parent === id || !records.has(parent)))
-        line.append(this.node("span", "표시할 수 없는 상위 참조 있음", "plan-context"));
+        line.append(this.node("span", this.copy("unavailable_parent"), "plan-context"));
       entry.append(line);
       if (item.previous) {
         const previous = this.node("div", undefined, "plan-previous");
@@ -615,7 +628,7 @@ window.DomainExplorer = class {
           arrow.setAttribute("aria-hidden", "true");
           previous.append(arrow);
         }
-        previous.append(this.node("span", "직전 Plan · " + (item.previous.name || item.previous.id)));
+        previous.append(this.node("span", this.label("plan_relations", "previous") + " · " + (item.previous.name || item.previous.id)));
         entry.append(previous);
       }
       container.append(entry);
@@ -649,15 +662,16 @@ window.DomainExplorer = class {
       );
       return;
     }
-    if (this.view === "tasks")
-      for (const g of data.groups)
-        this.$("domain-results").append(this.taskGroup(g));
-    else if (this.view === "steps")
-      for (const g of data.groups)
-        this.$("domain-results").append(
-          this.step(g, g.parent, g.task?.name, true),
-        );
-    else this.table(data.groups);
+    const renderer = this.schema.display.views[this.view]?.renderer;
+    const host = this.$("domain-results");
+    if (renderer === "table") {
+      this.table(data.groups);
+      return;
+    }
+    for (const group of data.groups) {
+      if (renderer === "task") { host.append(this.taskGroup(group)); }
+      if (renderer === "step") { host.append(this.step(group, group.parent, true)); }
+    }
   }
   taskGroup(group) {
     const frame = this.node("section", undefined, "task-group");
@@ -668,7 +682,7 @@ window.DomainExplorer = class {
     );
     if (!relations.length) return frame;
     const side = this.node("details", undefined, "adjacent-tasks");
-    const toggle = this.node("summary", "연결된 Plan 비교");
+    const toggle = this.node("summary", this.copy("comparison"));
     side.open =
       this.state.comparisonOpen?.[group.id] ??
       window.matchMedia("(min-width: 901px)").matches;
@@ -677,12 +691,12 @@ window.DomainExplorer = class {
       this.save();
     });
     side.append(toggle);
-    const label = this.node("label", "연결된 Task 나란히 읽기");
+    const label = this.node("label", this.copy("comparison_choice"));
     const select = this.node("select");
     for (const [index, relation] of relations.entries())
       select.add(
         new Option(
-          `${planRelationLabels[relation.type] || relation.type} · ${relation.name}`,
+          `${this.label("plan_relations", relation.type)} · ${relation.name}`,
           String(index),
         ),
       );
@@ -698,7 +712,7 @@ window.DomainExplorer = class {
       label,
       this.node(
         "p",
-        "목록의 검색·필터와 독립적으로 연결된 작업을 읽습니다.",
+        this.copy("comparison_hint"),
         "hint",
       ),
       content,
@@ -751,23 +765,26 @@ window.DomainExplorer = class {
     queueMicrotask(show);
     return frame;
   }
+  loopName(number) {
+    return number === 0 ? this.copy("loop_before") : this.copy("loop_number").replace("{value}", number);
+  }
   loopPicker(group, card, adjacent, location) {
     const numbers = group.loop_numbers || [];
     if (!numbers.length)
-      return this.node("span", group.loop_no === 0 ? "실행 전" : "회차 미기록", "task-loop");
+      return this.node("span", group.loop_no === 0 ? this.copy("loop_unstarted") : this.copy("loop_missing"), "task-loop");
     const controls = this.node("div", undefined, "task-loop");
     const select = this.node("select");
-    select.setAttribute("aria-label", "조회할 회차");
+    select.setAttribute("aria-label", this.copy("loop_choice"));
     for (const n of numbers) {
-      const title = n === 0 ? "실행 전 기록 (0)" : `Loop ${n}`;
-      select.add(new Option(title + (n === group.current_loop && n > 0 ? " · 현재" : ""), String(n)));
+      const title = this.loopName(n);
+      select.add(new Option(title + (n === group.current_loop && n > 0 ? " · " + this.copy("loop_live") : ""), String(n)));
     }
     select.value = String(group.loop_no);
     let serial = 0;
     const previous = this.button("←", () => change(select.selectedIndex - 1, "previous"), "loop-arrow");
     const next = this.button("→", () => change(select.selectedIndex + 1, "next"), "loop-arrow");
-    previous.setAttribute("aria-label", "이전 회차");
-    next.setAttribute("aria-label", "다음 회차");
+    previous.setAttribute("aria-label", this.copy("previous_loop"));
+    next.setAttribute("aria-label", this.copy("next_loop"));
     const sync = () => {
       previous.disabled = select.selectedIndex <= 0;
       next.disabled = select.selectedIndex >= numbers.length - 1;
@@ -818,55 +835,41 @@ window.DomainExplorer = class {
       identity = this.node("div", undefined, "task-identity"),
       meta = this.node("div", undefined, "task-meta"),
       h = this.node("h2");
-    h.append(this.detailButton(group.name, "tasks", group.id, "", selectedLoop));
+    h.textContent = group.name;
     const top = this.node("div", undefined, "task-meta-top");
-    top.append(
-      this.loopPicker(group, card, adjacent, location),
-      this.status(group.status),
-    );
-    meta.append(
-      top,
-      this.node("span", `REV ${group.revision ?? "미기록"}`, "task-revision"),
-    );
-    if (group.history) identity.append(this.node("span", "현재 연결된 Phase · 파일", "hint"));
-    const assigned = group.assigned_file_names?.join(" · ");
-    identity.append(
-      this.node("span", group.phase?.name || "Phase 미지정", "task-phase"),
-      this.node("span", `배정 파일 · ${assigned || "미지정"}`, "task-files"),
-    );
-    for (const [field, label] of [["context_file_names", "Scene·Holon 맥락"], ["legacy_phase_file_names", "이관 전 Phase 연결"]]) {
-      const names = group[field]?.join(" · ");
-      if (names) identity.append(this.node("span", `${label} · ${names}`, "task-files"));
-    }
+    top.append(this.loopPicker(group, card, adjacent, location));
+    this.appendSlot(top, "tasks", "badges", group);
+    meta.append(top);
+    this.appendSlot(meta, "tasks", "meta", group);
+    if (group.history) { identity.append(this.node("span", this.copy("current_identity"), "hint")); }
+    this.appendSlot(identity, "tasks", "identity", group);
     identity.append(h);
     header.append(identity, meta);
     card.append(header);
     const context = this.node("div", undefined, "task-context");
     if (group.history) {
-      card.append(this.node("p", group.history === "partial"
-        ? "일부 기록 · 이 회차에 남아 있는 자료만 표시합니다."
-        : "과거 회차 · 마지막으로 저장된 revision", "history-kind"));
-      context.append(this.node("span", "현재 연결된 Scene", "hint"));
+      card.append(this.node("p", this.label("history", group.history), "history-kind"));
+      context.append(this.node("span", this.copy("current_scenes"), "hint"));
     }
     context.append(this.refs(group.scenes, "scenes"));
     if (group.scenes?.length) card.append(context);
-    card.append(this.field("goal", group.goal));
-    if (group.scope) card.append(this.field("scope", group.scope));
-    if (group.loop_no > 0 || group.feedback) card.append(this.field("feedback", group.feedback));
-    for (const key of ["loop_created_at", "artifact_dir", "loop_artifact_dir"])
-      if (group[key]) card.append(this.field(key, group[key]));
-    if (group.artifact_refs && group.artifact_refs !== "[]")
-      card.append(this.field("artifact_refs_json", group.artifact_refs));
+    if (group.detail_fields) {
+      const details = this.node("section");
+      details.setAttribute("aria-label", this.copy("plan_detail"));
+      details.append(this.node("h3", this.copy("plan_detail")));
+      this.appendFields(details, group.detail_fields, { emptyLabel: "비어 있음" }, this.layout("tasks", "detail"));
+      card.append(details);
+    }
     if (!adjacent && group.relations?.length) {
       const related = this.node("div", undefined, "task-relations");
-      if (group.history) related.append(this.node("span", "현재 연결된 Task", "hint"));
+      if (group.history) related.append(this.node("span", this.copy("current_relations"), "hint"));
       for (const r of group.relations) {
         const item = this.node("div", undefined, "relation-item");
         item.append(
-          this.node("span", planRelationLabels[r.type] || r.type, "relation-type"),
+          this.node("span", this.label("plan_relations", r.type), "relation-type"),
           r.missing
             ? this.node("span", `미등록 · ${r.id}`, "missing-value")
-            : this.detailButton(r.name, "tasks", r.id),
+            : this.button(r.name, () => this.select("tasks", r.id)),
         );
         related.append(item);
       }
@@ -878,7 +881,6 @@ window.DomainExplorer = class {
         this.step(
           { ...s, loop_no: group.loop_no },
           group.id,
-          "",
           false,
           location || "task:" + group.id,
           selectedLoop,
@@ -889,7 +891,8 @@ window.DomainExplorer = class {
     card.append(steps);
     return card;
   }
-  step(step, parent, taskName = "", standalone = false, location = "steps", selectedLoop = null) {
+
+  step(step, parent, standalone = false, location = "steps", selectedLoop = null) {
     const panel = this.node(
       "details",
       undefined,
@@ -898,36 +901,22 @@ window.DomainExplorer = class {
     panel.dataset.stepId = step.id;
     const identity = [location, parent, step.loop_no, step.id].join(":"),
       summary = this.node("summary");
-    summary.append(
-      this.node("span", step.step_type || "유형 미기록", "step-type"),
-      this.node("span", step.name, "step-name"),
-      this.status(step.status),
-    );
-    if (taskName) summary.append(this.node("span", taskName, "step-task"));
+    this.appendSlot(summary, "steps", "summary", step);
     panel.append(summary);
     const body = this.node("div", undefined, "step-body");
     const header = this.node("div", undefined, "step-heading"),
       meta = this.node("div", undefined, "step-meta");
-    meta.append(
-      this.node("span", `loop_no · ${step.loop_no ?? "미기록"}`, "step-loop"),
-      this.node("p", `step_id · ${step.id}`, "identity"),
-    );
-    header.append(
-      this.node("span", `kind · ${this.plain(step.kind)}`, "step-kind"),
-      meta,
-    );
+    this.appendSlot(header, "steps", "identity", step);
+    this.appendSlot(meta, "steps", "meta", step);
+    header.append(meta);
     body.append(header);
-    for (const [label, value] of [
-      ["takeaways", step.takeaways],
-      ["design_rationale", step.design_rationale],
-      ["input_refs_json", step.input_refs_json],
-      ["output_refs_json", step.output_refs_json],
-    ]) {
-      body.append(this.field(label, value));
+    for (const spec of this.layout("steps", "body")) {
+      const key = Object.hasOwn(step, spec.key) ? spec.key : spec.alias;
+      body.append(this.field(spec.label, this.value(step, spec), { format: this.fieldFormat(spec, key) }));
     }
     const footer = this.node("div", undefined, "step-footer");
     footer.append(
-      this.detailButton("Step 전체 기록 ↗", "steps", step.id, parent, selectedLoop),
+      this.detailButton(this.copy("step_detail"), "steps", step.id, parent, selectedLoop),
     );
     body.append(footer);
     panel.append(body);
@@ -941,85 +930,46 @@ window.DomainExplorer = class {
     });
     return panel;
   }
+  tableCell(group, spec) {
+    const value = this.value(group, spec);
+    switch (spec.format) {
+      case "detail":
+        return group.id ? this.detailButton(value, this.view, group.id) : this.node("span", value);
+      case "refs":
+        return this.refs(Array.isArray(value) ? value : value ? [value] : [], spec.view);
+      case "outline":
+        return value ? this.planOutline(value, { showCount: true }) : this.refs(group[spec.fallback], spec.view);
+      case "joined":
+        return this.node("span", this.plain(value?.join(" · ")));
+      case "json":
+      case "value":
+        return this.storedValue(value, spec.format);
+      default:
+        return this.node("span", this.plain(value));
+    }
+  }
   table(groups) {
-    const columns = {
-      files: ["파일명", "설명", "Scene", "Holon", "Phase", "Task"],
-      scenes: ["Scene 이름", "Holon", "객체 이름", "Task"],
-      holons: [
-        "Holon 이름",
-        "Scene",
-        "부모 Holon",
-        "객체 수 · 저장 요약",
-        "등록 상태",
-      ],
-      phases: ["Phase 이름", "Task"],
-    }[this.view];
+    const columns = this.layout(this.view, "columns");
     const wrap = this.node("div", undefined, "table-scroll"),
       table = this.node("table"),
       head = this.node("thead"),
       tr = this.node("tr"),
       body = this.node("tbody");
-    columns.forEach((c) => {
-      const header = this.node("th", c);
+    for (const spec of columns) {
+      const header = this.node("th", spec.label);
       header.scope = "col";
       tr.append(header);
-    });
+    }
     head.append(tr);
     table.append(head, body);
-    const cell = (value) => {
-      const td = this.node("td");
-      td.append(
-        typeof value === "object" && value?.nodeType
-          ? value
-          : this.node("span", this.plain(value)),
-      );
-      return td;
-    };
-    for (const g of groups) {
-      const row = this.node("tr"),
-        first = this.node("td");
-      first.append(
-        g.id
-          ? this.detailButton(g.name, this.view, g.id)
-          : this.node("span", g.name),
-      );
-      row.append(first);
-      if (this.view === "files")
-        row.append(
-          cell(g.description),
-          cell(this.refs(g.scenes, "scenes")),
-          cell(this.refs(g.holons, "holons")),
-          cell(this.refs(g.phases, "phases")),
-          cell(g.plan_outline ? this.planOutline(g.plan_outline, { showCount: true }) : this.refs(g.tasks, "tasks")),
-        );
-      if (this.view === "scenes")
-        row.append(
-          cell(this.refs(g.holons, "holons")),
-          cell(g.objects?.length ? g.objects.join(" · ") : "미기록"),
-          cell(this.refs(g.tasks, "tasks")),
-        );
-      if (this.view === "holons")
-        row.append(
-          cell(this.refs(g.scenes, "scenes")),
-          cell(this.refs(g.parent ? [g.parent] : [], "holons")),
-          cell(g.object_count),
-          cell(g.availability),
-        );
-      if (this.view === "phases")
-        row.append(
-          cell(
-            this.refs(
-              (g.tasks || []).map((t) => ({
-                id: t.plan_id,
-                name: t.title || t.name || "이름 미기록",
-              })),
-              "tasks",
-            ),
-          ),
-        );
-      [...row.cells].forEach((cell, index) => {
-        cell.dataset.label = columns[index];
-      });
+    for (const group of groups) {
+      const row = this.node("tr");
+      for (const spec of columns) {
+        const cell = this.node("td");
+        cell.dataset.label = spec.label;
+        cell.append(this.tableCell(group, spec));
+        row.append(cell);
+      }
       body.append(row);
     }
     wrap.append(table);
@@ -1048,28 +998,21 @@ window.DomainExplorer = class {
       this.$("detail-fields").replaceChildren();
       if (loop != null)
         this.$("detail-fields").append(this.node("p",
-          (loop === 0 ? "실행 전 기록 (0)" : `Loop ${loop}`) + (data.history === "partial" ? " · 일부 기록" : ""), "hint"));
+          this.loopName(loop) + (data.history === "partial" ? " · " + this.copy("partial") : ""), "hint"));
       if (data.notes?.length) this.$("detail-fields").append(this.node("p", data.notes.join("\n"), "hint"));
       if (data.task) {
-        this.$("detail-fields").append(
-          this.node(
-            "p",
-            `Task · ${data.task.name} | revision · ${data.task.revision ?? "미기록"}`,
-            "hint",
-          ),
-        );
+        // The Step popup uses the same parent metadata labels as the Task card.
+        const meta = this.layout("tasks", "meta").map((spec) => this.slotText(data.task, spec)).filter(Boolean);
+        this.$("detail-fields").append(this.node("p", [`Task · ${data.task.name}`, ...meta].join(" | "), "hint"));
         const context = this.node("details", undefined, "detail-context");
         context.append(
-          this.node("summary", "Task context"),
+          this.node("summary", this.copy("task_context")),
           this.storedValue(data.context),
         );
         this.$("detail-fields").append(context);
       }
-      for (const [key, original] of Object.entries(data.fields)) {
-        this.$("detail-fields").append(
-          this.field(key, original, "detail-field record-field"),
-        );
-      }
+      this.appendFields(this.$("detail-fields"), data.fields,
+        { className: "detail-field record-field" }, [...this.layout(kind, "detail"), ...this.layout(kind, "body")]);
     } catch (error) {
       if (
         version === this.version &&

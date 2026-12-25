@@ -2,6 +2,7 @@
 import json
 
 from .database import CELL_LIMIT, MAX_COLUMNS, Database
+from .plan_fields import saved_loop_fields
 
 
 def loop_numbers(view, plan, limit):
@@ -32,17 +33,25 @@ def loop_row(view, plan_id, number):
     return {}
 
 
-def stored_loop_directory(view, plan_id, number):
+def current_snapshot(view, plan):
     if not view.has("generation_plan_revisions", "plan_id", "loop_no", "revision", "snapshot_json"):
-        return None
-    row = view.db.execute("""SELECT CASE WHEN json_valid(snapshot_json) THEN
-                          CASE WHEN json_extract(snapshot_json,'$.plan_id')=?
-                               AND json_type(snapshot_json,'$.loop_artifact_dir')='text'
-                               THEN substr(json_extract(snapshot_json,'$.loop_artifact_dir'),1,?) END END,
-                          CASE WHEN json_valid(snapshot_json) THEN length(json_extract(snapshot_json,'$.loop_artifact_dir')) END
-                          FROM generation_plan_revisions WHERE plan_id=? AND loop_no=?
-                          ORDER BY revision DESC LIMIT 1""", (plan_id, CELL_LIMIT, plan_id, number)).fetchone()
-    return Database._cells(row)[0] if row else None
+        return {}
+    plan_id, number, revision = plan["plan_id"], plan.get("loop_no"), plan.get("revision")
+    if revision is None:
+        return _legacy_loop_directory(view, plan_id, number)
+    return _snapshot_plan(view, plan_id, number, revision)
+
+
+def _legacy_loop_directory(view, plan_id, number):
+    # Pick the last valid same-Loop snapshot, then apply the display cap before looking up its path.
+    row = view.db.execute(f"""WITH latest(doc) AS (
+        SELECT snapshot_json FROM generation_plan_revisions WHERE plan_id=?1 AND loop_no=?2
+        AND revision IS NOT NULL AND {_LEGACY_SNAPSHOT} ORDER BY revision DESC LIMIT 1),
+        visible AS (SELECT f.key, f.type, f.atom FROM latest, json_each(doc) f {_PLAN_FIELD_CAP})
+        SELECT substr(atom, 1, ?), length(atom)
+        FROM visible WHERE key='loop_artifact_dir' AND type='text'""",
+        (plan_id, number, MAX_COLUMNS, CELL_LIMIT)).fetchone()
+    return {"loop_artifact_dir": Database._cells(row)[0]} if row else {}
 
 
 # Project a field only after SQLite has found it in the complete document. A long
@@ -52,6 +61,11 @@ JSON_FIELD = """substr(f.key,1,200), f.type,
                 CASE WHEN f.type IN ('text','array','object') THEN length(f.value) END"""
 REVISION = """SELECT snapshot_json FROM generation_plan_revisions
               WHERE plan_id=? AND loop_no=? AND revision=?"""
+_PLAN_FIELD_CAP = "WHERE f.key NOT IN ('steps','read_only') LIMIT ?"
+# Check Plan/Loop against the selection, not the revision table's storage affinity.
+_LEGACY_SNAPSHOT = """CASE WHEN json_valid(snapshot_json) THEN json_extract(snapshot_json,'$.plan_id')=?1
+                     AND coalesce(json_extract(snapshot_json,'$.loop_no'),?2)=?2
+                     AND coalesce(json_extract(snapshot_json,'$.revision'),revision)=+revision END"""
 
 
 def snapshot_field(kind, raw, length):
@@ -63,22 +77,28 @@ def snapshot_field(kind, raw, length):
     return value
 
 
-def snapshot_fields(view, plan_id, number, revision, limit, step_id):
+def _snapshot_plan(view, plan_id, number, revision):
     args = (plan_id, number, revision)
-    # Legacy snapshots can omit the inner loop/revision. The row key still identifies them.
+    # Validate against the bound IDs, not the storage affinities of the revision row.
     valid = view.db.execute(f"""WITH src(doc) AS ({REVISION})
         SELECT CASE WHEN json_valid(doc) THEN json_extract(doc,'$.plan_id')=?
                AND coalesce(json_extract(doc,'$.loop_no'),?)=?
                AND coalesce(json_extract(doc,'$.revision'),?)=? END FROM src""",
         (*args, plan_id, number, number, revision, revision)).fetchone()
     if not valid or not valid[0]:
-        return {}, [], False
+        return {}
     fields = view.db.execute(f"""WITH src(doc) AS ({REVISION})
-        SELECT {JSON_FIELD} FROM src, json_each(doc) f
-        WHERE f.key NOT IN ('steps','read_only') LIMIT ?""", (*args, CELL_LIMIT, MAX_COLUMNS))
-    plan = {key: snapshot_field(kind, value, length) for key, kind, value, length in fields}
+        SELECT {JSON_FIELD} FROM src, json_each(doc) f {_PLAN_FIELD_CAP}""", (*args, CELL_LIMIT, MAX_COLUMNS))
+    return {key: snapshot_field(kind, value, length) for key, kind, value, length in fields}
+
+
+def snapshot_fields(view, plan_id, number, revision, limit, step_id):
+    plan = _snapshot_plan(view, plan_id, number, revision)
+    if not plan:
+        return {}, [], False
 
     # Filter by the source Step ID before the display limit so its popup can be read independently.
+    args = (plan_id, number, revision)
     selected = f"""WITH src(doc) AS ({REVISION}), chosen AS (
         SELECT s.key AS pos, s.value AS step FROM src, json_each(doc,'$.steps') s
         WHERE s.type='object' AND CASE WHEN s.type='object' THEN json_type(s.value,'$.step_id')='text'
@@ -103,6 +123,14 @@ def snapshot_fields(view, plan_id, number, revision, limit, step_id):
     recorded = [s for s in steps.values() if isinstance(s.get("step_id"), str)]
     complete = "goal" in plan and "status" in plan and bool(shape[0]) and len(recorded) == len(steps)
     return plan, recorded, complete
+
+
+def _has_saved_feedback(view, plan_id, number, revision):
+    # A present key (including JSON null) can be beyond the display column cap.
+    row = view.db.execute(f"""WITH src(doc) AS ({REVISION})
+        SELECT json_type(doc, '$.feedback') IS NOT NULL FROM src""",
+        (plan_id, number, revision)).fetchone()
+    return bool(row and row[0])
 
 
 def read_history(view, plan_id, number, step_limit, step_id=None):
@@ -134,9 +162,11 @@ def read_history(view, plan_id, number, step_limit, step_id=None):
             view.notes.append(f"회차 Step은 처음 {step_limit}개만 표시합니다.")
         steps = list(recorded.values())[:step_limit]
     loop = loop_row(view, plan_id, number)
-    if "feedback" in loop:
-        plan.setdefault("feedback", loop["feedback"])
-    if "created_at" in loop:
-        plan["loop_created_at"] = loop["created_at"]
+    plan = saved_loop_fields(loop, plan)
+    # A partial snapshot may omit feedback still saved on this Loop's row.
+    feedback = loop.get("feedback")
+    if (not complete and "feedback" not in plan and feedback is not None
+            and not _has_saved_feedback(view, plan_id, number, revision)):
+        plan["feedback"] = feedback
     plan.update(plan_id=plan_id, loop_no=number, revision=revision)
     return plan, steps, complete

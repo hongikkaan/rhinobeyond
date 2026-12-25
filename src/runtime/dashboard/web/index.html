@@ -12,17 +12,17 @@
     <aside class="sidebar">
       <nav id="view-tabs" aria-label="조회 대상">
         <button data-view="files" aria-pressed="false">
-          <span>01</span>File 목록</button
+          <span class="tab-number">01</span><span class="tab-label">File 목록</span></button
         ><button data-view="scenes" aria-pressed="false">
-          <span>02</span>Scene 조회</button
+          <span class="tab-number">02</span><span class="tab-label">Scene 조회</span></button
         ><button data-view="holons" aria-pressed="false">
-          <span>03</span>Holon 조회</button
+          <span class="tab-number">03</span><span class="tab-label">Holon 조회</span></button
         ><button data-view="phases" aria-pressed="false">
-          <span>04</span>Phase</button
+          <span class="tab-number">04</span><span class="tab-label">Phase</span></button
         ><button data-view="tasks" aria-pressed="false">
-          <span>05</span>Task</button
+          <span class="tab-number">05</span><span class="tab-label">Task</span></button
         ><button data-view="steps" aria-pressed="false">
-          <span>06</span>Step
+          <span class="tab-number">06</span><span class="tab-label">Step</span>
         </button>
       </nav>
       <div class="sidebar-note">
@@ -64,38 +64,14 @@
           <details id="task-filters" class="context-controls" hidden>
             <summary>
               <span class="filter-disclosure"
-                ><span id="filter-title">파일·Phase·Scene 필터</span>
+                ><span id="filter-title"></span>
                 <span id="filter-summary">전체</span></span
               >
               <button id="clear-context" type="button" class="secondary">
                 필터 해제
               </button>
             </summary>
-            <div class="filters">
-              <label
-                >파일명<select id="filter-file">
-                  <option value="">전체 파일</option>
-                </select></label
-              ><label
-                >Phase<select id="filter-phase">
-                  <option value="">전체 Phase</option>
-                </select></label
-              ><label
-                >Scene<select id="filter-scene">
-                  <option value="">전체 Scene</option>
-                </select></label
-              ><label
-                >Plan 상태<select id="filter-status">
-                  <option value="">전체 상태</option>
-                </select></label
-              ><label
-                >실행 이력<select id="filter-execution" aria-describedby="execution-filter-help">
-                  <option value="">전체 실행 이력</option>
-                  <option value="unstarted">아직 시작 안 함</option>
-                </select>
-                <span id="execution-filter-help">실행한 Loop와 저장된 작업 기록이 없는 Plan입니다. 대기 상태와 겹칠 수 있습니다.</span></label
-              >
-            </div>
+            <div id="domain-filters" class="filters"></div>
           </details>
           <div id="task-outline" hidden></div>
           <label id="task-chooser" class="task-chooser" hidden>

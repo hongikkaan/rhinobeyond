@@ -9,7 +9,9 @@ import json
 import sqlite3
 
 from .database import Database, identifier
-from .loop_history import loop_numbers, loop_row, read_history, stored_loop_directory
+from .display import detail_fields, step_fields, step_loop_fields, stored_columns
+from .loop_history import current_snapshot, loop_numbers, loop_row, read_history
+from .plan_fields import current_fields, historical_fields
 
 PAGE_SIZE = 20
 RELATED_LIMIT = 200
@@ -19,6 +21,25 @@ PLAN_FILES = "generation_plan_files"
 PHASE_FILES = "generation_phase_files"
 PLAN_OUTLINE_FIELDS = ("plan_id", "title", "name", "status", "previous_id", "parent_plan_json", "child_plan_json",
                        "phase_id", "scene_id")
+
+
+def public_step_fields(step):
+    fields = dict(step)
+    for name in ("input_refs", "output_refs"):
+        legacy = name + "_json"
+        if name not in fields and legacy not in fields:
+            continue
+        stored = fields.pop(legacy, None)
+        value = fields.get(name, stored)
+        if isinstance(value, str):
+            try:
+                decoded = json.loads(value)
+                if isinstance(decoded, list) and all(isinstance(item, str) for item in decoded):
+                    value = decoded
+            except ValueError:
+                pass  # Keep malformed legacy text readable, not fabricated as an empty array.
+        fields[name] = value
+    return fields
 
 
 def text(value):
@@ -164,7 +185,7 @@ class DomainViews:
         if any(not isinstance(row.get(key), str) or not row[key] or len(row[key]) > 200 for row in records):
             raise ValueError("이 DB의 항목 ID 형식은 도메인 조회에서 지원하지 않습니다.")
         if kind == "tasks":
-            groups = self.tasks(records, loop_no)
+            groups = self.tasks(records, loop_no, include_detail=bool(focus))
         elif kind == "phases":
             groups = self.phases(records, file)
         else:
@@ -176,7 +197,7 @@ class DomainViews:
             unassigned = self.rows("generation_plans", where + " AND " + search_where + " AND " + filter_where, args + filter_args,
                                    self.order("generation_plans", "title", "plan_id"), RELATED_LIMIT + 1)
             if unassigned:
-                groups.append({"id": None, "name": "Phase 미지정", "tasks": self.limited(unassigned, "Phase 미지정 Task")})
+                groups.append({"id": None, "name": "Phase 미지정", "tasks": self._phase_tasks(unassigned, "Phase 미지정 Task")})
         caps = self.capabilities()
         if kind in ("scenes", "holons") and not caps["object_names"]:
             self.notes.append("현재 DB에는 개별 객체 이름이 저장되지 않습니다. 객체 이름은 ‘미기록’으로 표시합니다.")
@@ -415,7 +436,8 @@ class DomainViews:
                                   RELATED_LIMIT + 1, fields=PLAN_OUTLINE_FIELDS)
             tasks = self.limited(tasks, '파일 Task')
             file_relations = self._file_relations(tasks, name)
-            result.append({'id': name, 'name': name, 'file_name': name, 'description': row.get('description'), 'registered': row.get('registered'),
+            result.append({'id': name, 'name': name, 'file_name': name, 'registered': row.get('registered'),
+                           **stored_columns('files', row),
                            'scenes': [self.ref(item, 'scene_id', 'name') for item in self.limited(scenes, '파일 Scene')],
                            'holons': [self.ref(item, self.holon_key, 'name') for item in self.limited(holons, '파일 Holon')],
                            'phases': [self.ref(item, 'phase_id', 'name') for item in self.limited(phases, '파일 Phase')],
@@ -510,6 +532,7 @@ class DomainViews:
         for row in records:
             linked = [holons[right] for left, right in sorted(links) if left == row["scene_id"] and right in holons]
             result.append({"id": row["scene_id"], "name": label(row, "name"), "file_name": row.get("file_name"),
+                           **stored_columns("scenes", row),
                            "holons": sorted([self.ref(item, self.holon_key, "name") for item in linked], key=lambda item: (item["name"], item["id"])),
                            "objects": list(dict.fromkeys(name for item in linked for name in self.object_names(item)))[:RELATED_LIMIT],
                            "tasks": sorted([self.ref(tasks[right], "plan_id", "title", "name") for left, right in tasks_links
@@ -530,6 +553,7 @@ class DomainViews:
             parent_key = row.get("parent_ontological_id", row.get("parent_component_id"))
             parent = self.indexed(self.holon_table, self.holon_key, [parent_key]) if parent_key else {}
             result.append({"id": key, "name": label(row, "name"), "file_name": row.get("file_name"),
+                           **stored_columns("holons", row),
                            "scenes": [self.ref(item, "scene_id", "name") for item in sorted(scenes.values(), key=lambda item: label(item, "name"))],
                            "parent": self.ref(parent[parent_key], self.holon_key, "name") if parent_key in parent else None,
                            "objects": self.object_names(row), "object_count": row.get("object_count"),
@@ -543,8 +567,12 @@ class DomainViews:
             tasks = self.rows("generation_plans", "phase_id=? AND " + where, (row["phase_id"], *params),
                               self.order("generation_plans", "title", "plan_id"), RELATED_LIMIT + 1)
             result.append({"id": row["phase_id"], "name": label(row, "name"), "file_names": self.phase_files(row),
-                           "tasks": self.limited(tasks, "Phase 소속 Task")})
+                           **stored_columns("phases", row), "tasks": self._phase_tasks(tasks, "Phase 소속 Task")})
         return result
+
+    def _phase_tasks(self, records, description):
+        return [{**self.ref(row, "plan_id", "title", "name"), "plan_id": row["plan_id"]}
+                for row in self.limited(records, description)]
 
     def step_records(self, plan, key=None):
         if not self.has("generation_plan_steps", "plan_id", "step_id"):
@@ -566,9 +594,15 @@ class DomainViews:
             for step in steps:
                 state = by_id.get(step["step_id"], {})
                 step.update(loop_no=plan["loop_no"])
-                for field in ("status", "input_refs_json", "output_refs_json", "takeaways", "design_rationale"):
-                    step[field] = state.get(field)
+                for field in step_loop_fields():
+                    step.pop(field, None)
+                    if field in state:
+                        step[field] = state[field]
         return steps
+
+    @staticmethod
+    def _step_card(step):
+        return {**public_step_fields(step_fields(step, slot="card")), "id": step["step_id"], "name": label(step, "name", "step_id")}
 
     def step_groups(self, records):
         plans = self.indexed("generation_plans", "plan_id", [row["plan_id"] for row in records])
@@ -583,13 +617,10 @@ class DomainViews:
             step = self.step_records(plan, record["step_id"])[0]
             if plan_id not in contexts:
                 contexts[plan_id] = self.task_context(plan)
-            result.append({"id": step["step_id"], "parent": plan["plan_id"],
+            result.append({**self._step_card(step), "parent": plan["plan_id"],
                            "task": self.ref(plan, "plan_id", "title", "name"),
                            **contexts[plan_id],
-                           "name": label(step, "name", "step_id"),
-                           "step_type": step.get("step_type"), "kind": step.get("kind"), "position": step.get("position"),
-                           "loop_no": plan.get("loop_no"),
-                           **{field: step.get(field) for field in ("status", "takeaways", "design_rationale", "input_refs_json", "output_refs_json")}})
+                           "position": step.get("position"), "loop_no": plan.get("loop_no")})
         return result
 
     def phase_files(self, phase):
@@ -651,7 +682,10 @@ class DomainViews:
         return [{"type": kind, "id": key, "name": label(records[key], "title", "name") if key in records else "미등록 Task",
                  "missing": key not in records} for kind, key in wanted]
 
-    def tasks(self, records, loop_no=None):
+    def _plan_columns(self):
+        return set(self.columns.get("generation_plans", ())).union(self.columns.get("generation_plan_loops", ()))
+
+    def tasks(self, records, loop_no=None, *, include_detail=False):
         result = []
         catalogue = self.rows("generation_plans", order=self.order("generation_plans", "plan_id")) if records else []
         if len(catalogue) > LINK_LIMIT:
@@ -674,22 +708,24 @@ class DomainViews:
                                "artifact_dir", "loop_artifact_dir", "artifact_refs", "loop_created_at")},
                                "id": row["plan_id"], "name": label(plan, "title", "name"), "loop_no": selected,
                                "history": "snapshot" if complete else "partial",
-                               "steps": [{**s, "id": s["step_id"], "name": label(s, "name", "step_id"),
-                                          "input_refs_json": s.get("input_refs", s.get("input_refs_json")),
-                                          "output_refs_json": s.get("output_refs", s.get("output_refs_json"))}
-                                         for s in historical_steps]})
+                               **({"detail_fields": historical_fields(plan, self._plan_columns())} if include_detail else {}),
+                               "steps": [{**self._step_card(step), "position": step.get("position")} for step in historical_steps]})
                 continue
             steps = self.step_records(row)
             loop = loop_row(self, row["plan_id"], selected)
+            snapshot = current_snapshot(self, row)
+            directory = snapshot.get("loop_artifact_dir")
+            # Legacy snapshots only project text paths, including the shared truncation marker.
+            if row.get("revision") is not None and not isinstance(directory, str):
+                directory = None
+            detail = {"detail_fields": current_fields(row, loop, snapshot, self._plan_columns())} if include_detail else {}
             result.append({"id": row["plan_id"], "name": label(row, "title", "name"), "revision": row.get("revision"),
                            "goal": row.get("goal"), "scope": row.get("scope"), "status": row.get("status"), "loop_no": row.get("loop_no"),
-                           **navigation, "feedback": loop.get("feedback"), "loop_created_at": loop.get("created_at"),
+                           **navigation, **detail, "feedback": loop.get("feedback"), "loop_created_at": loop.get("created_at"),
                            "artifact_dir": row.get("artifact_dir"), "artifact_refs": row.get("artifact_refs_json"),
-                           "loop_artifact_dir": stored_loop_directory(self, row["plan_id"], selected),
-                           "steps": [{"id": step["step_id"], "name": label(step, "name", "step_id"),
-                                      "status": step.get("status"), "goal": step.get(self.step_goal), "position": step.get("position"),
-                                      "step_type": step.get("step_type"), "kind": step.get("kind"), "loop_no": row.get("loop_no"),
-                                      **{field: step.get(field) for field in ("takeaways", "design_rationale", "input_refs_json", "output_refs_json")}}
+                           "loop_artifact_dir": directory,
+                           "steps": [{**self._step_card(step), "goal": step.get(self.step_goal),
+                                      "position": step.get("position"), "loop_no": row.get("loop_no")}
                                      for step in self.limited(steps, "Task 소속 Step")]})
         return result
 
@@ -709,8 +745,11 @@ class DomainViews:
                 if kind == "steps":
                     if not steps:
                         raise ValueError("선택한 회차에 이 Step의 기록이 없습니다.")
-                    fields = {**steps[0], "plan_id": pid, "loop_no": loop_no, "revision": fields["revision"]}
+                    fields = {**public_step_fields(step_fields(steps[0], slot="detail")),
+                              "plan_id": pid, "loop_no": loop_no, "revision": fields["revision"]}
                     title = label(fields, "name", "step_id")
+                else:
+                    fields = historical_fields(fields, self._plan_columns())
                 return {"title": title, "fields": fields, "loop_no": loop_no,
                         "history": "snapshot" if complete else "partial", "notes": self.notes}
         if kind == "steps":
@@ -722,7 +761,7 @@ class DomainViews:
                 raise ValueError("선택한 Step 또는 Task가 없습니다. 새로고침해 주세요.")
             return {"title": label(records[0], "name", "step_id"),
                     "task": {**self.ref(plan[0], "plan_id", "title", "name"), "revision": plan[0].get("revision")},
-                    "context": self.task_context(plan[0]), "fields": records[0]}
+                    "context": self.task_context(plan[0]), "fields": public_step_fields(step_fields(records[0], slot="detail"))}
         mapping = {"files": ("project_files", "file_name", "file_name"), "scenes": ("scenes", "scene_id", "name"), "holons": (self.holon_table, self.holon_key, "name"),
                    "phases": ("generation_phases", "phase_id", "name"), "tasks": ("generation_plans", "plan_id", "title")}
         if kind not in mapping or not self.capabilities()[kind]:
@@ -731,10 +770,10 @@ class DomainViews:
         records = self.rows(table, identifier(column) + "=?", (key,), limit=1)
         if not records:
             raise ValueError("선택한 항목이 없습니다. 새로고침해 주세요.")
-        if kind == "tasks" and loop_no is not None:
-            loop = loop_row(self, key, loop_no)
-            records[0].update(feedback=loop.get("feedback"), loop_created_at=loop.get("created_at"),
-                              loop_artifact_dir=stored_loop_directory(self, key, loop_no))
-        if kind == "tasks" and self.has(PLAN_FILES, "plan_id", "file_name"):
-            records[0]["file_name"] = self.plan_files(key)
-        return {"title": label(records[0], name), "fields": records[0], "notes": self.notes}
+        record = records[0]
+        if kind == "tasks":
+            loop = loop_row(self, key, record.get("loop_no"))
+            fields = current_fields(record, loop, current_snapshot(self, record), self._plan_columns())
+        else:
+            fields = detail_fields(kind, record)
+        return {"title": label(record, name), "fields": fields, "notes": self.notes}

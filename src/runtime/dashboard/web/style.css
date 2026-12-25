@@ -96,7 +96,7 @@ nav button {
   color: #c2d2c0;
   padding: 13px 12px;
 }
-nav button span {
+nav button .tab-number {
   font-size: 10px;
   margin-right: 15px;
   color: #93ac96;
@@ -105,7 +105,7 @@ nav button[aria-pressed="true"] {
   background: #49614c;
   color: white;
 }
-nav button[aria-pressed="true"] span {
+nav button[aria-pressed="true"] .tab-number {
   color: #cfddc8;
 }
 .sidebar-note {
@@ -311,7 +311,7 @@ h1 {
 }
 .plan-previous,
 .plan-context,
-#execution-filter-help {
+.filter-help {
   font-size: 11px;
   color: var(--muted);
   overflow-wrap: anywhere;
@@ -711,16 +711,15 @@ h1 {
   font-size: 10px;
   white-space: nowrap;
 }
-.status-label[data-status="completed"] {
+.status-label[data-tone="success"] {
   background: #e8f1df;
   color: #4d7140;
 }
-.status-label[data-status="running"] {
+.status-label[data-tone="active"] {
   background: #e4eef5;
   color: #4a7188;
 }
-.status-label[data-status="blocked"],
-.status-label[data-status="failed"] {
+.status-label[data-tone="warning"] {
   background: #faeae0;
   color: #a86a47;
 }
@@ -1016,7 +1015,7 @@ pre {
   }
   .nav-label,
   .sidebar-note,
-  nav button span {
+  nav button .tab-number {
     display: none;
   }
   nav {
