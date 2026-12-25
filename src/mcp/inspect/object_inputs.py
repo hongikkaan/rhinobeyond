@@ -100,12 +100,12 @@ DictionaryFilter = DictionaryValues | DictionaryValueSides
 
 @with_config(ConfigDict(extra="forbid", strict=True))
 class FilterFields(TypedDict, total=False):
-    layer: NamedCondition
-    name: NamedCondition
-    object_type: NamedCondition
-    block: NamedCondition
+    layer: NamedCondition | NonemptyName | Names
+    name: NamedCondition | NonemptyName | Names
+    object_type: NamedCondition | NonemptyName | Names
+    block: NamedCondition | NonemptyName | Names
     group: GroupCondition
-    material: NamedCondition
+    material: NamedCondition | NonemptyName | Names
     name_contains: Annotated[str, Field(max_length=256)]
     user_text: Annotated[list[TextCondition | TextState], Field(max_length=16)] | TextSides
     user_dictionary: DictionaryValues | DictionarySides

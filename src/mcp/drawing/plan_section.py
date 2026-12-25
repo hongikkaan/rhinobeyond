@@ -35,7 +35,7 @@ def unconfirmed_result(clipping_ids, message):
     return result
 
 
-def request(operation, clipping_ids, points, hatch, small_details,
+def request(operation, clipping_ids, points, hatch,
             near_width, far_width, near_dark, far_dark, model_path, include_attachments=None,
             section_width_source="source"):
     if operation not in ("Create", "Update", "Move"):
@@ -54,8 +54,8 @@ def request(operation, clipping_ids, points, hatch, small_details,
         placements[identity] = list(values)
     if operation == "Move" and len(placements) != len(ids):
         raise ValueError("Move requires a placement point for every clipping GUID.")
-    if any(type(value) is not bool for value in (hatch, small_details)):
-        raise ValueError("hatch and small_details must be booleans.")
+    if type(hatch) is not bool:
+        raise ValueError("hatch must be a boolean.")
     numbers = (near_width, far_width, near_dark, far_dark)
     if any(type(x) not in (int, float) or not math.isfinite(x) for x in numbers):
         raise ValueError("Line widths and darkness must be finite numbers.")
@@ -68,7 +68,7 @@ def request(operation, clipping_ids, points, hatch, small_details,
     if section_width_source not in ("source", "output_layer"):
         raise ValueError("section_width_source must be source or output_layer.")
     payload = dict(type="plan_section", operation=operation, clipping_ids=ids, points=placements,
-                   hatch=hatch, small_details=small_details,
+                   hatch=hatch,
                    near_width=near_width, far_width=far_width, near_dark=near_dark, far_dark=far_dark,
                    expected_model_path=model_path)
     if include_attachments is not None and operation != "Move":

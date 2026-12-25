@@ -2,8 +2,8 @@
 
 beyond와 RhinoTerminal의 `tools/list`에서 읽은 설명과 입출력 스키마다. 공통 값은 한 번만 표시한다. 각 해시는 도구를 이름순으로 정렬하고 객체 키를 정렬한 뒤, 공백과 유니코드 이스케이프 없이 UTF-8 JSON으로 직렬화한 전체 배열에서 계산한다.
 
-- beyond 도구 77개, 선언 SHA-256 `b56c12292a67ebe314875977110547d0decc4e6c8e7b0182252c77918cdefdb1`
-- RhinoTerminal 도구 72개, 선언 SHA-256 `7d8649eedd3b508f4e8e776d6ed535354988ec9c02961563ba9597f3a86d7e82`
+- beyond 도구 77개, 선언 SHA-256 `7fa9957860ed4e9b2fd91eb640e306ba97a81a269d25124db75f59d2542d961b`
+- RhinoTerminal 도구 72개, 선언 SHA-256 `fb4463a7298b648123aeef11bbb3e2d61f5f472f8dead9079f99673f35e8a603`
 
 ### 1. analysis_01-list_design_codes
 
@@ -9910,8 +9910,7 @@ Rhino 기술 자료를 조회한다. `basic`(기본값)은 공통 도구명과 �
           "const": "Move",
           "type": "string"
         },
-        "section_width_source": false,
-        "small_details": false
+        "section_width_source": false
       },
       "required": [
         "points"
@@ -9995,9 +9994,6 @@ Rhino 기술 자료를 조회한다. `basic`(기본값)은 공통 도구명과 �
         "output_layer"
       ],
       "type": "string"
-    },
-    "small_details": {
-      "type": "boolean"
     }
   },
   "required": [
@@ -10046,8 +10042,7 @@ Rhino 기술 자료를 조회한다. `basic`(기본값)은 공통 도구명과 �
           "const": "Move",
           "type": "string"
         },
-        "section_width_source": false,
-        "small_details": false
+        "section_width_source": false
       },
       "required": [
         "points"
@@ -10125,9 +10120,6 @@ Rhino 기술 자료를 조회한다. `basic`(기본값)은 공통 도구명과 �
         "output_layer"
       ],
       "type": "string"
-    },
-    "small_details": {
-      "type": "boolean"
     }
   },
   "required": [
@@ -10404,7 +10396,7 @@ Rhino 기술 자료를 조회한다. `basic`(기본값)은 공통 도구명과 �
       "uniqueItems": true
     },
     "output_path": {
-      "description": "프로젝트 폴더 내부의 .pdf 저장 경로. 생략 시 활성 Plan/연결 임시 폴더에 저장.",
+      "description": "`.almond/produced/` 또는 `.almond/tmp/` 내부의 .pdf 저장 경로. 상대경로는 활성 Plan 폴더(미지정 시 `.almond/tmp/exports/`) 기준. 생략 시 활성 Plan/연결 임시 폴더에 저장.",
       "type": "string"
     }
   },
@@ -10460,7 +10452,7 @@ Rhino 기술 자료를 조회한다. `basic`(기본값)은 공통 도구명과 �
       "uniqueItems": true
     },
     "output_path": {
-      "description": "프로젝트 폴더 내부의 .pdf 저장 경로. 생략 시 활성 Plan/연결 임시 폴더에 저장.",
+      "description": "`.almond/produced/` 또는 `.almond/tmp/` 내부의 .pdf 저장 경로. 상대경로는 활성 Plan 폴더(미지정 시 `.almond/tmp/exports/`) 기준. 생략 시 활성 Plan/연결 임시 폴더에 저장.",
       "type": "string"
     }
   },
@@ -11290,6 +11282,12 @@ Layout 위의 Detail 뷰포트를 생성·수정·삭제한다. 용지 경계(mm
         "error"
       ],
       "type": "string"
+    },
+    "warnings": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
     }
   },
   "type": "object"
@@ -12558,19 +12556,37 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
           "additionalProperties": false,
           "properties": {
             "block": {
-              "additionalProperties": false,
-              "minProperties": 1,
-              "properties": {
-                "exclude": {
-                  "items": {
-                    "minLength": 1,
-                    "type": "string"
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "minProperties": 1,
+                  "properties": {
+                    "exclude": {
+                      "items": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "maxItems": 64,
+                      "minItems": 1,
+                      "type": "array"
+                    },
+                    "include": {
+                      "items": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "maxItems": 64,
+                      "minItems": 1,
+                      "type": "array"
+                    }
                   },
-                  "maxItems": 64,
-                  "minItems": 1,
-                  "type": "array"
+                  "type": "object"
                 },
-                "include": {
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
                   "items": {
                     "minLength": 1,
                     "type": "string"
@@ -12579,8 +12595,7 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
                   "minItems": 1,
                   "type": "array"
                 }
-              },
-              "type": "object"
+              ]
             },
             "group": {
               "additionalProperties": false,
@@ -12672,19 +12687,37 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
               "type": "object"
             },
             "layer": {
-              "additionalProperties": false,
-              "minProperties": 1,
-              "properties": {
-                "exclude": {
-                  "items": {
-                    "minLength": 1,
-                    "type": "string"
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "minProperties": 1,
+                  "properties": {
+                    "exclude": {
+                      "items": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "maxItems": 64,
+                      "minItems": 1,
+                      "type": "array"
+                    },
+                    "include": {
+                      "items": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "maxItems": 64,
+                      "minItems": 1,
+                      "type": "array"
+                    }
                   },
-                  "maxItems": 64,
-                  "minItems": 1,
-                  "type": "array"
+                  "type": "object"
                 },
-                "include": {
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
                   "items": {
                     "minLength": 1,
                     "type": "string"
@@ -12693,23 +12726,40 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
                   "minItems": 1,
                   "type": "array"
                 }
-              },
-              "type": "object"
+              ]
             },
             "material": {
-              "additionalProperties": false,
-              "minProperties": 1,
-              "properties": {
-                "exclude": {
-                  "items": {
-                    "minLength": 1,
-                    "type": "string"
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "minProperties": 1,
+                  "properties": {
+                    "exclude": {
+                      "items": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "maxItems": 64,
+                      "minItems": 1,
+                      "type": "array"
+                    },
+                    "include": {
+                      "items": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "maxItems": 64,
+                      "minItems": 1,
+                      "type": "array"
+                    }
                   },
-                  "maxItems": 64,
-                  "minItems": 1,
-                  "type": "array"
+                  "type": "object"
                 },
-                "include": {
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
                   "items": {
                     "minLength": 1,
                     "type": "string"
@@ -12718,23 +12768,40 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
                   "minItems": 1,
                   "type": "array"
                 }
-              },
-              "type": "object"
+              ]
             },
             "name": {
-              "additionalProperties": false,
-              "minProperties": 1,
-              "properties": {
-                "exclude": {
-                  "items": {
-                    "minLength": 1,
-                    "type": "string"
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "minProperties": 1,
+                  "properties": {
+                    "exclude": {
+                      "items": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "maxItems": 64,
+                      "minItems": 1,
+                      "type": "array"
+                    },
+                    "include": {
+                      "items": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "maxItems": 64,
+                      "minItems": 1,
+                      "type": "array"
+                    }
                   },
-                  "maxItems": 64,
-                  "minItems": 1,
-                  "type": "array"
+                  "type": "object"
                 },
-                "include": {
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
                   "items": {
                     "minLength": 1,
                     "type": "string"
@@ -12743,8 +12810,7 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
                   "minItems": 1,
                   "type": "array"
                 }
-              },
-              "type": "object"
+              ]
             },
             "name_contains": {
               "description": "객체 이름의 부분 문자열. 256자 이하.",
@@ -12752,19 +12818,37 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
               "type": "string"
             },
             "object_type": {
-              "additionalProperties": false,
-              "minProperties": 1,
-              "properties": {
-                "exclude": {
-                  "items": {
-                    "minLength": 1,
-                    "type": "string"
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "minProperties": 1,
+                  "properties": {
+                    "exclude": {
+                      "items": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "maxItems": 64,
+                      "minItems": 1,
+                      "type": "array"
+                    },
+                    "include": {
+                      "items": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "maxItems": 64,
+                      "minItems": 1,
+                      "type": "array"
+                    }
                   },
-                  "maxItems": 64,
-                  "minItems": 1,
-                  "type": "array"
+                  "type": "object"
                 },
-                "include": {
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
                   "items": {
                     "minLength": 1,
                     "type": "string"
@@ -12773,8 +12857,7 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
                   "minItems": 1,
                   "type": "array"
                 }
-              },
-              "type": "object"
+              ]
             },
             "user_dictionary": {
               "anyOf": [
@@ -13331,7 +13414,7 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
           "type": "null"
         }
       ],
-      "description": "layer는 전체 경로 또는 GUID. group과 메타데이터의 키 존재 조건은 include·exclude 각각 1..64개다.\n한쪽에 2개 이상이면 해당 mode any(하나 이상) 또는 all(모두)이 필수이며 1개면 생략한다. exclude는 조건을 충족한 객체를 뺀다.\n기존 메타데이터 값 배열은 최대 16개 조건을 모두 검사한다. include·exclude의 값 비교는 각각 조건 하나를 받는다."
+      "description": "layer·name·object_type·block·material은 {include, exclude} 외에 단일 문자열 또는 문자열 배열 축약(include로 정규화)도 허용한다. layer는 전체 경로 또는 GUID. group과 메타데이터의 키 존재 조건은 include·exclude 각각 1..64개다.\n한쪽에 2개 이상이면 해당 mode any(하나 이상) 또는 all(모두)이 필수이며 1개면 생략한다. exclude는 조건을 충족한 객체를 뺀다.\n기존 메타데이터 값 배열은 최대 16개 조건을 모두 검사한다. include·exclude의 값 비교는 각각 조건 하나를 받는다."
     },
     "group_ids": {
       "anyOf": [
@@ -13525,19 +13608,37 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
           "additionalProperties": false,
           "properties": {
             "block": {
-              "additionalProperties": false,
-              "minProperties": 1,
-              "properties": {
-                "exclude": {
-                  "items": {
-                    "minLength": 1,
-                    "type": "string"
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "minProperties": 1,
+                  "properties": {
+                    "exclude": {
+                      "items": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "maxItems": 64,
+                      "minItems": 1,
+                      "type": "array"
+                    },
+                    "include": {
+                      "items": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "maxItems": 64,
+                      "minItems": 1,
+                      "type": "array"
+                    }
                   },
-                  "maxItems": 64,
-                  "minItems": 1,
-                  "type": "array"
+                  "type": "object"
                 },
-                "include": {
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
                   "items": {
                     "minLength": 1,
                     "type": "string"
@@ -13546,8 +13647,7 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
                   "minItems": 1,
                   "type": "array"
                 }
-              },
-              "type": "object"
+              ]
             },
             "group": {
               "additionalProperties": false,
@@ -13639,19 +13739,37 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
               "type": "object"
             },
             "layer": {
-              "additionalProperties": false,
-              "minProperties": 1,
-              "properties": {
-                "exclude": {
-                  "items": {
-                    "minLength": 1,
-                    "type": "string"
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "minProperties": 1,
+                  "properties": {
+                    "exclude": {
+                      "items": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "maxItems": 64,
+                      "minItems": 1,
+                      "type": "array"
+                    },
+                    "include": {
+                      "items": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "maxItems": 64,
+                      "minItems": 1,
+                      "type": "array"
+                    }
                   },
-                  "maxItems": 64,
-                  "minItems": 1,
-                  "type": "array"
+                  "type": "object"
                 },
-                "include": {
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
                   "items": {
                     "minLength": 1,
                     "type": "string"
@@ -13660,23 +13778,40 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
                   "minItems": 1,
                   "type": "array"
                 }
-              },
-              "type": "object"
+              ]
             },
             "material": {
-              "additionalProperties": false,
-              "minProperties": 1,
-              "properties": {
-                "exclude": {
-                  "items": {
-                    "minLength": 1,
-                    "type": "string"
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "minProperties": 1,
+                  "properties": {
+                    "exclude": {
+                      "items": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "maxItems": 64,
+                      "minItems": 1,
+                      "type": "array"
+                    },
+                    "include": {
+                      "items": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "maxItems": 64,
+                      "minItems": 1,
+                      "type": "array"
+                    }
                   },
-                  "maxItems": 64,
-                  "minItems": 1,
-                  "type": "array"
+                  "type": "object"
                 },
-                "include": {
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
                   "items": {
                     "minLength": 1,
                     "type": "string"
@@ -13685,23 +13820,40 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
                   "minItems": 1,
                   "type": "array"
                 }
-              },
-              "type": "object"
+              ]
             },
             "name": {
-              "additionalProperties": false,
-              "minProperties": 1,
-              "properties": {
-                "exclude": {
-                  "items": {
-                    "minLength": 1,
-                    "type": "string"
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "minProperties": 1,
+                  "properties": {
+                    "exclude": {
+                      "items": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "maxItems": 64,
+                      "minItems": 1,
+                      "type": "array"
+                    },
+                    "include": {
+                      "items": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "maxItems": 64,
+                      "minItems": 1,
+                      "type": "array"
+                    }
                   },
-                  "maxItems": 64,
-                  "minItems": 1,
-                  "type": "array"
+                  "type": "object"
                 },
-                "include": {
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
                   "items": {
                     "minLength": 1,
                     "type": "string"
@@ -13710,8 +13862,7 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
                   "minItems": 1,
                   "type": "array"
                 }
-              },
-              "type": "object"
+              ]
             },
             "name_contains": {
               "description": "객체 이름의 부분 문자열. 256자 이하.",
@@ -13719,19 +13870,37 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
               "type": "string"
             },
             "object_type": {
-              "additionalProperties": false,
-              "minProperties": 1,
-              "properties": {
-                "exclude": {
-                  "items": {
-                    "minLength": 1,
-                    "type": "string"
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "minProperties": 1,
+                  "properties": {
+                    "exclude": {
+                      "items": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "maxItems": 64,
+                      "minItems": 1,
+                      "type": "array"
+                    },
+                    "include": {
+                      "items": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "maxItems": 64,
+                      "minItems": 1,
+                      "type": "array"
+                    }
                   },
-                  "maxItems": 64,
-                  "minItems": 1,
-                  "type": "array"
+                  "type": "object"
                 },
-                "include": {
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
                   "items": {
                     "minLength": 1,
                     "type": "string"
@@ -13740,8 +13909,7 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
                   "minItems": 1,
                   "type": "array"
                 }
-              },
-              "type": "object"
+              ]
             },
             "user_dictionary": {
               "anyOf": [
@@ -14298,7 +14466,7 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
           "type": "null"
         }
       ],
-      "description": "layer는 전체 경로 또는 GUID. group과 메타데이터의 키 존재 조건은 include·exclude 각각 1..64개다.\n한쪽에 2개 이상이면 해당 mode any(하나 이상) 또는 all(모두)이 필수이며 1개면 생략한다. exclude는 조건을 충족한 객체를 뺀다.\n기존 메타데이터 값 배열은 최대 16개 조건을 모두 검사한다. include·exclude의 값 비교는 각각 조건 하나를 받는다."
+      "description": "layer·name·object_type·block·material은 {include, exclude} 외에 단일 문자열 또는 문자열 배열 축약(include로 정규화)도 허용한다. layer는 전체 경로 또는 GUID. group과 메타데이터의 키 존재 조건은 include·exclude 각각 1..64개다.\n한쪽에 2개 이상이면 해당 mode any(하나 이상) 또는 all(모두)이 필수이며 1개면 생략한다. exclude는 조건을 충족한 객체를 뺀다.\n기존 메타데이터 값 배열은 최대 16개 조건을 모두 검사한다. include·exclude의 값 비교는 각각 조건 하나를 받는다."
     },
     "group_ids": {
       "anyOf": [
@@ -18363,6 +18531,38 @@ Phase 또는 Plan을 만든다. Plan은 버전 1(`version_no=1`, `revision=1`, `
       ]
     },
     "changed": {
+      "type": "boolean"
+    },
+    "cleanup_audit": {
+      "properties": {
+        "layout_count": {
+          "type": "integer"
+        },
+        "layout_names": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "named_view_count": {
+          "type": "integer"
+        },
+        "named_view_names": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "cleanup_checklist": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "cleanup_required": {
       "type": "boolean"
     },
     "cleanup_state": {

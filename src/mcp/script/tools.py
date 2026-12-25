@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import sys
 import tempfile
 
 from pydantic import StrictBool, StrictInt
@@ -64,7 +65,19 @@ def _read_script_path(raw_path: str) -> str:
         raise ValueError(f"script_path does not exist or is not a file: {raw_path}")
     if resolved.stat().st_size > _SCRIPT_SOURCE_LIMIT:
         raise ValueError("script_path file exceeds 262144 bytes.")
-    source = resolved.read_text(encoding="utf-8")
+    raw = resolved.read_bytes()
+    encodings = ("utf-8-sig", "cp949", "mbcs") if sys.platform == "win32" else ("utf-8-sig", "cp949")
+    source = None
+    last_error = None
+    for encoding in encodings:
+        try:
+            source = raw.decode(encoding)
+            break
+        except UnicodeDecodeError as exc:
+            last_error = exc
+    if source is None:
+        assert last_error is not None
+        raise last_error
     if not source.strip():
         raise ValueError("script_path file must not be empty.")
     return source

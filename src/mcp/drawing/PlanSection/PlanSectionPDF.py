@@ -11,15 +11,13 @@ sys.path.insert(0, os.path.dirname(__file__))
 import PlanSection as ps
 
 
-def choose_planes(planes, keep):
+def choose_planes(planes):
     import System.Windows.Forms as F
     from System.Drawing import Size
     form = F.Form(Text='PlanSection PDF - drawings', ClientSize=Size(650,480),
                   StartPosition=F.FormStartPosition.CenterScreen)
     choices = F.CheckedListBox(Dock=F.DockStyle.Fill, CheckOnClick=True)
     for cp in planes: choices.Items.Add(cp.Name or str(cp.Id), False)
-    detail = F.CheckBox(Text='Keep small elevation details (unchecked = Omit)', Checked=keep,
-                        AutoSize=True, Dock=F.DockStyle.Top)
     buttons = F.FlowLayoutPanel(Dock=F.DockStyle.Bottom, Height=42)
     all_button = F.Button(Text='Select all', AutoSize=True)
     ok = F.Button(Text='Export PDF', AutoSize=True, DialogResult=F.DialogResult.OK)
@@ -28,11 +26,11 @@ def choose_planes(planes, keep):
         for i in range(choices.Items.Count): choices.SetItemChecked(i,True)
     all_button.Click += select_all
     for control in (all_button,ok,cancel): buttons.Controls.Add(control)
-    for control in (choices,detail,buttons): form.Controls.Add(control)
+    for control in (choices,buttons): form.Controls.Add(control)
     form.AcceptButton, form.CancelButton = ok, cancel
     try:
-        if form.ShowDialog()!=F.DialogResult.OK: return [], keep
-        return [planes[i] for i in choices.CheckedIndices], bool(detail.Checked)
+        if form.ShowDialog()!=F.DialogResult.OK: return []
+        return [planes[i] for i in choices.CheckedIndices]
     finally:
         form.Dispose()
 
@@ -40,7 +38,6 @@ def choose_planes(planes, keep):
 def main():
     options = json.loads(os.environ.get('PLANSECTION_PDF_OPTIONS') or '{}')
     model, folder = options.get('model'), options.get('output')
-    keep = options.get('small_details',True)
     width_source = options.get('section_width_source', 'source')
     if width_source not in ('source', 'output_layer'):
         raise ValueError('section_width_source must be source or output_layer')
@@ -63,7 +60,7 @@ def main():
         planes = ps.clipping_planes(doc)
         if not planes: raise ValueError('No clipping planes in this document')
         if interactive:
-            planes,keep = choose_planes(planes,keep)
+            planes = choose_planes(planes)
             if not planes: return
         elif options.get('clipping'):
             wanted = set(name.lower() for name in options['clipping'])
@@ -91,7 +88,7 @@ def main():
             try:
                 paper,scale = ps.pdf_settings(cp)
                 drawing = ps.generate(doc,cp,target=R.Geometry.Plane.WorldXY,
-                                      small_details=keep,progress=progress,model_cache=model_cache)
+                                      progress=progress,model_cache=model_cache)
                 drawing['section_width_source'] = width_source
                 path = ps.export_pdf(doc,drawing,folder,name,paper,scale)
                 System.Console.WriteLine(u'Exported: '+path)

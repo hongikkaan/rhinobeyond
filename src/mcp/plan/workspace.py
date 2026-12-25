@@ -458,6 +458,27 @@ class PlanArtifacts:
         return {"artifact_dir": destination, "previous_artifact_dir": original}
 
 
+def _complete_cleanup_audit(send) -> dict | None:
+    """Best-effort live layout/Named View summary for complete-mode closeout."""
+    try:
+        raw = send(b'{"type":"get_rhino_context","sections":["layouts","named_views"],"selection_limit":0}')
+        ctx = json.loads(raw)
+    except Exception:
+        return None
+    if not isinstance(ctx, dict) or ctx.get("status") != "success":
+        return None
+    layouts = ctx.get("layouts")
+    named_views = ctx.get("named_views")
+    layouts = layouts if isinstance(layouts, list) else []
+    named_views = named_views if isinstance(named_views, list) else []
+    return {
+        "layout_count": len(layouts),
+        "named_view_count": len(named_views),
+        "layout_names": [x.get("name") for x in layouts[:30] if isinstance(x, dict)],
+        "named_view_names": [x.get("name") for x in named_views[:30] if isinstance(x, dict)],
+    }
+
+
 def register(mcp, runtime, send):
     def workspace():
         if runtime is None or runtime.workspace is None:
@@ -521,6 +542,13 @@ def register(mcp, runtime, send):
                 "이 Plan에서만 사용했고 더 이상 필요 없는 객체·레이어·레이아웃·Named View를 정리하세요. "
                 "최종 기록은 plan_05-get tool로 확인할 수 있습니다."
             )
+            result["cleanup_required"] = True
+            result["cleanup_checklist"] = [
+                "최종 제출 PDF 생성 및 output_refs 확인",
+                "다음 Plan에 불필요한 outdated Layout 삭제",
+                "탐색용 임시 Named View 삭제",
+                "숨긴 스터디 객체·임시 레이어 삭제 후 문서 저장",
+            ]
         if model_path is not None:
             try:
                 cleanup_temp_layers(send, model_path)
@@ -548,6 +576,10 @@ def register(mcp, runtime, send):
                         "Resolve Temp before continuing."
                     ),
                 }
+        if mode == "complete" and send is not None:
+            audit = _complete_cleanup_audit(send)
+            if audit is not None:
+                result["cleanup_audit"] = audit
         return result
 
     @public_tool(mcp, "plan_09-rename_artifact_folder")

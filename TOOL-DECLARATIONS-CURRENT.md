@@ -392,6 +392,14 @@ declare const tools: {
   }): Promise<CallToolResult<{
     artifact_dir?: string | null;
     changed?: boolean;
+    cleanup_audit?: {
+      layout_count?: Integer;
+      layout_names?: string[];
+      named_view_count?: Integer;
+      named_view_names?: string[];
+    };
+    cleanup_checklist?: string[];
+    cleanup_required?: boolean;
     cleanup_state?: "not_started" | "rolled_back" | "unknown";
     error_code?: string;
     feedback?: string;
@@ -943,6 +951,7 @@ type ObservedObject = {
   user_dictionary?: { attributes?: ObjectMetadata; geometry?: ObjectMetadata };
 };
 type Terms = { include?: string[]; exclude?: string[] };
+type TermFilter = Terms | string | string[];
 type ObjectField = "id" | "name" | "layer_path" | "object_type" | "geometry_kind" | "geometry_crc"
   | "visible" | "selected" | "hidden" | "locked" | "bounds" | "groups" | "user_dictionary" | "user_text"
   | "geometry_valid" | "solid" | "manifold" | "volume" | "faces" | "face_count";
@@ -971,11 +980,11 @@ declare const tools: {
     face_offset?: Integer;
     // 서로 다른 필드를 1개 이상 선택. geometry_valid, solid, manifold, volume, faces, face_count는 objects 전용. summary에서는 생략.
     fields?: ObjectField[] | null;
-    // layer는 전체 경로 또는 GUID. group과 메타데이터의 키 존재 조건은 include·exclude 각각 1..64개다.
+    // layer·name·object_type·block·material은 {include, exclude} 외에 단일 문자열 또는 문자열 배열 축약(include로 정규화)도 허용한다. layer는 전체 경로 또는 GUID. group과 메타데이터의 키 존재 조건은 include·exclude 각각 1..64개다.
     // 한쪽에 2개 이상이면 해당 mode any(하나 이상) 또는 all(모두)이 필수이며 1개면 생략한다. exclude는 조건을 충족한 객체를 뺀다.
     // 기존 메타데이터 값 배열은 최대 16개 조건을 모두 검사한다. include·exclude의 값 비교는 각각 조건 하나를 받는다.
     filters?: {
-      layer?: Terms; block?: Terms; material?: Terms; name?: Terms; object_type?: Terms;
+      layer?: TermFilter; block?: TermFilter; material?: TermFilter; name?: TermFilter; object_type?: TermFilter;
       name_contains?: string; // 객체 이름의 부분 문자열. 256자 이하.
       group?: Terms & { include_mode?: "any" | "all"; exclude_mode?: "any" | "all" };
       // 키만 쓰면 값과 관계없이 존재를 확인한다. any_of는 공백까지 정확히 비교한다.
@@ -1069,31 +1078,46 @@ declare const tools: {
   "/face_limit": {"minimum": 1, "maximum": 128},
   "/face_offset": {"minimum": 0, "maximum": 100000},
   "/fields/anyOf/0": {"minItems": 1, "uniqueItems": true},
-  "/filters/anyOf/0/properties/layer": {"minProperties": 1},
-  "/filters/anyOf/0/properties/layer/properties/include": {"minItems": 1, "maxItems": 64},
-  "/filters/anyOf/0/properties/layer/properties/include/items": {"minLength": 1},
-  "/filters/anyOf/0/properties/layer/properties/exclude": {"minItems": 1, "maxItems": 64},
-  "/filters/anyOf/0/properties/layer/properties/exclude/items": {"minLength": 1},
-  "/filters/anyOf/0/properties/block": {"minProperties": 1},
-  "/filters/anyOf/0/properties/block/properties/include": {"minItems": 1, "maxItems": 64},
-  "/filters/anyOf/0/properties/block/properties/include/items": {"minLength": 1},
-  "/filters/anyOf/0/properties/block/properties/exclude": {"minItems": 1, "maxItems": 64},
-  "/filters/anyOf/0/properties/block/properties/exclude/items": {"minLength": 1},
-  "/filters/anyOf/0/properties/material": {"minProperties": 1},
-  "/filters/anyOf/0/properties/material/properties/include": {"minItems": 1, "maxItems": 64},
-  "/filters/anyOf/0/properties/material/properties/include/items": {"minLength": 1},
-  "/filters/anyOf/0/properties/material/properties/exclude": {"minItems": 1, "maxItems": 64},
-  "/filters/anyOf/0/properties/material/properties/exclude/items": {"minLength": 1},
-  "/filters/anyOf/0/properties/name": {"minProperties": 1},
-  "/filters/anyOf/0/properties/name/properties/include": {"minItems": 1, "maxItems": 64},
-  "/filters/anyOf/0/properties/name/properties/include/items": {"minLength": 1},
-  "/filters/anyOf/0/properties/name/properties/exclude": {"minItems": 1, "maxItems": 64},
-  "/filters/anyOf/0/properties/name/properties/exclude/items": {"minLength": 1},
-  "/filters/anyOf/0/properties/object_type": {"minProperties": 1},
-  "/filters/anyOf/0/properties/object_type/properties/include": {"minItems": 1, "maxItems": 64},
-  "/filters/anyOf/0/properties/object_type/properties/include/items": {"minLength": 1},
-  "/filters/anyOf/0/properties/object_type/properties/exclude": {"minItems": 1, "maxItems": 64},
-  "/filters/anyOf/0/properties/object_type/properties/exclude/items": {"minLength": 1},
+  "/filters/anyOf/0/properties/layer/anyOf/0": {"minProperties": 1},
+  "/filters/anyOf/0/properties/layer/anyOf/0/properties/include": {"minItems": 1, "maxItems": 64},
+  "/filters/anyOf/0/properties/layer/anyOf/0/properties/include/items": {"minLength": 1},
+  "/filters/anyOf/0/properties/layer/anyOf/0/properties/exclude": {"minItems": 1, "maxItems": 64},
+  "/filters/anyOf/0/properties/layer/anyOf/0/properties/exclude/items": {"minLength": 1},
+  "/filters/anyOf/0/properties/layer/anyOf/1": {"minLength": 1},
+  "/filters/anyOf/0/properties/layer/anyOf/2": {"minItems": 1, "maxItems": 64},
+  "/filters/anyOf/0/properties/layer/anyOf/2/items": {"minLength": 1},
+  "/filters/anyOf/0/properties/block/anyOf/0": {"minProperties": 1},
+  "/filters/anyOf/0/properties/block/anyOf/0/properties/include": {"minItems": 1, "maxItems": 64},
+  "/filters/anyOf/0/properties/block/anyOf/0/properties/include/items": {"minLength": 1},
+  "/filters/anyOf/0/properties/block/anyOf/0/properties/exclude": {"minItems": 1, "maxItems": 64},
+  "/filters/anyOf/0/properties/block/anyOf/0/properties/exclude/items": {"minLength": 1},
+  "/filters/anyOf/0/properties/block/anyOf/1": {"minLength": 1},
+  "/filters/anyOf/0/properties/block/anyOf/2": {"minItems": 1, "maxItems": 64},
+  "/filters/anyOf/0/properties/block/anyOf/2/items": {"minLength": 1},
+  "/filters/anyOf/0/properties/material/anyOf/0": {"minProperties": 1},
+  "/filters/anyOf/0/properties/material/anyOf/0/properties/include": {"minItems": 1, "maxItems": 64},
+  "/filters/anyOf/0/properties/material/anyOf/0/properties/include/items": {"minLength": 1},
+  "/filters/anyOf/0/properties/material/anyOf/0/properties/exclude": {"minItems": 1, "maxItems": 64},
+  "/filters/anyOf/0/properties/material/anyOf/0/properties/exclude/items": {"minLength": 1},
+  "/filters/anyOf/0/properties/material/anyOf/1": {"minLength": 1},
+  "/filters/anyOf/0/properties/material/anyOf/2": {"minItems": 1, "maxItems": 64},
+  "/filters/anyOf/0/properties/material/anyOf/2/items": {"minLength": 1},
+  "/filters/anyOf/0/properties/name/anyOf/0": {"minProperties": 1},
+  "/filters/anyOf/0/properties/name/anyOf/0/properties/include": {"minItems": 1, "maxItems": 64},
+  "/filters/anyOf/0/properties/name/anyOf/0/properties/include/items": {"minLength": 1},
+  "/filters/anyOf/0/properties/name/anyOf/0/properties/exclude": {"minItems": 1, "maxItems": 64},
+  "/filters/anyOf/0/properties/name/anyOf/0/properties/exclude/items": {"minLength": 1},
+  "/filters/anyOf/0/properties/name/anyOf/1": {"minLength": 1},
+  "/filters/anyOf/0/properties/name/anyOf/2": {"minItems": 1, "maxItems": 64},
+  "/filters/anyOf/0/properties/name/anyOf/2/items": {"minLength": 1},
+  "/filters/anyOf/0/properties/object_type/anyOf/0": {"minProperties": 1},
+  "/filters/anyOf/0/properties/object_type/anyOf/0/properties/include": {"minItems": 1, "maxItems": 64},
+  "/filters/anyOf/0/properties/object_type/anyOf/0/properties/include/items": {"minLength": 1},
+  "/filters/anyOf/0/properties/object_type/anyOf/0/properties/exclude": {"minItems": 1, "maxItems": 64},
+  "/filters/anyOf/0/properties/object_type/anyOf/0/properties/exclude/items": {"minLength": 1},
+  "/filters/anyOf/0/properties/object_type/anyOf/1": {"minLength": 1},
+  "/filters/anyOf/0/properties/object_type/anyOf/2": {"minItems": 1, "maxItems": 64},
+  "/filters/anyOf/0/properties/object_type/anyOf/2/items": {"minLength": 1},
   "/filters/anyOf/0/properties/name_contains": {"maxLength": 256},
   "/filters/anyOf/0/properties/group": {"minProperties": 1, "allOf": [{"if": {"properties": {"include": {"minItems": 2}}, "required": ["include"]}, "then": {"required": ["include_mode"]}, "else": {"not": {"required": ["include_mode"]}}}, {"if": {"properties": {"exclude": {"minItems": 2}}, "required": ["exclude"]}, "then": {"required": ["exclude_mode"]}, "else": {"not": {"required": ["exclude_mode"]}}}]},
   "/filters/anyOf/0/properties/group/properties/include": {"minItems": 1, "maxItems": 64},
@@ -3310,7 +3334,6 @@ type PlanSectionStyle = {
   near_dark?: number;   // 기본 80%
   far_dark?: number;    // 기본 45%, near_dark 이하
   hatch?: boolean;     // 기본 true, 원본 채움·형상에 따라 생성
-  small_details?: boolean;
   section_width_source?: "source" | "output_layer";  // 기본 source(원본 선폭), output_layer는 D::PlanSection::Section 선폭. Update 시 선폭이 다시 계산되므로 가독성을 확인.
 };
 
@@ -3387,7 +3410,7 @@ declare const tools: {
 declare const tools: {
   mcp__rhino__drawing_07_export_layouts_pdf(args: {
     connection_id: string;
-    // 프로젝트 폴더 내부의 .pdf 저장 경로. 생략 시 활성 Plan/연결 임시 폴더에 저장.
+    // `.almond/produced/` 또는 `.almond/tmp/` 내부의 .pdf 저장 경로. 상대경로는 활성 Plan 폴더(미지정 시 `.almond/tmp/exports/`) 기준. 생략 시 활성 Plan/연결 임시 폴더에 저장.
     output_path?: string;
     // 내보낼 Layout 이름 목록(layout_ids와 동시 지정 불가).
     layout_names?: string[] | null;
@@ -3549,6 +3572,7 @@ declare const tools: {
     error_code?: string;
     message?: string;
     mutation_state?: string;
+    warnings?: string[];
   }>>;
 };
 ```

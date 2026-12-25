@@ -36,8 +36,8 @@ def test_manual_python_uses_rhino_scope(tmp_path):
 def test_manual_pdf_forwards_options_and_exit(tmp_path, code):
     launcher, source = manual_fixture(tmp_path, "PlanSectionPDF.ps1")
     source.write_text(
-        "param($Model, $OutputFolder, [string[]]$Clipping, $SmallDetails, $SectionWidthSource)\n"
-        "Write-Output ($Model, $OutputFolder, ($Clipping -join ','), $SmallDetails, $SectionWidthSource)\n"
+        "param($Model, $OutputFolder, [string[]]$Clipping, $SectionWidthSource)\n"
+        "Write-Output ($Model, $OutputFolder, ($Clipping -join ','), $SectionWidthSource)\n"
         f"exit {code}\n", encoding="utf-8")
     model = str(tmp_path / "section model.3dm")
     folder = str(tmp_path / "PDF output")
@@ -45,9 +45,9 @@ def test_manual_pdf_forwards_options_and_exit(tmp_path, code):
     result = subprocess.run([
         shutil.which("pwsh") or "powershell", "-NoProfile", "-NonInteractive", "-Command",
         "& $env:PS_TEST_LAUNCH -Clipping @('1F','2F') -SectionWidthSource OutputLayer "
-        "-OutputFolder $env:PS_TEST_FOLDER -Model $env:PS_TEST_MODEL -SmallDetails Omit; exit $LASTEXITCODE",
+        "-OutputFolder $env:PS_TEST_FOLDER -Model $env:PS_TEST_MODEL; exit $LASTEXITCODE",
     ], env={**os.environ, "PS_TEST_LAUNCH": str(launcher), "PS_TEST_MODEL": model,
             "PS_TEST_FOLDER": folder}, capture_output=True, text=True)
 
-    assert result.stdout.splitlines() == [model, folder, "1F,2F", "Omit", "OutputLayer"], result.stderr
+    assert result.stdout.splitlines() == [model, folder, "1F,2F", "OutputLayer"], result.stderr
     assert result.returncode == code

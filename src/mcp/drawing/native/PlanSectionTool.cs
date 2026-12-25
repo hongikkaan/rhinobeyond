@@ -25,7 +25,6 @@ _almond_result_json = json.dumps(run(_almond_doc,
     _almond_args['operation'], _almond_args['clipping_ids'],
     points=_almond_args['points'], output='Document',
     hatch=_almond_args['hatch'],
-    small_details=_almond_args['small_details'],
     near_width=_almond_args['near_width'], far_width=_almond_args['far_width'],
     near_dark=_almond_args['near_dark'], far_dark=_almond_args['far_dark'],
     include_attachments=_almond_args.get('include_attachments'),
@@ -34,7 +33,7 @@ _almond_result_json = json.dumps(run(_almond_doc,
     cancellation_token=_almond_deadline_token), ensure_ascii=False)
 ";
         static readonly HashSet<string> Fields = new HashSet<string>(new[] {
-            "type", "operation", "clipping_ids", "points", "hatch", "small_details",
+            "type", "operation", "clipping_ids", "points", "hatch",
             "near_width", "far_width", "near_dark", "far_dark", "expected_model_path", "include_attachments", "section_width_source" });
 
         internal static JObject Validate(RhinoDoc doc, JObject request)
@@ -98,8 +97,7 @@ _almond_result_json = json.dumps(run(_almond_doc,
             }
             if ((string)operation == "Move" && placements.Count != ids.Count)
                 throw new ArgumentException("Move requires a placement point for every clipping GUID.");
-            foreach (var field in new[] { "hatch", "small_details" })
-                if (request[field]?.Type != JTokenType.Boolean) throw new ArgumentException(field + " must be boolean.");
+            if (request["hatch"]?.Type != JTokenType.Boolean) throw new ArgumentException("hatch must be boolean.");
             double nearWidth = Finite(request["near_width"]), farWidth = Finite(request["far_width"]),
                 nearDark = Finite(request["near_dark"]), farDark = Finite(request["far_dark"]);
             if (!(farWidth > 0 && nearWidth >= farWidth && farDark >= 0 && nearDark >= farDark && nearDark <= 100))

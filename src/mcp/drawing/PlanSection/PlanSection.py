@@ -19,7 +19,7 @@ LEGACY_DRAWING_ROOT = 'Drawing'
 SECTION_LAYER = DRAWING_ROOT+'::Section'
 HATCH_LAYER = DRAWING_ROOT+'::Hatch'
 ELEVATION_LAYER = DRAWING_ROOT+'::Elevation'
-OWNER = 'PlanSection/2'
+OWNER = 'PlanSection/3'
 SOURCE_PATHS_KEY = 'ps:sources'
 ATTACHMENT_SCOPE_KEY = 'ps:include_attachments'
 try:
@@ -502,6 +502,41 @@ def planar_union(regions, plane, tol):
         tree.Dispose()
 
 
+def _planar_intersection(result, source, plane, tol):
+    intersection = G.Brep.CreatePlanarIntersection(result, source, plane, tol)
+    if intersection is None or not len(intersection):
+        flipped = G.Plane(plane)
+        flipped.Flip()
+        flipped_result = G.Brep.CreatePlanarIntersection(result, source, flipped, tol)
+        if flipped_result is not None and (intersection is None or len(flipped_result)):
+            intersection = flipped_result
+    return intersection
+
+
+def _region_interior_point(region):
+    area = G.AreaMassProperties.Compute(region)
+    if area is not None:
+        try:
+            centroid = area.Centroid
+            if centroid.IsValid:
+                return centroid
+        finally:
+            area.Dispose()
+    if region.Faces.Count > 0:
+        face = region.Faces[0]
+        u = face.Domain(0).Mid
+        v = face.Domain(1).Mid
+        pt = face.PointAt(u, v)
+        if pt.IsValid:
+            return pt
+    return None
+
+
+def _source_contains_point(source, point, tol):
+    closest = source.ClosestPoint(point)
+    return closest.IsValid and closest.DistanceTo(point) <= tol
+
+
 def section_region_contributors(results, source_regions, plane, tol):
     """Associate each union result with regions proven to occupy its planar area."""
     if not results: return []
@@ -515,17 +550,19 @@ def section_region_contributors(results, source_regions, plane, tol):
             box.Inflate(tol)
             hits = []
             tree.Search(box, lambda sender, args: hits.append(args.Id))
+            hit_indices = sorted(set(hits))
+            hit_source_ids = set(source_regions[i][1] for i in hit_indices)
+            if len(hit_source_ids) == 1:
+                only_id = next(iter(hit_source_ids))
+                output.append({only_id: [source_regions[i][0] for i in hit_indices]})
+                continue
             contributors = {}
-            for index in sorted(set(hits)):
+            for index in hit_indices:
                 source, source_id = source_regions[index]
                 if result is source:
                     contributes = True  # planar_union returned an untouched input region.
                 else:
-                    intersection = G.Brep.CreatePlanarIntersection(result, source, plane, tol)
-                    if intersection is None:
-                        flipped = G.Plane(plane)
-                        flipped.Flip()
-                        intersection = G.Brep.CreatePlanarIntersection(result, source, flipped, tol)
+                    intersection = _planar_intersection(result, source, plane, tol)
                     if intersection is None:
                         raise ValueError('Cannot resolve section provenance for '+source_id+
                                          ': planar intersection failed; previous drawing retained')
@@ -545,6 +582,32 @@ def section_region_contributors(results, source_regions, plane, tol):
                         for region in intersection: region.Dispose()
                 if contributes:
                     contributors.setdefault(source_id, []).append(source)
+            if not contributors and hit_indices:
+                # Thin slivers near tolerance can return empty planar intersections; retry finer, then point check.
+                for index in hit_indices:
+                    source, source_id = source_regions[index]
+                    intersection = _planar_intersection(result, source, plane, tol * 0.1)
+                    if intersection is None:
+                        continue
+                    try:
+                        for region in intersection:
+                            area = G.AreaMassProperties.Compute(region)
+                            if area is not None:
+                                try:
+                                    if area.Area > area.AreaError:
+                                        contributors.setdefault(source_id, []).append(source)
+                                        break
+                                finally:
+                                    area.Dispose()
+                    finally:
+                        for region in intersection: region.Dispose()
+            if not contributors and hit_indices:
+                sample = _region_interior_point(result)
+                if sample is not None:
+                    for index in hit_indices:
+                        source, source_id = source_regions[index]
+                        if _source_contains_point(source, sample, tol):
+                            contributors.setdefault(source_id, []).append(source)
             if not contributors:
                 raise ValueError('Cannot identify contributors to section union; previous drawing retained')
             output.append(contributors)
@@ -840,13 +903,12 @@ def elevations(doc, records, plane, depth, near_width, far_width, near_dark, far
             if not parameters.AddGeometry(record['geometry'], i):
                 raise ValueError('HLD rejected geometry: '+record['source'])
         watch = System.Diagnostics.Stopwatch.StartNew() if profile is not None else None
-        # Parallel HLD can change visible segments between identical runs.
         if cancellation_token is None:
-            hld = G.HiddenLineDrawing.Compute(parameters, False)
+            hld = G.HiddenLineDrawing.Compute(parameters, True)
         else:
             if cancellation_token.IsCancellationRequested: raise DrawingCancelled()
             try:
-                hld = G.HiddenLineDrawing.Compute(parameters, False, None, cancellation_token)
+                hld = G.HiddenLineDrawing.Compute(parameters, True, None, cancellation_token)
             except System.OperationCanceledException:
                 if cancellation_token.IsCancellationRequested: raise DrawingCancelled()
                 raise
@@ -908,9 +970,16 @@ def elevations(doc, records, plane, depth, near_width, far_width, near_dark, far
         viewport.Dispose()
 
 
-def trim_overlap_piece(curve, start, end, created):
+def trim_overlap_piece(curve, start, end, created, tol=None):
     piece = curve.Trim(start, end)
     if piece is None:
+        limit = tol if tol is not None else R.RhinoMath.ZeroTolerance
+        try:
+            sub = G.Interval(start, end)
+            if end - start <= R.RhinoMath.ZeroTolerance or curve.GetLength(sub) <= limit:
+                return None
+        except Exception:
+            pass
         raise ValueError('Cannot trim overlapping drawing curves')
     created.append(dict(geometry=piece))
     return piece
@@ -950,10 +1019,13 @@ def deduplicate(items, tol, section_tol=None):
             for start, stop in sorted(intervals):
                 start, stop = max(cursor, start), min(end, stop)
                 if stop <= cursor: continue
-                if start > cursor: pieces.append(trim_overlap_piece(curve, cursor, start, created))
+                if start > cursor:
+                    piece = trim_overlap_piece(curve, cursor, start, created, item_tol)
+                    if piece is not None: pieces.append(piece)
                 cursor = max(cursor, stop)
             if cursor < end:
-                pieces.append(curve if cursor == curve.Domain.T0 else trim_overlap_piece(curve, cursor, end, created))
+                piece = curve if cursor == curve.Domain.T0 else trim_overlap_piece(curve, cursor, end, created, item_tol)
+                if piece is not None: pieces.append(piece)
             for piece in pieces:
                 minimum = R.RhinoMath.ZeroTolerance if item['role']=='elevation' else item_tol
                 if piece.IsShort(minimum):
@@ -1036,15 +1108,15 @@ def split_curve_sources(piece, members, tol):
     return contributors, whole
 
 
-def cleanup_elevations(doc, items, plane=G.Plane.WorldXY, small_details=True):
-    """Join equal styles; optionally omit small details without cutting long contours."""
+def cleanup_elevations(doc, items, plane=G.Plane.WorldXY):
+    """Join equal styles and omit small elevation details without cutting long contours."""
     mm = R.RhinoMath.UnitScale(R.UnitSystem.Millimeters, doc.ModelUnitSystem)
     tol, cutoff = doc.ModelAbsoluteTolerance, 20.*mm
     groups, result = {}, [i for i in items if i['role']!='elevation']
     for item in items:
         if item['role']=='elevation':
             groups.setdefault(style_key(item['attributes']), []).append(item)
-    report = dict(mode='Keep' if small_details else 'Omit',
+    report = dict(mode='Omit',
                   input=sum(len(g) for g in groups.values()), joined=0, repaired_join=0, self_split=0, join_discarded=0,
                   removed_small=0, protected_small=0)
     if not groups: return items, report
@@ -1108,10 +1180,6 @@ def cleanup_elevations(doc, items, plane=G.Plane.WorldXY, small_details=True):
     small = set(pending)
     if not pending: return result, report
     remove = set(i for i in small if boxes[i].Diagonal.Length<=tol)
-    if small_details:
-        report['removed_small'] += len(remove)
-        report['protected_small'] = len(small)-len(remove)
-        return [item for i,item in enumerate(result) if i not in remove], report
     # A closed small outline is already complete, not a member needed by Join.
     remove.update(i for i in small if result[i]['geometry'].IsClosed)
     pending.difference_update(remove)
@@ -1153,7 +1221,7 @@ def cleanup_elevations(doc, items, plane=G.Plane.WorldXY, small_details=True):
 
 def generate(doc, cp, hatch=True, elevation=True, target=None,
              near_width=.09, far_width=.04, near_dark=80., far_dark=45., progress=None, place=True,
-             small_details=True, profile=None, model_cache=None, attached_model=None, cancellation_token=None):
+             profile=None, model_cache=None, attached_model=None, cancellation_token=None):
     validate_options(near_width, far_width, near_dark, far_dark)
     clip = read_clip(doc, cp, target)
     clip['elevation'] = elevation
@@ -1183,7 +1251,7 @@ def generate(doc, cp, hatch=True, elevation=True, target=None,
         dispose_drawing_items(previous, items)
         if progress: progress('join / small elevation outlines (20 mm)')
         previous = items
-        items, cleanup = cleanup_elevations(doc, items, clip['plane'], small_details)
+        items, cleanup = cleanup_elevations(doc, items, clip['plane'])
         dispose_drawing_items(previous, items)
         if place:
             move_drawing(dict(objects=items), clip['plane'], clip['target'])
@@ -1221,9 +1289,50 @@ def drawing_objects(doc, cp):
             or o.Attributes.GetUserString('ps:clip') == str(cp.Id))]
 
 
-def stale_version_objects(doc):
-    return [o for o in objects(doc) if not o.IsReference
-            and (lambda gen: bool(gen) and gen != OWNER)(o.Attributes.GetUserString('ps:generator'))]
+def registered_drawing_ids(doc):
+    ids = set()
+    for path in (DRAWING_ROOT, LEGACY_DRAWING_ROOT):
+        index = doc.Layers.FindByFullPath(path, -1)
+        if index < 0:
+            continue
+        layer = doc.Layers[index]
+        if getattr(layer, 'IsReference', False):
+            continue
+        strings = layer.GetUserStrings() if hasattr(layer, 'GetUserStrings') else None
+        keys = list(strings.AllKeys) if strings is not None else list(getattr(layer, 'text', {}).keys())
+        for key in keys:
+            if not isinstance(key, STRING_TYPES) or not key.startswith('ps:clip:'):
+                continue
+            text = layer.GetUserString(key)
+            if not text:
+                continue
+            try:
+                for value in json.loads(text):
+                    ids.add(System.Guid(value))
+            except Exception:
+                continue
+    return ids
+
+
+def stale_version_objects(doc, exclude_ids=None):
+    excluded = set(exclude_ids or ())
+    registered = registered_drawing_ids(doc)
+    stale = []
+    for o in objects(doc):
+        if o.IsReference or o.Id in excluded:
+            continue
+        gen = o.Attributes.GetUserString('ps:generator')
+        if gen == OWNER:
+            continue
+        if gen:
+            stale.append(o)
+            continue
+        # Also treat unversioned legacy PlanSection outputs (registered or bearing ps:clip / ps:placement) as stale.
+        if (o.Id in registered
+                or o.Attributes.GetUserString('ps:clip')
+                or o.Attributes.GetUserString('ps:placement')):
+            stale.append(o)
+    return stale
 
 
 def saved_placement(cp, existing):
@@ -1279,6 +1388,8 @@ def output_attributes(original, role=None, section_width_source='source'):
     for key, value in values:
         if value is not None and attrs.SetUserString(key, value) is False:
             raise ValueError('Cannot preserve drawing output field '+key)
+    if attrs.SetUserString('ps:generator', OWNER) is False:
+        raise ValueError('Cannot record PlanSection generator version')
     return attrs
 
 
@@ -1447,7 +1558,7 @@ def add_drawing_objects(doc, items, view, width_source, added, patterns, recover
                 if geometry is not item['geometry']: geometry.Dispose()
 
 
-def bake(doc, cp, drawing, target=None, is_cancelled=None):
+def bake(doc, cp, drawing, target=None, is_cancelled=None, exclude_stale_ids=None):
     if is_cancelled and is_cancelled(): raise DrawingCancelled()
     items = drawing['objects']
     model_views = doc.Views.GetViewList(True, False) if items else ()
@@ -1456,7 +1567,7 @@ def bake(doc, cp, drawing, target=None, is_cancelled=None):
     # Read owners again after extraction, which can process Rhino document events.
     old = drawing_objects(doc, cp)
     seen_old = {obj.Id for obj in old}
-    for obj in stale_version_objects(doc):
+    for obj in stale_version_objects(doc, exclude_ids=exclude_stale_ids):
         if obj.Id not in seen_old:
             old.append(obj)
             seen_old.add(obj.Id)
@@ -1894,7 +2005,7 @@ def select_clippings(planes, caller='Project'):
 def default_options(operation='Create'):
     modes = {'Create': 'Document', 'Update': 'Update', 'Move': 'Placement', 'PDF': 'PDF'}
     if operation not in modes: raise ValueError('Expected Create, Update, Move or PDF')
-    return dict(mode=modes[operation], hatch=True, elevation=True, pick=False, small_details=True,
+    return dict(mode=modes[operation], hatch=True, elevation=True, pick=False,
                 near_width=.09, far_width=.04, near_dark=80., far_dark=45., section_width_source='source')
 
 
@@ -1911,8 +2022,6 @@ def get_options(operation='Create'):
     if operation == 'Create': toggle_keys.append(('PickPlacement','pick'))
     toggles = [(name, key, R.Input.Custom.OptionToggle(values[key], 'False', 'True'))
                for name, key in toggle_keys]
-    toggles.append(('SmallDetails', 'small_details',
-                    R.Input.Custom.OptionToggle(values['small_details'], 'Omit', 'Keep')))
     numbers = [(name, key, R.Input.Custom.OptionDouble(values[key], .001, System.Double.MaxValue)
                 if key.endswith('width') else R.Input.Custom.OptionDouble(values[key], 0., 100.))
                for name, key in zip(('NearWidth','FarWidth','NearDark','FarDark'), keys)]
@@ -1952,7 +2061,7 @@ def get_options(operation='Create'):
 
 
 def process_clipping(doc, cp, options, folder, progress, is_cancelled, model_cache=None,
-                     target=None, result=None):
+                     target=None, result=None, exclude_stale_ids=None):
     """Handle one output and release only the newly generated, caller-owned geometry."""
     mode = options['mode']
     pick = options['pick'] and mode not in ('Update', 'PDF') and target is None
@@ -1999,7 +2108,7 @@ def process_clipping(doc, cp, options, folder, progress, is_cancelled, model_cac
             attached_model = observe_attachments()
         drawing = generate(doc, cp, options['hatch'], options['elevation'], placement,
                            near_width, far_width, near_dark, far_dark, progress, place=not pick,
-                           small_details=options['small_details'], model_cache=model_cache,
+                           model_cache=model_cache,
                            attached_model=attached_model if include_attachments else None,
                            cancellation_token=options.get('cancellation_token'))
         drawing['section_width_source'] = options.get('section_width_source', 'source')
@@ -2031,7 +2140,7 @@ def process_clipping(doc, cp, options, folder, progress, is_cancelled, model_cac
             position = target if pick else drawing['target']
             # All generated document output is horizontal, regardless of the cut axes.
             draw_plane = plane_data(placement_plane(G.Plane.WorldXY, position.Origin))
-            ids = bake(doc, cp, drawing, target, is_cancelled)
+            ids = bake(doc, cp, drawing, target, is_cancelled, exclude_stale_ids=exclude_stale_ids)
             if result is not None:
                 result.update(mutation_state='unknown', object_ids=[str(value) for value in ids])
                 result.update(draw_plane=draw_plane, extraction=drawing['extraction'])
@@ -2080,15 +2189,22 @@ def run_selected(doc, planes, options, folder=None, targets=None):
     stopped = None
     try:
         if mode != 'Placement' and len(planes)>1: model_cache = ModelCache(doc)
-        for cp in planes:
+        for idx, cp in enumerate(planes):
             R.RhinoApp.Wait()
             stopped = stop_reason()
             if stopped: break
             item = dict(clipping_id=str(cp.Id), name=cp.Name, status='failed')
             results.append(item)
+            pending_update_ids = None
+            if mode == 'Update' and idx + 1 < len(planes):
+                pending_update_ids = set()
+                for later_cp in planes[idx + 1:]:
+                    for obj in drawing_objects(doc, later_cp):
+                        pending_update_ids.add(obj.Id)
             try:
                 status = process_clipping(doc, cp, options, folder, progress, stop_reason, model_cache,
-                                          targets.get(str(cp.Id).lower()), item)
+                                          targets.get(str(cp.Id).lower()), item,
+                                          exclude_stale_ids=pending_update_ids)
                 item['status'] = status
                 if status == 'cancelled':
                     stopped = stop_reason() or 'user'
@@ -2127,7 +2243,7 @@ def run_selected(doc, planes, options, folder=None, targets=None):
 
 
 def run(doc, operation, clipping_ids, points=None, folder=None, output='Document',
-        hatch=True, elevation=True, small_details=True,
+        hatch=True, elevation=True,
         near_width=.09, far_width=.04, near_dark=80., far_dark=45.,
         include_attachments=None, observe_attachments=None, cancellation_token=None,
         section_width_source='source'):
@@ -2146,7 +2262,7 @@ def run(doc, operation, clipping_ids, points=None, folder=None, output='Document
         raise ValueError('section_width_source must be source or output_layer')
     options['section_width_source'] = section_width_source
     validate_options(near_width, far_width, near_dark, far_dark)
-    options.update(hatch=hatch, elevation=elevation, small_details=small_details,
+    options.update(hatch=hatch, elevation=elevation,
                    near_width=near_width, far_width=far_width, near_dark=near_dark, far_dark=far_dark,
                    include_attachments=include_attachments, observe_attachments=observe_attachments,
                    cancellation_token=cancellation_token)

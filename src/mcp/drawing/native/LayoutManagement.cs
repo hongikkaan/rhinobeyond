@@ -185,6 +185,93 @@ namespace RhinoAlmondBridge
             return orientation == "portrait" ? (a3.ShortMm, a3.LongMm) : (a3.LongMm, a3.ShortMm);
         }
 
+        private static bool PageSizeMatches(RhinoPageView page, double targetWMm, double targetHMm, double pageMm)
+        {
+            double actualWMm = page.PageWidth * pageMm;
+            double actualHMm = page.PageHeight * pageMm;
+            return Double.IsFinite(actualWMm) && Double.IsFinite(actualHMm) &&
+                Math.Abs(actualWMm - targetWMm) <= 0.5 &&
+                Math.Abs(actualHMm - targetHMm) <= 0.5;
+        }
+
+        private static void ApplyAndVerifyPageSize(
+            RhinoDoc doc, RhinoPageView page, double targetWMm, double targetHMm, double pageMm, bool applyDirectFirst)
+        {
+            double targetWidth = targetWMm / pageMm;
+            double targetHeight = targetHMm / pageMm;
+            if (applyDirectFirst)
+            {
+                page.PageWidth = targetWidth;
+                page.PageHeight = targetHeight;
+            }
+            if (!PageSizeMatches(page, targetWMm, targetHMm, pageMm))
+            {
+                if (!applyDirectFirst)
+                {
+                    page.PageWidth = targetWidth;
+                    page.PageHeight = targetHeight;
+                }
+                if (!PageSizeMatches(page, targetWMm, targetHMm, pageMm))
+                {
+                    doc.Views.ActiveView = page;
+                    page.SetPageAsActive();
+                    page.PageWidth = targetWidth;
+                    page.PageHeight = targetHeight;
+                }
+            }
+            if (!PageSizeMatches(page, targetWMm, targetHMm, pageMm))
+            {
+                double actualWMm = page.PageWidth * pageMm;
+                double actualHMm = page.PageHeight * pageMm;
+                throw new InvalidOperationException(
+                    $"Rhino did not apply the requested layout dimensions (expected {targetWMm:0.###}x{targetHMm:0.###} mm, got {actualWMm:0.###}x{actualHMm:0.###} mm).");
+            }
+        }
+
+        private static void ActivateFallbackViewBeforeClose(RhinoDoc doc, RhinoPageView closingPage, RhinoView preferredView = null)
+        {
+            if (doc.Views.ActiveView?.MainViewport?.Id != closingPage.MainViewport.Id)
+                return;
+            RhinoView fallback = null;
+            if (preferredView != null && preferredView.MainViewport?.Id != closingPage.MainViewport.Id &&
+                doc.Views.GetViewList(ViewTypeFilter.Model | ViewTypeFilter.Page)
+                    .Any(v => v.MainViewport.Id == preferredView.MainViewport.Id))
+            {
+                fallback = preferredView;
+            }
+            fallback ??= doc.Views.GetViewList(ViewTypeFilter.Model).FirstOrDefault()
+                ?? (RhinoView)Pages(doc).FirstOrDefault(p => p.MainViewport.Id != closingPage.MainViewport.Id);
+            if (fallback != null)
+                doc.Views.ActiveView = fallback;
+        }
+
+        private static string RollbackLayoutMutation(
+            RhinoDoc doc, RhinoView previousView, RhinoPageView createdPage, RhinoPageView targetPage,
+            string oldName, double oldWidth, double oldHeight)
+        {
+            try
+            {
+                if (createdPage != null)
+                {
+                    ActivateFallbackViewBeforeClose(doc, createdPage, previousView);
+                    if (!createdPage.Close())
+                        return "Layout rollback could not close the newly created page.";
+                }
+                else if (targetPage != null && oldName != null)
+                {
+                    targetPage.PageName = oldName;
+                    targetPage.PageWidth = oldWidth;
+                    targetPage.PageHeight = oldHeight;
+                }
+                return null;
+            }
+            catch (Exception recovery)
+            {
+                RhinoApp.WriteLine("LayoutManagement recovery error: " + recovery.Message);
+                return "Layout rollback failed: " + recovery.Message;
+            }
+        }
+
         private static JObject LayoutSummary(Guid id, string name, double widthMm, double heightMm) => new JObject
         {
             ["layout_id"] = id.ToString(),
@@ -240,10 +327,16 @@ namespace RhinoAlmondBridge
                         if (page == null)
                             throw new InvalidOperationException("Rhino could not create the layout.");
                         createdPage = page;
+                        ApplyAndVerifyPageSize(doc, page, wMm, hMm, pageMm, applyDirectFirst: false);
                         return LayoutSummary(page.MainViewport.Id, page.PageName, page.PageWidth * pageMm, page.PageHeight * pageMm);
                     }));
                     if ((string)response["status"] != "success" || response["result_error"] != null)
                     {
+                        string rollbackError = started
+                            ? RollbackLayoutMutation(doc, previousView, createdPage, targetPage, oldName, oldWidth, oldHeight)
+                            : null;
+                        if (!String.IsNullOrEmpty(rollbackError))
+                            response["message"] = (((string)response["message"] ?? "") + " " + rollbackError).Trim();
                         response["mutation_state"] = started ? "unknown" : "not_started";
                     }
                     return response;
@@ -264,13 +357,7 @@ namespace RhinoAlmondBridge
                     var response = JObject.FromObject(new ScriptExecutor().ExecuteAction(doc, () =>
                     {
                         started = true;
-                        if (doc.Views.ActiveView?.MainViewport?.Id == targetPage.MainViewport.Id)
-                        {
-                            var fallback = doc.Views.GetViewList(ViewTypeFilter.Model).FirstOrDefault()
-                                ?? (RhinoView)Pages(doc).FirstOrDefault(p => p.MainViewport.Id != targetPage.MainViewport.Id);
-                            if (fallback != null)
-                                doc.Views.ActiveView = fallback;
-                        }
+                        ActivateFallbackViewBeforeClose(doc, targetPage);
                         if (!targetPage.Close())
                             throw new InvalidOperationException("Rhino could not close the layout.");
                         return captured;
@@ -305,8 +392,7 @@ namespace RhinoAlmondBridge
                     started = true;
                     if (!String.IsNullOrWhiteSpace(newName))
                         targetPage.PageName = newName;
-                    targetPage.PageWidth = newWMm / pageMm;
-                    targetPage.PageHeight = newHMm / pageMm;
+                    ApplyAndVerifyPageSize(doc, targetPage, newWMm, newHMm, pageMm, applyDirectFirst: true);
                     return LayoutSummary(
                         targetPage.MainViewport.Id,
                         targetPage.PageName,
@@ -315,6 +401,11 @@ namespace RhinoAlmondBridge
                 }));
                 if ((string)updateResponse["status"] != "success" || updateResponse["result_error"] != null)
                 {
+                    string rollbackError = started
+                        ? RollbackLayoutMutation(doc, previousView, createdPage, targetPage, oldName, oldWidth, oldHeight)
+                        : null;
+                    if (!String.IsNullOrEmpty(rollbackError))
+                        updateResponse["message"] = (((string)updateResponse["message"] ?? "") + " " + rollbackError).Trim();
                     updateResponse["mutation_state"] = started ? "unknown" : "not_started";
                 }
                 return updateResponse;
@@ -323,21 +414,7 @@ namespace RhinoAlmondBridge
             {
                 if (started)
                 {
-                    try
-                    {
-                        if (createdPage != null)
-                            createdPage.Close();
-                        else if (targetPage != null && oldName != null)
-                        {
-                            targetPage.PageName = oldName;
-                            targetPage.PageWidth = oldWidth;
-                            targetPage.PageHeight = oldHeight;
-                        }
-                    }
-                    catch (Exception recovery)
-                    {
-                        RhinoApp.WriteLine("LayoutManagement recovery error: " + recovery.Message);
-                    }
+                    RollbackLayoutMutation(doc, previousView, createdPage, targetPage, oldName, oldWidth, oldHeight);
                 }
                 return new JObject
                 {
@@ -454,24 +531,46 @@ namespace RhinoAlmondBridge
                 .Where(c => c != null && !c.IsDeleted).ToList();
         }
 
-        private static void ApplyClippingPlanes(RhinoDoc doc, DetailViewObject detail, HashSet<Guid> desiredIds)
+        private static List<Guid> ApplyClippingPlanes(RhinoDoc doc, DetailViewObject detail, HashSet<Guid> desiredIds)
         {
             var vp = detail.Viewport;
+            var skippedReferenceIds = new List<Guid>();
             foreach (var clip in AllClippingPlanes(doc))
             {
                 bool want = desiredIds.Contains(clip.Id);
                 bool has = clip.IsActiveInViewport(vp);
-                if (want && !has)
+                if (want == has)
+                    continue;
+                if (clip.IsReference)
+                {
+                    skippedReferenceIds.Add(clip.Id);
+                    continue;
+                }
+                if (want)
                 {
                     if (!clip.AddClipViewport(vp, true) || !clip.CommitChanges())
                         throw new InvalidOperationException("Could not add clipping plane " + clip.Id + " to detail.");
                 }
-                else if (!want && has)
+                else
                 {
                     if (!clip.RemoveClipViewport(vp, true) || !clip.CommitChanges())
                         throw new InvalidOperationException("Could not remove clipping plane " + clip.Id + " from detail.");
                 }
             }
+            return skippedReferenceIds;
+        }
+
+        private static DetailViewObject ApplyDetailLockState(
+            RhinoDoc doc, DetailViewObject detail, Guid detailId, bool targetLocked)
+        {
+            if (detail.DetailGeometry.IsProjectionLocked == targetLocked)
+                return detail;
+            detail.DetailGeometry.IsProjectionLocked = targetLocked;
+            bool committed = detail.CommitChanges();
+            var refreshed = doc.Objects.FindId(detailId) as DetailViewObject;
+            if (!committed && (refreshed == null || refreshed.DetailGeometry.IsProjectionLocked != targetLocked))
+                throw new InvalidOperationException("Could not commit detail lock state.");
+            return refreshed ?? detail;
         }
 
         private static DetailViewObject RequireDetail(RhinoDoc doc, RhinoPageView page, string detailIdText)
@@ -485,11 +584,18 @@ namespace RhinoAlmondBridge
             return detail;
         }
 
-        private static JObject DetailResult(RhinoDoc doc, RhinoPageView page, DetailViewObject detail, double pageMm)
+        private static JObject DetailResult(
+            RhinoDoc doc, RhinoPageView page, DetailViewObject detail, double pageMm,
+            IReadOnlyList<Guid> skippedClippingPlaneIds = null)
         {
             var info = DocumentObservation.DescribeDetail(detail, pageMm, AllClippingPlanes(doc));
             info["layout_id"] = page.MainViewport.Id.ToString();
             info["layout_name"] = page.PageName;
+            if (skippedClippingPlaneIds != null && skippedClippingPlaneIds.Count > 0)
+            {
+                info["warnings"] = new JArray(skippedClippingPlaneIds.Select(id =>
+                    $"Skipped worksession reference clipping plane {id} because reference objects cannot be modified in the host document."));
+            }
             return info;
         }
 
@@ -564,19 +670,17 @@ namespace RhinoAlmondBridge
                                 throw new InvalidOperationException("Could not set detail scale.");
                             detail = doc.Objects.FindId(detailId) as DetailViewObject;
                         }
+                        IReadOnlyList<Guid> skippedClips = null;
                         if (hasClips)
                         {
-                            ApplyClippingPlanes(doc, detail, desiredClips);
+                            skippedClips = ApplyClippingPlanes(doc, detail, desiredClips);
                             detail = doc.Objects.FindId(detailId) as DetailViewObject;
                         }
                         if (locked.HasValue)
                         {
-                            detail.DetailGeometry.IsProjectionLocked = locked.Value;
-                            if (!detail.CommitChanges())
-                                throw new InvalidOperationException("Could not commit detail lock state.");
-                            detail = doc.Objects.FindId(detailId) as DetailViewObject;
+                            detail = ApplyDetailLockState(doc, detail, detailId, locked.Value);
                         }
-                        return DetailResult(doc, page, detail, pageMm);
+                        return DetailResult(doc, page, detail, pageMm, skippedClips);
                     }));
                     if ((string)response["status"] != "success" || response["result_error"] != null)
                     {
@@ -662,20 +766,15 @@ namespace RhinoAlmondBridge
                             throw new InvalidOperationException("Could not set detail scale.");
                         detail = doc.Objects.FindId(detailId) as DetailViewObject;
                     }
+                    IReadOnlyList<Guid> skippedClips = null;
                     if (hasClips)
                     {
-                        ApplyClippingPlanes(doc, detail, desiredClips);
+                        skippedClips = ApplyClippingPlanes(doc, detail, desiredClips);
                         detail = doc.Objects.FindId(detailId) as DetailViewObject;
                     }
                     bool targetLocked = locked ?? wasLocked;
-                    if (detail.DetailGeometry.IsProjectionLocked != targetLocked)
-                    {
-                        detail.DetailGeometry.IsProjectionLocked = targetLocked;
-                        if (!detail.CommitChanges())
-                            throw new InvalidOperationException("Could not commit detail lock state.");
-                        detail = doc.Objects.FindId(detailId) as DetailViewObject;
-                    }
-                    return DetailResult(doc, page, detail, pageMm);
+                    detail = ApplyDetailLockState(doc, detail, detailId, targetLocked);
+                    return DetailResult(doc, page, detail, pageMm, skippedClips);
                 }));
                 if ((string)updateResponse["status"] != "success" || updateResponse["result_error"] != null)
                 {

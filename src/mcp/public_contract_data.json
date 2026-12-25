@@ -1,5 +1,5 @@
 {
-  "source_sha256": "76dd69d7f811d9dafa8abcde0b65d4b72f9bc65242167f88e0df63f3b03fad07",
+  "source_sha256": "da1a4394e2d76a8035244e0dec791fe2a8007fdfc6186f74379256fee0081a15",
   "operations": {
     "search_drawing_assets": "asset_00-search_list",
     "get_drawing_asset": "asset_01-get",
@@ -1058,6 +1058,17 @@
         "properties": {
           "artifact_dir": {"anyOf": [{"type":"string"},{"type":"null"}]},
           "changed": {"type": "boolean"},
+          "cleanup_audit": {
+            "type": "object",
+            "properties": {
+              "layout_count": {"type": "integer"},
+              "layout_names": {"type": "array", "items": {"type":"string"}},
+              "named_view_count": {"type": "integer"},
+              "named_view_names": {"type": "array", "items": {"type":"string"}}
+            }
+          },
+          "cleanup_checklist": {"type": "array", "items": {"type":"string"}},
+          "cleanup_required": {"type": "boolean"},
           "cleanup_state": {"type": "string", "enum": ["not_started","rolled_back","unknown"]},
           "error_code": {"type": "string"},
           "feedback": {"type": "string"},
@@ -2002,99 +2013,154 @@
                 "type": "object",
                 "properties": {
                   "layer": {
-                    "type": "object",
-                    "properties": {
-                      "include": {
-                        "type": "array",
-                        "items": {"type": "string", "minLength": 1},
-                        "minItems": 1,
-                        "maxItems": 64
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "include": {
+                            "type": "array",
+                            "items": {"type": "string", "minLength": 1},
+                            "minItems": 1,
+                            "maxItems": 64
+                          },
+                          "exclude": {
+                            "type": "array",
+                            "items": {"type": "string", "minLength": 1},
+                            "minItems": 1,
+                            "maxItems": 64
+                          }
+                        },
+                        "additionalProperties": false,
+                        "minProperties": 1
                       },
-                      "exclude": {
+                      {"type": "string", "minLength": 1},
+                      {
                         "type": "array",
                         "items": {"type": "string", "minLength": 1},
                         "minItems": 1,
                         "maxItems": 64
                       }
-                    },
-                    "additionalProperties": false,
-                    "minProperties": 1
+                    ]
                   },
                   "block": {
-                    "type": "object",
-                    "properties": {
-                      "include": {
-                        "type": "array",
-                        "items": {"type": "string", "minLength": 1},
-                        "minItems": 1,
-                        "maxItems": 64
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "include": {
+                            "type": "array",
+                            "items": {"type": "string", "minLength": 1},
+                            "minItems": 1,
+                            "maxItems": 64
+                          },
+                          "exclude": {
+                            "type": "array",
+                            "items": {"type": "string", "minLength": 1},
+                            "minItems": 1,
+                            "maxItems": 64
+                          }
+                        },
+                        "additionalProperties": false,
+                        "minProperties": 1
                       },
-                      "exclude": {
+                      {"type": "string", "minLength": 1},
+                      {
                         "type": "array",
                         "items": {"type": "string", "minLength": 1},
                         "minItems": 1,
                         "maxItems": 64
                       }
-                    },
-                    "additionalProperties": false,
-                    "minProperties": 1
+                    ]
                   },
                   "material": {
-                    "type": "object",
-                    "properties": {
-                      "include": {
-                        "type": "array",
-                        "items": {"type": "string", "minLength": 1},
-                        "minItems": 1,
-                        "maxItems": 64
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "include": {
+                            "type": "array",
+                            "items": {"type": "string", "minLength": 1},
+                            "minItems": 1,
+                            "maxItems": 64
+                          },
+                          "exclude": {
+                            "type": "array",
+                            "items": {"type": "string", "minLength": 1},
+                            "minItems": 1,
+                            "maxItems": 64
+                          }
+                        },
+                        "additionalProperties": false,
+                        "minProperties": 1
                       },
-                      "exclude": {
+                      {"type": "string", "minLength": 1},
+                      {
                         "type": "array",
                         "items": {"type": "string", "minLength": 1},
                         "minItems": 1,
                         "maxItems": 64
                       }
-                    },
-                    "additionalProperties": false,
-                    "minProperties": 1
+                    ]
                   },
                   "name": {
-                    "type": "object",
-                    "properties": {
-                      "include": {
-                        "type": "array",
-                        "items": {"type": "string", "minLength": 1},
-                        "minItems": 1,
-                        "maxItems": 64
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "include": {
+                            "type": "array",
+                            "items": {"type": "string", "minLength": 1},
+                            "minItems": 1,
+                            "maxItems": 64
+                          },
+                          "exclude": {
+                            "type": "array",
+                            "items": {"type": "string", "minLength": 1},
+                            "minItems": 1,
+                            "maxItems": 64
+                          }
+                        },
+                        "additionalProperties": false,
+                        "minProperties": 1
                       },
-                      "exclude": {
+                      {"type": "string", "minLength": 1},
+                      {
                         "type": "array",
                         "items": {"type": "string", "minLength": 1},
                         "minItems": 1,
                         "maxItems": 64
                       }
-                    },
-                    "additionalProperties": false,
-                    "minProperties": 1
+                    ]
                   },
                   "object_type": {
-                    "type": "object",
-                    "properties": {
-                      "include": {
-                        "type": "array",
-                        "items": {"type": "string", "minLength": 1},
-                        "minItems": 1,
-                        "maxItems": 64
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "include": {
+                            "type": "array",
+                            "items": {"type": "string", "minLength": 1},
+                            "minItems": 1,
+                            "maxItems": 64
+                          },
+                          "exclude": {
+                            "type": "array",
+                            "items": {"type": "string", "minLength": 1},
+                            "minItems": 1,
+                            "maxItems": 64
+                          }
+                        },
+                        "additionalProperties": false,
+                        "minProperties": 1
                       },
-                      "exclude": {
+                      {"type": "string", "minLength": 1},
+                      {
                         "type": "array",
                         "items": {"type": "string", "minLength": 1},
                         "minItems": 1,
                         "maxItems": 64
                       }
-                    },
-                    "additionalProperties": false,
-                    "minProperties": 1
+                    ]
                   },
                   "name_contains": {"type": "string", "description": "객체 이름의 부분 문자열. 256자 이하.", "maxLength": 256},
                   "group": {
@@ -2411,7 +2477,7 @@
               },
               {"type": "null"}
             ],
-            "description": "layer는 전체 경로 또는 GUID. group과 메타데이터의 키 존재 조건은 include·exclude 각각 1..64개다.\n한쪽에 2개 이상이면 해당 mode any(하나 이상) 또는 all(모두)이 필수이며 1개면 생략한다. exclude는 조건을 충족한 객체를 뺀다.\n기존 메타데이터 값 배열은 최대 16개 조건을 모두 검사한다. include·exclude의 값 비교는 각각 조건 하나를 받는다."
+            "description": "layer·name·object_type·block·material은 {include, exclude} 외에 단일 문자열 또는 문자열 배열 축약(include로 정규화)도 허용한다. layer는 전체 경로 또는 GUID. group과 메타데이터의 키 존재 조건은 include·exclude 각각 1..64개다.\n한쪽에 2개 이상이면 해당 mode any(하나 이상) 또는 all(모두)이 필수이며 1개면 생략한다. exclude는 조건을 충족한 객체를 뺀다.\n기존 메타데이터 값 배열은 최대 16개 조건을 모두 검사한다. include·exclude의 값 비교는 각각 조건 하나를 받는다."
           },
           "group_ids": {
             "anyOf": [
@@ -6742,7 +6808,6 @@
           "near_dark": {"type": "number", "description": "기본 80%"},
           "far_dark": {"type": "number", "description": "기본 45%, near_dark 이하"},
           "hatch": {"type": "boolean", "description": "기본 true, 원본 채움·형상에 따라 생성"},
-          "small_details": {"type": "boolean"},
           "section_width_source": {
             "type": "string",
             "enum": ["source", "output_layer"],
@@ -6766,7 +6831,6 @@
               "near_dark": false,
               "far_dark": false,
               "hatch": false,
-              "small_details": false,
               "section_width_source": false,
               "include_attachments": false
             },
@@ -6868,7 +6932,10 @@
         "type": "object",
         "properties": {
           "connection_id": {"type": "string", "pattern": "^[0-9a-f]{32}$", "minLength": 32, "maxLength": 32},
-          "output_path": {"type": "string", "description": "프로젝트 폴더 내부의 .pdf 저장 경로. 생략 시 활성 Plan/연결 임시 폴더에 저장."},
+          "output_path": {
+            "type": "string",
+            "description": "`.almond/produced/` 또는 `.almond/tmp/` 내부의 .pdf 저장 경로. 상대경로는 활성 Plan 폴더(미지정 시 `.almond/tmp/exports/`) 기준. 생략 시 활성 Plan/연결 임시 폴더에 저장."
+          },
           "layout_names": {
             "anyOf": [{"type":"array","items":{"type":"string"}}, {"type":"null"}],
             "description": "내보낼 Layout 이름 목록(layout_ids와 동시 지정 불가).",
@@ -7072,7 +7139,8 @@
           },
           "error_code": {"type": "string"},
           "message": {"type": "string"},
-          "mutation_state": {"type": "string"}
+          "mutation_state": {"type": "string"},
+          "warnings": {"type": "array", "items": {"type":"string"}}
         }
       }
     },

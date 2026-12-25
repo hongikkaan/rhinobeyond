@@ -12,7 +12,6 @@ Rhino 명령행의 [수동 실행과 작업 선택](SPEC.md#1-실행과-출력-�
   "clipping_ids": ["00000000-0000-0000-0000-000000000001"],
   "points": {"00000000-0000-0000-0000-000000000001": [10000, 0, 0]},
   "hatch": true,
-  "small_details": false,
   "include_attachments": true
 }
 ```

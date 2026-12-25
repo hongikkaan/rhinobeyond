@@ -443,6 +443,44 @@ def test_script_02_script_path_and_validation(tmp_path, monkeypatch, call_tool):
     assert traversal["error_code"] == "invalid_arguments"
 
 
+def test_script_02_script_path_cp949_and_bom_decoding(tmp_path, monkeypatch, call_tool):
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    monkeypatch.setenv("ALMOND_PROJECT_ROOT", str(project_root))
+
+    cp949_bytes = "# 오류 확인\nresult = {'label': '완료'}".encode("cp949")
+    assert b"\xbf" in cp949_bytes
+    cp949_script = project_root / "scripts" / "cp949_script.py"
+    cp949_script.parent.mkdir()
+    cp949_script.write_bytes(cp949_bytes)
+
+    bom_script = project_root / "scripts" / "bom_script.py"
+    bom_script.write_bytes("result = '안녕'".encode("utf-8-sig"))
+
+    bad_script = project_root / "scripts" / "binary.py"
+    bad_script.write_bytes(b"\xff\x81\x8d")
+
+    executed = []
+
+    def fake_execute(source, language, timeout_seconds):
+        executed.append((source, language, timeout_seconds))
+        return {"status": "executed", "completed": True, "request_id": "c" * 32, "result": {"ok": True}}
+
+    server = FastMCP("Script encoding workflow")
+    script_tools.register(server, SimpleNamespace(_execute_rhinocode=fake_execute))
+
+    reply, _ = call_tool(server, "script_02-run_rhino", script_path="scripts/cp949_script.py")
+    assert not reply.is_error
+    assert executed[-1][0] == "# 오류 확인\nresult = {'label': '완료'}"
+
+    reply_bom, _ = call_tool(server, "script_02-run_rhino", script_path="scripts/bom_script.py")
+    assert not reply_bom.is_error
+    assert executed[-1][0] == "result = '안녕'"
+
+    _, bad_body = call_tool(server, "script_02-run_rhino", script_path="scripts/binary.py")
+    assert bad_body["status"] == "error" and bad_body["error_code"] == "invalid_arguments"
+
+
 def test_script_02_compact_output_and_stdout_threshold(tmp_path, monkeypatch, call_tool):
     monkeypatch.setenv("ALMOND_PROJECT_ROOT", str(tmp_path))
     monkeypatch.setenv("ALMOND_ARTIFACT_DIR", "artifacts")

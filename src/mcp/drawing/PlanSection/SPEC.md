@@ -14,7 +14,7 @@ _-RunPythonScript "C:\TOOL\Rhino\mcp\almond-mcp\src\mcp\drawing\PlanSection\Plan
 
 첫 단계에서 Project/CurrentDocument 사용 방식을 선택한 뒤 Create·Update·Move·PDF 네 작업 중 하나를 선택한다. Project는 번호와 이름을 출력하며 번호 하나, `All`, 또는 `List`를 입력받는다. `List`는 이름 내림차순 clipping 목록 창을 연다. 쉼표로 구분한 숫자는 받지 않는다. CurrentDocument는 GUID를 쉼표·공백으로 입력한다. 목록은 동명을 GUID로 구분하며 Ctrl/Shift 다중 선택과 Enter 확정을 지원한다. 여러 GUID는 요청 순서를 유지하고 중복은 제거하며, 없는 GUID가 하나라도 있으면 전체 요청을 실행 전에 거절한다.
 
-Create·Update·PDF는 최초 옵션 프롬프트에서 Toggle·숫자 설정을 바로 변경하거나 Enter로 확정한다. Esc는 sticky 옵션을 변경하지 않는다. Move는 표현 옵션을 묻지 않는다. 초기값은 Hatch=True, Elevation=True, PickPlacement=False, SmallDetails=Keep, Near/Far Width=0.09/0.04mm, Near/Far Dark=80/45%다. 이 거리별 값은 내부 스타일 구분과 최종 입면선의 객체 인쇄색·두께에 적용한다. Darkness 100%는 검정이다. 최근 표현 옵션은 같은 Rhino 세션에서 재사용하되 작업은 매번 명시적으로 선택한다. Output=Document/Files와 PickPlacement는 Create에만 있다. Update·Move·PDF는 생성 옵션에 들어가지 않는다. 아래 표의 Placement는 Move 작업의 내부 모드명이다.
+Create·Update·PDF는 최초 옵션 프롬프트에서 Toggle·숫자 설정을 바로 변경하거나 Enter로 확정한다. Esc는 sticky 옵션을 변경하지 않는다. Move는 표현 옵션을 묻지 않는다. 초기값은 Hatch=True, Elevation=True, PickPlacement=False, Near/Far Width=0.09/0.04mm, Near/Far Dark=80/45%다. 이 거리별 값은 내부 스타일 구분과 최종 입면선의 객체 인쇄색·두께에 적용한다. Darkness 100%는 검정이다. 최근 표현 옵션은 같은 Rhino 세션에서 재사용하되 작업은 매번 명시적으로 선택한다. Output=Document/Files와 PickPlacement는 Create에만 있다. Update·Move·PDF는 생성 옵션에 들어가지 않는다. 아래 표의 Placement는 Move 작업의 내부 모드명이다.
 
 | Output | 하는 일 | 도면 원점 | 기존 도면과 객체 ID |
 | --- | --- | --- | --- |
@@ -55,7 +55,7 @@ flowchart TD
 | 출력 | 검증된 도면 → 문서 또는 파일 | `bake`, `export_drawing`, `export_pdf` |
 | 기존 도면 이동 | 로컬 출력 → 같은 ID의 이동 결과 | `drawing_objects`, `saved_placement`, `reposition_drawing` |
 
-`generate(doc, cp, ..., place=True, small_details=True, profile=None, model_cache=None)`는 `{objects, report}`를 반환한다. `small_details=True`가 Keep, False가 Omit이다. `place=False`는 배치 전 좌표로 돌려주며, main의 점 지정 경로가 나중에 `move_drawing`을 호출한다.
+`generate(doc, cp, ..., place=True, profile=None, model_cache=None)`는 `{objects, report}`를 반환한다. 입면 정리 모드는 항상 20mm 이하 소형 윤곽을 정리하고 긴 윤곽을 잇는 bridge만 보호하는 Omit이다. `place=False`는 배치 전 좌표로 돌려주며, main의 점 지정 경로가 나중에 `move_drawing`을 호출한다.
 
 - 모델 record: `geometry`는 복제·변환한 world geometry, `attributes`는 원본 속성 복사본, `resolved`는 상속을 해석한 출력용 속성, `source`는 `instance GUID/.../member GUID` 경로다. `record_bounds`는 정확한 world bbox를 한 번 계산해 단면 후보 검사와 입면 깊이 표현에 재사용한다.
 - 출력 항목: `{geometry, attributes, role, contributors}`이며 role은 `section` / `hatch` / `elevation`이다. contributors에서 최종 출력에 확인된 원본 경로만 추려 객체 User Text의 `ps:sources`에 JSON 배열로 저장한다.
@@ -128,7 +128,7 @@ MCP의 참조 clipping은 형상 범위와 독립적으로 선택하며, 동일�
 
 Clipping plane의 signed distance를 `s`라 하면 입면 범위는 depth 비활성일 때 `s >= 0`, 활성일 때 `0 <= s <= depth`다. 카메라는 원본 plane 법선 방향을 본다. HLD에 전달할 때는 clipping 부호가 반대이므로 시작 plane을 뒤집고 유한 depth에는 끝 plane을 추가한다.
 
-`elevations`는 HLD의 Visible segment만 사용한다. Tangent edge는 포함하고 hidden curve·tangent seam·인공 SectionCut edge는 제외한다. 화면의 활성 clipping 상태와 무관하게 계산한다. 동일 입력의 반복 계산에서 가시 구간이 달라지는 병렬 경로를 피하도록 HLD는 단일 스레드로 실행한다. RejoinCompatibleVisible로 같은 FullCurve의 연속 가시 구간을 먼저 재결합한다.
+`elevations`는 HLD의 Visible segment만 사용한다. Tangent edge는 포함하고 hidden curve·tangent seam·인공 SectionCut edge는 제외한다. 화면의 활성 clipping 상태와 무관하게 계산한다. HLD는 다중 스레드(`multipleThreads=True`)로 실행하며, RejoinCompatibleVisible로 같은 FullCurve의 연속 가시 구간을 먼저 재결합한다.
 
 거리값은 원본 객체 bbox 중심의 signed distance를 0 이상으로 제한한 값이며 가시선을 낸 원본마다 한 번 계산한다. 실제 가시 출력의 최소·최대 깊이로 정규화한 `t`를 써서 `width = near + (far - near) * t`와 darkness를 선형 보간한다. 완전히 가려진 후보는 이 최소·최대값에 포함하지 않는다. 한 깊이만 있으면 near 값을 쓴다. 계산 중 속성 템플릿은 원본마다 한 번 만들고 각 곡선에는 독립 복사본을 준다. 이 단계의 plot width·print grayscale은 Join할 스타일을 구분하며 최종 Document·Files·PDF 출력에도 객체 속성으로 유지한다. display color·linetype은 원본에서 상속한다. 긴 한 객체의 segment마다 다른 깊이를 주지는 않는다.
 
@@ -221,7 +221,7 @@ Clipping plane의 CPlane Z가 World Z와 평행하지 않을 때 CPlane을 180°
 
 원본의 숨김·잠금·그룹·참조 소유권·재질은 출력 속성으로 복사하지 않는다. 목적 레이어나 부모가 참조·숨김·잠금이면 Document 출력은 명시적으로 실패한다. Document·Files·PDF는 같은 출력 표현을 적용한다. 기존 출력 레이어의 선폭은 덮어쓰지 않는다. 새 Hatch 레이어는 Rhino 기본 인쇄 선폭을 사용한다. `section_width_source`는 `source`(원본 객체 또는 원본 레이어의 유효 선폭)와 `output_layer`(출력 레이어 선폭)를 받으며 Section 선폭에만 적용된다. SectionAttributesSource.FromSectioner는 지원하지 않는다. BoundaryVisible/화면용 BoundaryWidthScale, 재질, viewport별 override를 일반 도면 속성으로 변환하지 않는다.
 
-새 도면의 Name은 빈 값으로 두고 원본의 일반 user text와 UserDictionary 값을 복사하지 않는다. Document·Files의 선과 해치는 확인된 원본 GUID 또는 중첩 블록 경로의 배열을 user text `ps:sources`에 기록한다. 단일 객체는 GUID로, 블록 부재는 `instance GUID/.../member GUID`로 참조한다. 생성 출력의 나머지 user text는 `ps:source_layer`, `ps:placement`, `ps:include_attachments`다.
+새 도면의 Name은 빈 값으로 두고 원본의 일반 user text와 UserDictionary 값을 복사하지 않는다. Document·Files의 선과 해치는 확인된 원본 GUID 또는 중첩 블록 경로의 배열을 user text `ps:sources`에 기록한다. 단일 객체는 GUID로, 블록 부재는 `instance GUID/.../member GUID`로 참조한다. 생성 출력의 나머지 user text는 `ps:source_layer`, `ps:placement`, `ps:include_attachments`, `ps:generator`다.
 
 열린 단면선은 직접 계산한 입력에 연결한다. 닫힌 단면 union은 실제 면적 교차가 있는 원본 영역과 대응한다. 해치는 채움이 허용된 영역의 대응을 사용한다. 여러 원본 영역으로 만든 단면 외곽선은 각 선에서 겹치는 원본 외곽으로 참조를 좁힌다. 입면 Join은 Rhino가 반환한 입력 대응을 사용한다. 겹침 제거에서 확인된 원본은 남긴 선에 합치고, 분할·잘라내기 후 개별 선에서 확인할 수 있는 참조만 기록한다.
 
@@ -280,7 +280,7 @@ Rhino UI를 미리 열지 않는 별도 실행기는 [PlanSectionPDF.ps1](PlanSe
 # 자동: 지정 이름 또는 GUID. -Clipping 생략 시 파일의 대상 clipping 전체
 & 'C:\TOOL\Rhino\mcp\almond-mcp\src\mcp\drawing\PlanSection\PlanSectionPDF.ps1' `
     -Model 'C:\Models\building.3dm' -OutputFolder 'C:\Drawings' `
-    -Clipping '3F' -SmallDetails Omit
+    -Clipping '3F'
 ```
 
 [PlanSectionPDF.py](PlanSectionPDF.py)는 동일한 clipping/generate/pdf 함수를 호출하며 해치·입면을 켜고 기본 선 표현을 쓴다. 실패한 도면은 원인을 출력하고 나머지를 계속하며 하나라도 실패하면 실패 종료 코드를 돌려준다. 선택한 파일의 저장 상태만 읽고 .rws나 미저장 라이브 변경은 읽지 않는다.

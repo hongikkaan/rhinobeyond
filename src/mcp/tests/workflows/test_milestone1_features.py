@@ -87,21 +87,79 @@ def test_drawing_07_export_layouts_pdf_validates_paths_and_returns_metadata(tmp_
 
     both_resp, both_data = call_tool(
         server, "drawing_07-export_layouts_pdf",
-        output_path="exports/sheets.pdf", layout_names=["A101"], layout_ids=[str(UUID(int=10))],
+        output_path="sheets.pdf", layout_names=["A101"], layout_ids=[str(UUID(int=10))],
     )
     assert both_resp.is_error and both_data["error_code"] == "invalid_arguments"
 
     ok_resp, ok_data = call_tool(
         server, "drawing_07-export_layouts_pdf",
-        output_path="exports/sheets.pdf", layout_names=["A101", "A102"],
+        output_path="sheets.pdf", layout_names=["A101", "A102"],
     )
     assert not ok_resp.is_error
     assert ok_data["status"] == "executed"
-    assert ok_data["output_path"] == "exports/sheets.pdf"
+    assert ok_data["output_path"] == ".almond/tmp/exports/sheets.pdf"
     assert ok_data["page_count"] == 2
     assert len(ok_data["pages"]) == 2
     assert ok_data["pages"][1]["empty_detail_warnings"]
-    assert (tmp_path / "exports/sheets.pdf").is_file()
+    assert (tmp_path / ".almond/tmp/exports/sheets.pdf").is_file()
+
+
+def test_drawing_07_export_layouts_pdf_managed_path_guard(tmp_path, monkeypatch, call_tool):
+    monkeypatch.setenv("ALMOND_PROJECT_ROOT", str(tmp_path))
+    model = tmp_path / "Project.3dm"
+    monkeypatch.setenv("ALMOND_MODEL_PATH", str(model))
+    sent = []
+
+    def bridge(raw):
+        req = json.loads(raw)
+        sent.append(req)
+        if req["type"] == "get_rhino_context":
+            return json.dumps({"status": "success", "capabilities": {"layout_pdf_export": 1}})
+        out = Path(req["output_path"])
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(b"%PDF-1.4\n")
+        return json.dumps({"status": "success", "output_path": str(out), "page_count": 1, "pages": []})
+
+    server = FastMCP("LayoutPDFGuard")
+    drawing_tools.register(server, SimpleNamespace(_send_and_receive=bridge))
+
+    # Reject direct project root absolute path, .almond non-managed subdir, and non-managed artifact dir.
+    for bad_path in (str(tmp_path / "root.pdf"), ".almond/other/bad.pdf"):
+        resp, data = call_tool(server, "drawing_07-export_layouts_pdf", output_path=bad_path)
+        assert resp.is_error and data["error_code"] == "invalid_arguments"
+        assert "output_path must stay inside .almond/produced/" in data["message"]
+
+    monkeypatch.setenv("ALMOND_ARTIFACT_DIR", "artifacts")
+    resp, data = call_tool(server, "drawing_07-export_layouts_pdf", output_path="bad.pdf")
+    assert resp.is_error and data["error_code"] == "invalid_arguments"
+    assert "output_path must stay inside .almond/produced/" in data["message"]
+    assert sent == []
+
+    # Relative path resolves under ALMOND_ARTIFACT_DIR when inside .almond/produced.
+    monkeypatch.setenv("ALMOND_ARTIFACT_DIR", ".almond/produced/plan_1/Version_01")
+    resp, data = call_tool(server, "drawing_07-export_layouts_pdf", output_path="sheets.pdf")
+    assert not resp.is_error
+    assert data["output_path"] == ".almond/produced/plan_1/Version_01/sheets.pdf"
+    assert (tmp_path / ".almond/produced/plan_1/Version_01/sheets.pdf").is_file()
+
+    # Without ALMOND_ARTIFACT_DIR, relative path resolves under ALMOND_CAPTURE_ROOT/../exports.
+    monkeypatch.delenv("ALMOND_ARTIFACT_DIR")
+    monkeypatch.setenv("ALMOND_CAPTURE_ROOT", str(tmp_path / ".almond/tmp/python" / ("a" * 32) / "captures"))
+    resp, data = call_tool(server, "drawing_07-export_layouts_pdf", output_path="preview.pdf")
+    assert not resp.is_error
+    assert data["output_path"] == f".almond/tmp/python/{'a' * 32}/exports/preview.pdf"
+    assert (tmp_path / f".almond/tmp/python/{'a' * 32}/exports/preview.pdf").is_file()
+
+    # Explicit .almond/produced/ and .almond\tmp\ paths are preserved.
+    monkeypatch.delenv("ALMOND_CAPTURE_ROOT")
+    for rel, expected in (
+        (".almond/produced/plan_2/Version_01/final.pdf", ".almond/produced/plan_2/Version_01/final.pdf"),
+        (r".almond\tmp\draft.pdf", ".almond/tmp/draft.pdf"),
+    ):
+        resp, data = call_tool(server, "drawing_07-export_layouts_pdf", output_path=rel)
+        assert not resp.is_error
+        assert data["output_path"] == expected
+        assert (tmp_path / expected).is_file()
 
 
 def test_drawing_08_resolve_plan_section_sources(tmp_path, monkeypatch, call_tool):

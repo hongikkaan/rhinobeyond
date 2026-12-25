@@ -40,6 +40,9 @@ def object_ids(value, maximum, *, required=False):
     return normalized
 
 
+SHORTHAND_FILTER_KEYS = ("layer", "name", "object_type", "block", "material")
+
+
 def validate_filters(filters):
     if isinstance(filters, dict) and isinstance(filters.get("user_dictionary"), dict) and "key" in filters["user_dictionary"]:
         raise ValueError(
@@ -47,6 +50,16 @@ def validate_filters(filters):
             'Pass the filters argument as {"user_dictionary":[{"source":"attributes",'
             '"key":"brief_probe","any_of":["yes"]}]}'
         )
+    if isinstance(filters, dict):
+        filters = dict(filters)
+        for key in SHORTHAND_FILTER_KEYS:
+            if key not in filters:
+                continue
+            value = filters[key]
+            if isinstance(value, str) and value:
+                filters[key] = {"include": [value]}
+            elif isinstance(value, list) and value:
+                filters[key] = {"include": value}
     result = FILTERS.validate_python(filters)
     for key, value in result.items():
         if isinstance(value, dict) and not value:

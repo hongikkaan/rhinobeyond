@@ -1,4 +1,5 @@
 from contextlib import closing
+import asyncio
 import json
 import sqlite3
 from types import SimpleNamespace
@@ -7,6 +8,7 @@ import pytest
 from fastmcp import FastMCP
 
 from almond_mcp.plan.tools import register
+from almond_mcp.plan import workspace as plan_workspace
 from almond_mcp.plan.workspace import PlanArtifacts
 from almond_mcp.retrieval_store import AlmondStore
 from almond_mcp.scene import tools as scene_tools
@@ -312,3 +314,88 @@ def test_completion_guide_requires_a_plan_status_transition(tmp_path, call_tool)
     for changes in ({"status": "completed"}, {"title": "Already complete"}, {"status": "running"}):
         _, result = call_tool(server, UPDATE, request={**plan, **changes})
         assert "next_step_guide" not in result
+
+
+def test_plan_03_complete_returns_cleanup_checklist_and_best_effort_audit(tmp_path, call_tool):
+    store = AlmondStore(tmp_path / "project.sqlite3")
+    artifacts = PlanArtifacts(
+        store,
+        tmp_path,
+        tmp_path / "rename.json",
+        lambda path: json.loads(path.read_text(encoding="utf-8")),
+        lambda path, value: path.write_text(json.dumps(value), encoding="utf-8"),
+    )
+    runtime = SimpleNamespace(workspace=artifacts)
+    plan_id = store.create_plan(title="Closeout review", goal="Audit layout and view cleanup")["plan_id"]
+
+    # 1) Connected sender succeeds: cleanup_required, cleanup_checklist, and cleanup_audit are attached.
+    seen_requests = []
+
+    def ok_send(raw):
+        req = json.loads(raw)
+        seen_requests.append(req)
+        return json.dumps({
+            "status": "success",
+            "layouts": [{"name": f"A{i:03d}"} for i in range(35)],
+            "named_views": [{"name": "Entrance"}, {"name": "TmpStudy"}],
+        })
+
+    server_ok = FastMCP("Complete audit ok")
+    plan_workspace.register(server_ok, runtime, ok_send)
+    set_working_tool = asyncio.run(server_ok.get_tool("plan_03-set_working"))
+
+    start_res = set_working_tool.fn(plan_id=plan_id, mode="start").structured_content
+    assert start_res["status"] == "executed"
+    assert "cleanup_required" not in start_res
+    assert "cleanup_checklist" not in start_res
+    assert "cleanup_audit" not in start_res
+    assert seen_requests == []
+
+    complete_res = set_working_tool.fn(plan_id=plan_id, mode="complete").structured_content
+    assert complete_res["status"] == "executed"
+    assert complete_res["plan_status"] == "completed"
+    assert complete_res["working"] is False
+    assert complete_res["cleanup_required"] is True
+    assert complete_res["cleanup_checklist"] == [
+        "최종 제출 PDF 생성 및 output_refs 확인",
+        "다음 Plan에 불필요한 outdated Layout 삭제",
+        "탐색용 임시 Named View 삭제",
+        "숨긴 스터디 객체·임시 레이어 삭제 후 문서 저장",
+    ]
+    assert seen_requests == [{"type": "get_rhino_context", "sections": ["layouts", "named_views"], "selection_limit": 0}]
+    assert complete_res["cleanup_audit"] == {
+        "layout_count": 35,
+        "named_view_count": 2,
+        "layout_names": [f"A{i:03d}" for i in range(30)],
+        "named_view_names": ["Entrance", "TmpStudy"],
+    }
+
+    # 2) Failing sender must never fail mode="complete"; call_tool boundary also succeeds cleanly.
+    def failing_send(_raw):
+        raise RuntimeError("Bridge temporarily disconnected")
+
+    plan_id_2 = store.create_plan(title="Offline closeout", goal="Must not fail when bridge fails")["plan_id"]
+    server_fail = FastMCP("Complete audit fail")
+    plan_workspace.register(server_fail, runtime, failing_send)
+    fail_tool = asyncio.run(server_fail.get_tool("plan_03-set_working"))
+    res_fail = fail_tool.fn(plan_id=plan_id_2, mode="complete").structured_content
+    assert res_fail["status"] == "executed"
+    assert res_fail["plan_status"] == "completed"
+    assert res_fail["cleanup_required"] is True
+    assert len(res_fail["cleanup_checklist"]) == 4
+    assert "cleanup_audit" not in res_fail
+
+    plan_id_3 = store.create_plan(title="CallTool closeout", goal="Boundary test")["plan_id"]
+    reply, body = call_tool(server_fail, "plan_03-set_working", plan_id=plan_id_3, mode="complete")
+    assert not reply.is_error
+    assert body["status"] == "executed" and body["plan_status"] == "completed"
+
+    # 3) send=None omits cleanup_audit while keeping checklist.
+    plan_id_4 = store.create_plan(title="No sender", goal="No bridge")["plan_id"]
+    server_none = FastMCP("Complete no sender")
+    plan_workspace.register(server_none, runtime, None)
+    none_tool = asyncio.run(server_none.get_tool("plan_03-set_working"))
+    res_none = none_tool.fn(plan_id=plan_id_4, mode="complete").structured_content
+    assert res_none["cleanup_required"] is True
+    assert len(res_none["cleanup_checklist"]) == 4
+    assert "cleanup_audit" not in res_none

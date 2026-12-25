@@ -6,7 +6,7 @@ import pytest
 from fastmcp import FastMCP
 
 from almond_mcp.intersect import tools as intersect_tools
-from almond_mcp.inspect import tools
+from almond_mcp.inspect import object_inputs, object_queries, tools
 
 
 MATCH = str(UUID(int=1))
@@ -121,3 +121,78 @@ def test_intersection_review_preserves_legacy_metadata(tmp_path, monkeypatch, ca
     assert request["pair_state"] == pair_state
     assert (request["a"]["object_id"], request["b"]["object_id"]) == tuple(ids)
     assert request["user_text"] == text and request["user_dictionary"] == dictionary
+
+
+def test_validate_filters_shorthand_and_schema(tmp_path, monkeypatch):
+    from jsonschema import Draft202012Validator
+
+    schema_validator = Draft202012Validator(object_inputs.FILTERS.json_schema())
+    for key in ("layer", "name", "object_type", "block", "material"):
+        assert schema_validator.is_valid({key: "Feedback"})
+        assert schema_validator.is_valid({key: ["Feedback", "M::wall"]})
+        assert schema_validator.is_valid({key: {"include": ["Feedback"]}})
+        assert not schema_validator.is_valid({key: ""})
+        assert not schema_validator.is_valid({key: []})
+        assert not schema_validator.is_valid({key: 123})
+
+    caller_input = {"layer": "Feedback", "name": ["Wall", "Slab"], "material": {"include": ["Concrete"], "exclude": ["Old"]}}
+    snapshot = dict(caller_input)
+    normalized = object_queries.validate_filters(caller_input)
+    assert caller_input == snapshot
+    assert normalized == {
+        "layer": {"include": ["Feedback"]},
+        "name": {"include": ["Wall", "Slab"]},
+        "material": {"include": ["Concrete"], "exclude": ["Old"]},
+    }
+
+    for field in ("layer", "name", "object_type", "block", "material"):
+        assert object_queries.validate_filters({field: "Feedback"}) == {field: {"include": ["Feedback"]}}
+        assert object_queries.validate_filters({field: ["Feedback", "M::wall"]}) == {
+            field: {"include": ["Feedback", "M::wall"]}
+        }
+        assert object_queries.validate_filters({field: {"include": ["Feedback"]}}) == {
+            field: {"include": ["Feedback"]}
+        }
+        for bad in ("", [], 123, ["Feedback", ""]):
+            with pytest.raises(ValueError):
+                object_queries.validate_filters({field: bad})
+
+    monkeypatch.setenv("ALMOND_MODEL_PATH", str(tmp_path / "Walls.3dm"))
+    dispatched = []
+
+    def bridge(raw):
+        request = json.loads(raw)
+        dispatched.append(request)
+        if request["type"] == "get_rhino_context":
+            return json.dumps({"status": "success", "capabilities": {"object_observation": 7}})
+        return json.dumps({"status": "success", "objects": [{"id": MATCH}]})
+
+    ok_raw = object_queries.query(
+        bridge,
+        scope="current",
+        ids=None,
+        filters={"layer": "Feedback", "object_type": ["Brep", "Extrusion"]},
+        include_geometry=False,
+        offset=0,
+        limit=50,
+        expected_model_path="",
+    )
+    ok_body = json.loads(ok_raw)
+    assert ok_body["status"] == "success"
+    assert dispatched[-1]["filters"] == {
+        "layer": {"include": ["Feedback"]},
+        "object_type": {"include": ["Brep", "Extrusion"]},
+    }
+
+    bad_result = object_queries.query(
+        bridge,
+        scope="current",
+        ids=None,
+        filters={"layer": ""},
+        include_geometry=False,
+        offset=0,
+        limit=50,
+        expected_model_path="",
+    )
+    assert bad_result.is_error
+    assert bad_result.structured_content["error_code"] == "invalid_arguments"

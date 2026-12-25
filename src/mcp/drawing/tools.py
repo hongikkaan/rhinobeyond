@@ -35,6 +35,17 @@ def _add_print_review_preparation(response: str) -> str:
     return json.dumps(result)
 
 
+def _ensure_managed_export_target(path: Path, managed_produced: Path, managed_tmp: Path) -> None:
+    resolved = path.resolve()
+    in_produced = resolved.is_relative_to(managed_produced) and resolved != managed_produced
+    in_tmp = resolved.is_relative_to(managed_tmp) and resolved != managed_tmp
+    if not (in_produced or in_tmp):
+        raise ValueError(
+            "output_path must stay inside .almond/produced/ (active Plan folder) or .almond/tmp/. "
+            "Pass a filename only to save into the active Plan artifact folder."
+        )
+
+
 def _send_bridge(send, payload: bytes, *, timeout: float | None = None) -> str:
     if timeout is not None:
         params = signature(send).parameters.values()
@@ -122,14 +133,14 @@ def register(mcp, context):
     @public_tool(mcp, "drawing_06-generate_plan_section", standalone=needs_document, errors=True)
     def plan_section(operation: Literal["Create", "Update", "Move"], clipping_ids: list[str],
                           points: dict[str, list[StrictFloat | StrictInt]] | None = None,
-                          hatch: StrictBool = True, small_details: StrictBool = False,
+                          hatch: StrictBool = True,
                           near_width: StrictFloat | StrictInt = 0.09, far_width: StrictFloat | StrictInt = 0.04,
                           near_dark: StrictFloat | StrictInt = 80.0, far_dark: StrictFloat | StrictInt = 45.0,
                           include_attachments: StrictBool | None = None,
                           section_width_source: Literal["source", "output_layer"] = "source") -> str:
         """Create excludes attached geometry by default; Update keeps the saved scope unless overridden."""
         try:
-            payload = section_operations.request(operation, clipping_ids, points, hatch, small_details,
+            payload = section_operations.request(operation, clipping_ids, points, hatch,
                                                  near_width, far_width, near_dark, far_dark,
                                                  bound_model_path(), include_attachments=include_attachments,
                                                  section_width_source=section_width_source)
@@ -173,6 +184,8 @@ def register(mcp, context):
 
             project_root_env = os.environ.get("ALMOND_PROJECT_ROOT", "")
             root = Path(project_root_env).resolve() if project_root_env else Path(model_path).resolve().parent
+            managed_produced = (root / ".almond" / "produced").resolve()
+            managed_tmp = (root / ".almond" / "tmp").resolve()
             if not isinstance(output_path, str):
                 raise ValueError("output_path must be a string.")
             raw_output = output_path.strip()
@@ -196,10 +209,40 @@ def register(mcp, context):
                     rel = resolved_candidate.relative_to(root).as_posix()
                     destination = project_path(rel, base=root)
                 else:
-                    destination = project_path(raw_output, base=root)
+                    if any(part == ".." for part in candidate.parts):
+                        raise ValueError("Use a relative path inside the managed project/artifact folder.")
+                    if candidate.parts[:1] == (".almond",):
+                        destination = project_path(raw_output, base=root)
+                    else:
+                        artifact_dir = os.environ.get("ALMOND_ARTIFACT_DIR", "").strip()
+                        capture_root = os.environ.get("ALMOND_CAPTURE_ROOT", "").strip()
+                        if artifact_dir:
+                            artifact_base = Path(artifact_dir)
+                            if artifact_base.is_absolute() or artifact_base.drive:
+                                resolved_artifact = artifact_base.resolve()
+                                if not resolved_artifact.is_relative_to(root):
+                                    raise ValueError("output_path must remain inside the managed project folder.")
+                                base_rel = resolved_artifact.relative_to(root)
+                            else:
+                                base_rel = artifact_base
+                            destination = project_path((base_rel / raw_output).as_posix(), base=root)
+                        elif capture_root:
+                            capture_base = Path(capture_root)
+                            if capture_base.is_absolute() or capture_base.drive:
+                                resolved_capture = capture_base.resolve()
+                                if not resolved_capture.is_relative_to(root):
+                                    raise ValueError("output_path must remain inside the managed project folder.")
+                                base_rel = resolved_capture.parent.relative_to(root) / "exports"
+                            else:
+                                base_rel = capture_base.parent / "exports"
+                            destination = project_path((base_rel / raw_output).as_posix(), base=root)
+                        else:
+                            destination = project_path((Path(".almond/tmp/exports") / raw_output).as_posix(), base=root)
+            _ensure_managed_export_target(destination, managed_produced, managed_tmp)
             destination.parent.mkdir(parents=True, exist_ok=True)
             rel_destination = destination.relative_to(root).as_posix()
             destination = project_path(rel_destination, base=root)
+            _ensure_managed_export_target(destination, managed_produced, managed_tmp)
         except (ValueError, TypeError, OSError) as exc:
             return json.dumps(error_payload(str(exc), error_code="invalid_arguments"))
 

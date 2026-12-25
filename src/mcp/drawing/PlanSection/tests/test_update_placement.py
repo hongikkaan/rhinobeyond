@@ -329,7 +329,7 @@ def previous_output(doc, clip):
              for index in (1, 2)]
     unowned = [
         drawing_object("manual", Attributes({"ps:sources": json.dumps([clip.Id])})),
-        drawing_object("other-clip-output", Attributes({"ps:generator": "PlanSection/2",
+        drawing_object("other-clip-output", Attributes({"ps:generator": "PlanSection/3",
                                                         "ps:clip": "another-clip"})),
     ]
     doc.Objects.active.update((obj.Id, obj) for obj in owned + unowned)
@@ -952,7 +952,11 @@ class OutputCommit(unittest.TestCase):
         doc = document(clip)
         old, unowned = previous_output(doc, clip)
         stale_v1 = drawing_object("stale-v1", Attributes({"ps:generator": "PlanSection/1", "ps:clip": "other"}), serial=40)
+        stale_v2 = drawing_object("stale-v2", Attributes({"ps:generator": "PlanSection/2", "ps:clip": "other"}), serial=41)
+        unversioned = drawing_object("unversioned-legacy", Attributes({"ps:placement": ps.plane_json(Plane.WorldXY)}), serial=42)
         doc.Objects.active[stale_v1.Id] = stale_v1
+        doc.Objects.active[stale_v2.Id] = stale_v2
+        doc.Objects.active[unversioned.Id] = unversioned
 
         def sections(*_):
             return [ps.output(Geometry(), Attributes({}), "section", {"wall"})]
@@ -960,8 +964,108 @@ class OutputCommit(unittest.TestCase):
         result = run_section(ps, doc, clip, sections, operation="Create")
         self.assertEqual(result["status"], "completed", result)
         self.assertNotIn(stale_v1.Id, doc.Objects.active)
+        self.assertNotIn(stale_v2.Id, doc.Objects.active)
+        self.assertNotIn(unversioned.Id, doc.Objects.active)
         for kept in unowned:
             self.assertIn(kept, doc.Objects.active)
+        for created_id in result["results"][0]["object_ids"]:
+            self.assertEqual(doc.Objects.FindId(created_id).Attributes.GetUserString("ps:generator"), ps.OWNER)
+
+    def test_batch_update_preserves_pending_stale_clips_until_their_turn(self):
+        ps = load_plan_section()
+        clip1 = Clipping()
+        clip2 = Clipping()
+        clip2.Id = "11111111-2222-3333-4444-555555555555"
+        clip2.Name = "Fourth floor"
+        doc = document(clip1)
+        doc.RuntimeSerialNumber = 1
+        doc.Objects.active[clip2.Id] = clip2
+        for idx, cp in enumerate((clip1, clip2), 1):
+            old_obj = drawing_object("stale-clip-{}".format(idx), Attributes({
+                "ps:generator": "PlanSection/2",
+                "ps:placement": ps.plane_json(Plane(Point(idx * 1000, 0, 0), Plane.WorldXY.XAxis, Plane.WorldXY.YAxis)),
+                "ps:include_attachments": "false",
+            }), serial=50 + idx)
+            doc.Objects.active[old_obj.Id] = old_obj
+            root = doc.Layers.AddPath("D::PlanSection")
+            layer = doc.Layers[root]
+            layer.SetUserString("ps:clip:" + cp.Id, json.dumps([old_obj.Id]))
+            doc.Layers.Modify(layer, root, True)
+
+        def sections(*_):
+            return [ps.output(Geometry(), Attributes({}), "section", {"wall"})]
+
+        with ExitStack() as stack:
+            stack.enter_context(redirect_stdout(io.StringIO()))
+            stack.enter_context(patch.object(ps, "read_clip", lambda _doc, _cp, target:
+                                             {"plane": Plane.WorldXY, "target": target or Plane.WorldXY}))
+            stack.enter_context(patch.object(ps, "model_objects", lambda *_: []))
+            stack.enter_context(patch.object(ps, "sections", sections))
+            stack.enter_context(patch.object(ps, "drawing_transform", lambda source, target:
+                                             target.Origin - source.Origin))
+            result = ps.run(doc, "Update", [clip1.Id, clip2.Id], elevation=False)
+
+        self.assertEqual(result["status"], "completed", result)
+        self.assertEqual(result["completed"], 2)
+        self.assertNotIn("stale-clip-1", doc.Objects.active)
+        self.assertNotIn("stale-clip-2", doc.Objects.active)
+        for cut in result["results"]:
+            self.assertEqual(cut["status"], "completed")
+            for created_id in cut["object_ids"]:
+                self.assertEqual(doc.Objects.FindId(created_id).Attributes.GetUserString("ps:generator"), ps.OWNER)
+
+    def test_trim_overlap_piece_skips_subtolerance_sliver_and_raises_on_real_segment(self):
+        ps = load_plan_section()
+        ps.R.RhinoMath.ZeroTolerance = 1e-12
+        ps.G.Interval = lambda a, b: (a, b)
+
+        class StubCurve:
+            def __init__(self, length):
+                self._length = length
+
+            def Trim(self, _a, _b):
+                return None
+
+            def GetLength(self, _sub):
+                return self._length
+
+        created = []
+        self.assertIsNone(ps.trim_overlap_piece(StubCurve(1e-6), 10.0, 10.0 + 1e-9, created, tol=0.05))
+        self.assertEqual(created, [])
+        with self.assertRaisesRegex(ValueError, "Cannot trim overlapping drawing curves"):
+            ps.trim_overlap_piece(StubCurve(5.0), 0.0, 5.0, created, tol=0.05)
+
+    def test_section_region_contributors_resolves_single_source_sliver(self):
+        ps = load_plan_section()
+
+        class StubBox:
+            def Inflate(self, _tol):
+                pass
+
+        class StubTree:
+            def __init__(self):
+                self._count = 0
+
+            def Insert(self, _box, _idx):
+                self._count += 1
+
+            def Search(self, _box, cb):
+                for idx in range(self._count):
+                    cb(None, SimpleNamespace(Id=idx))
+
+            def Dispose(self):
+                pass
+
+        class StubBrep:
+            def GetBoundingBox(self, _accurate):
+                return StubBox()
+
+        ps.G.RTree = StubTree
+        src_a, src_b, sliver = StubBrep(), StubBrep(), StubBrep()
+        resolved = ps.section_region_contributors(
+            [sliver], [(src_a, "same-wall"), (src_b, "same-wall")], Plane.WorldXY, 0.01
+        )
+        self.assertEqual(resolved, [{"same-wall": [src_a, src_b]}])
 
 
 if __name__ == "__main__":
