@@ -1,0 +1,31 @@
+{
+  "model": "sionic-ai/decider-4b",
+  "state": {
+    "instruction": "A도면은 향후 참고용이다. 이번에는 B도면의 글자 크기만 바꾼다.",
+    "target": "A도면"
+  },
+  "questions": {
+    "apply": {
+      "type": "noul",
+      "instructions": "이번에 A도면을 수정하라는 지시인가?"
+    },
+    "scope": {
+      "type": "choice",
+      "instructions": "A도면의 역할은 무엇인가?",
+      "criteria": {
+        "edit": "이번 수정 대상",
+        "reference": "향후 참고",
+        "unknown": "판단 근거 부족"
+      }
+    },
+    "clarity": {
+      "type": "score",
+      "instructions": "A도면의 용도가 얼마나 명확한가?",
+      "criteria": [
+        "불명확",
+        "추론 가능",
+        "명시됨"
+      ]
+    }
+  }
+}
