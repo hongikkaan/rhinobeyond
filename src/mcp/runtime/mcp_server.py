@@ -10,7 +10,6 @@ The existing sender wrapper adds connection/request identity in this process onl
 """
 from __future__ import annotations
 from almond_mcp.instruction_text import tool_instruction, read_instruction
-from almond_mcp.modeling_guidance import project_instructions
 
 import argparse
 import asyncio
@@ -84,58 +83,97 @@ async def configure_project_context(mcp, args, binding, locations, *, sender=Non
     """Register bound model and output path metadata for the current connection."""
     @mcp.tool()
     @tool_instruction(__file__, 'project_info')
-    def project_info(sections: list[str] | None = None, include_ids: StrictBool = False) -> dict:
-        sections = ["project", "document", "artifacts"] if sections is None else sections
-        allowed = {"project", "document", "artifacts", "runtime", "instructions"}
+    def project_info(sections: list[str] | None = None, include_ids: StrictBool = False,
+                     files_limit: StrictInt = 50, files_offset: StrictInt = 0) -> dict:
+        sections = ["project", "document", "locations"] if sections is None else sections
+        allowed = {"project", "document", "locations", "runtime"}
         if not isinstance(sections, list) or any(section not in allowed for section in sections):
-            raise ValueError("sections must contain project, document, artifacts, runtime or instructions.")
+            raise ValueError("sections must contain project, document, locations or runtime.")
+        if type(files_limit) is not int or not 1 <= files_limit <= 500 or type(files_offset) is not int or files_offset < 0:
+            raise ValueError("files_limit must be 1–500 and files_offset must be nonnegative integers.")
         current, _ = read_binding(args.session, args.token)
         if current != binding:
             raise RuntimeError(read_instruction(__file__, 'response-96'))
         verify_process(current)
         result = {"status": "success"}
         root = locations["project_dir"]
-        if "project" in sections:
-            result["project"] = {"project_root": root, "root_variable": "ALMOND_PROJECT_ROOT",
-                "root_variable_set": os.environ.get("ALMOND_PROJECT_ROOT") == root,
-                "file_name": Path(locations["model_path"]).name,
-                "database": relative_path(locations["state_db"], root),
-                "path_rule": "Managed tools apply ALMOND_PROJECT_ROOT automatically; pass relative paths."}
-        if "document" in sections:
+        if {"project", "document"}.intersection(sections):
             if sender is None:
                 raise RuntimeError("The live document observer is not connected.")
             live = json.loads(sender(b'{"type":"get_rhino_context","sections":["document"],"selection_limit":0}'))
+            if not isinstance(live, dict):
+                return {"status": "error", "message": "The live document observation is incomplete."}
             document = live.get("document")
-            if live.get("status") != "success" or not isinstance(document, dict):
-                result.update(status="error", live_document_checked=False,
-                              message=live.get("message", "The live document observation is incomplete."))
-                return result
-            path = document.get("path")
-            document["live_document_checked"] = True
-            document["is_bound_document"] = bool(path and Path(path).resolve() == Path(locations["model_path"]).resolve())
-            result["document"] = project_query(relative_output(document), include_ids=include_ids)
+            if (live.get("status") != "success" or not isinstance(document, dict)
+                    or not isinstance(document.get("path"), str)):
+                return relative_output({**live, "status": "error",
+                    "message": live.get("message") or "The live document observation is incomplete."})
             if live.get("warnings"):
                 result["warnings"] = live["warnings"]
-        if "artifacts" in sections:
-            result["artifacts"] = runtime.workspace.current() if runtime and runtime.workspace else {"artifact_dir": ""}
-            result["artifacts"] = project_query(result["artifacts"], include_ids=include_ids)
-            result["artifacts"]["path_rule"] = "Select a Plan with set_working_plan; managed outputs use its tmp/YYMMDD_name folder."
+        if "project" in sections:
+            if runtime is None or runtime.workspace is None:
+                raise RuntimeError("The project workspace is not connected.")
+            page = runtime.workspace.store.list_project_files(files_limit, files_offset)
+            path = document["path"]
+            is_bound_document = bool(path and Path(path).resolve() == Path(locations["model_path"]).resolve())
+            result["project"] = {"project_root": root, "file_name": document.get("name"),
+                "file_path": relative_path(path, root),
+                "is_bound_document": is_bound_document,
+                "files": project_query(page["files"], include_ids=include_ids),
+                "files_page": {key: page[key] for key in ("total", "limit", "offset", "truncated")}}
+        if "document" in sections:
+            result["document"] = project_query(relative_output({key: value for key, value in document.items()
+                if key not in {"name", "path"} and (include_ids or key != "runtime_serial_number")}),
+                include_ids=include_ids)
+        if "locations" in sections:
+            work = runtime.workspace.current() if runtime and runtime.workspace else {"artifact_dir": ""}
+            result["locations"] = project_query({**work, "artifact_dir": work["artifact_dir"] or None}, include_ids=include_ids)
+            result["locations"].update(database=relative_path(locations["state_db"], root),
+                path_rule="Managed tools apply ALMOND_PROJECT_ROOT automatically; pass relative paths.",
+                artifact_rule="Select a Plan with set_working_plan; managed outputs use its current Loop folder .almond/produced/YYMMDD_name/01, /02, etc.; before execute_looping they use the Plan root.")
         if "runtime" in sections:
             result["runtime"] = relative_output({"slot": binding["label"], "port": binding["port"],
                 "session_dir": locations["session_dir"], "scratch_root": str(Path(locations["temp"]) / "python"),
                 "rhino_temp_at_attach": binding.get("rhino_temp"),
                 "rhino_temp_note": "Rhino process TEMP at attach, not the artifact folder.",
                 "python_executable": sys.executable, "attachment": binding.get("attachment", "external")})
-        if "instructions" in sections:
-            result["instructions"] = project_instructions()
+            if runtime is not None:
+                result["runtime"]["rhinocode"] = runtime.rhinocode_availability()
+            result["runtime"] = project_query(result["runtime"], include_ids=include_ids)
         return result
+
+    @mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False})
+    @tool_instruction(__file__, 'get_rhino_execution')
+    def get_rhino_execution(request_id: str = "", include_result: StrictBool = True,
+                            include_stdout: StrictBool = False, result_fields: list[str] | None = None,
+                            offset: StrictInt = 0, limit: StrictInt = 100, include_ids: StrictBool = True,
+                            include_diagnostics: StrictBool = False) -> dict:
+        if runtime is None:
+            raise RuntimeError("Managed RhinoCode execution is unavailable in this server.")
+        if type(include_diagnostics) is not bool:
+            raise ValueError("include_diagnostics must be a boolean.")
+        if type(offset) is not int or offset < 0 or type(limit) is not int or not 1 <= limit <= 1000:
+            raise ValueError("offset must be nonnegative and limit must be 1-1000 rows.")
+        if result_fields is not None and (not isinstance(result_fields, list)
+                or any(not isinstance(field, str) or not field for field in result_fields)):
+            raise ValueError("result_fields must contain nonempty top-level result keys.")
+        from rhinocode import execution_output
+        result = runtime.get_rhino_execution(request_id, offset, limit, include_result, include_stdout, result_fields, include_ids)
+        return execution_output(result, include_diagnostics=include_diagnostics)
 
     @mcp.tool()
     @tool_instruction(__file__, 'set_working_plan')
-    def set_working_plan(plan_id: str, step_id: str = "", artifact_name: str = "") -> dict:
+    def set_working_plan(plan_id: str, step_id: str = "", artifact_name: str = "", loop_no: StrictInt | None = None) -> dict:
         if runtime is None or runtime.workspace is None:
             raise RuntimeError("The project workspace is not connected.")
-        return {"status": "success", **runtime.workspace.select(plan_id, step_id, artifact_name)}
+        return {"status": "success", **runtime.workspace.select(plan_id, step_id, artifact_name, loop_no)}
+
+    @mcp.tool()
+    @tool_instruction(__file__, 'execute_looping')
+    def execute_looping(plan_id: str, resume: StrictBool = False, feedback: str = "", artifact_name: str = "") -> dict:
+        if runtime is None or runtime.workspace is None:
+            raise RuntimeError("The project workspace is not connected.")
+        return {"status": "success", **runtime.workspace.execute_looping(plan_id, resume, feedback, artifact_name)}
 
     @mcp.tool()
     @tool_instruction(__file__, 'rename_artifact_folder')
@@ -147,24 +185,20 @@ async def configure_project_context(mcp, args, binding, locations, *, sender=Non
     @mcp.tool()
     @tool_instruction(__file__, 'execute_project_python')
     def execute_project_python(code: str, timeout_seconds: StrictInt = 60) -> dict:
+        if not isinstance(code, str) or not code.strip():
+            raise ValueError("code must be nonempty Python source.")
         if type(timeout_seconds) is not int or not 1 <= timeout_seconds <= 600:
             raise ValueError("timeout_seconds must be 1-600.")
         if runtime is None or runtime.workspace is None:
             raise RuntimeError("The project workspace is not connected.")
         directory = runtime.workspace.artifact_path()
-        directory.mkdir(parents=True, exist_ok=True)
-        try:
-            from python_runner import run_python
-            result = run_python(code, directory, timeout_seconds)
-            result["artifact_dir"] = relative_path(str(directory))
-            if result["timed_out"]:
-                result["message"] = "Python exceeded its time limit and was stopped. Existing artifacts were retained; do not automatically repeat writes."
-            return result
-        finally:
-            try:
-                directory.rmdir()
-            except OSError:
-                pass
+        # Same process/document fence and late-result recovery as Rhino scripts.
+        # Rhino runs asynchronously after CLI acknowledgement, so this tool must
+        # never kill a Python child or remove its cwd when waiting expires.
+        result = runtime.execute_rhinocode(code, "python", timeout_seconds,
+                                          working_directory=str(directory))
+        result["artifact_dir"] = relative_path(str(directory))
+        return result
 
 
 def serve(args, binding, locations, db, *, configure=None):
@@ -218,6 +252,7 @@ def serve(args, binding, locations, db, *, configure=None):
     # Retain the existing process-local sender wrapper. The installed function's
     # socket/framing implementation is called unchanged with an owned envelope.
     server._send_and_receive = bound_sender
+    server._execute_rhinocode = runtime.execute_rhinocode
     from compat_almond import install
     install(server, runtime)
     server.mcp.add_middleware(runtime)
@@ -240,6 +275,8 @@ def serve(args, binding, locations, db, *, configure=None):
 
 if __name__ == "__main__":
     try:
+        from desktop_runtime import ensure_desktop_runtime
+        ensure_desktop_runtime()
         raise SystemExit(main())
     except KeyboardInterrupt:
         raise SystemExit(130)

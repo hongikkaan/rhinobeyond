@@ -6,7 +6,11 @@ from pathlib import Path
 import re
 
 from almond_mcp.managed_paths import project_path, relative_path
+from almond_mcp.instruction_text import read_instruction
 from project import read_json, write_json
+
+
+ARTIFACT_ROOT = ".almond/produced"
 
 
 def folder_name(name: str) -> str:
@@ -33,28 +37,47 @@ class Workspace:
         plan = self.store.get_plan(state["plan_id"])
         if plan is None:
             raise ValueError("The selected Plan no longer exists.")
+        selected = state.get("loop_no", 0)
+        current = plan["loop_no"]
+        if selected != current:
+            plan = self.store.get_plan(state["plan_id"], loop_no=selected)
+            if plan is None:
+                raise ValueError("The selected Loop no longer exists; select current work again.")
         return {"plan_id": state["plan_id"], "step_id": state.get("step_id", ""),
-                "artifact_dir": plan["artifact_dir"]}
+                "loop_no": selected, "read_only": selected != current,
+                "plan_artifact_dir": plan["artifact_dir"], "artifact_dir": plan["loop_artifact_dir"]}
 
     def artifact_path(self) -> Path:
-        value = self.current()["artifact_dir"]
+        work = self.current()
+        if work.get("read_only"):
+            raise ValueError("The selected Loop is now read-only. Select the current Loop before writing artifacts.")
+        value = work["artifact_dir"]
         if not value:
             raise ValueError("Select a Plan with set_working_plan before writing artifacts.")
+        self._artifact_path(work["plan_artifact_dir"])
         return project_path(value, base=self.root)
 
-    def select(self, plan_id: str, step_id: str = "", artifact_name: str = "") -> dict:
+    def _artifact_path(self, value: str) -> Path:
+        target = project_path(value, base=self.root)
+        if target.parent != project_path(ARTIFACT_ROOT, base=self.root):
+            raise ValueError("Plan artifacts must be under .almond/produced. "
+                             "Use rename_artifact_folder with this Plan ID to migrate its legacy folder.")
+        return target
+
+    def select(self, plan_id: str, step_id: str = "", artifact_name: str = "", loop_no: int | None = None) -> dict:
         with self.store._connect() as db:
             db.execute("BEGIN IMMEDIATE")
             plan = self.store._read_generation_plan(db, plan_id)
             if plan is None:
                 raise KeyError(f"Unknown plan_id: {plan_id}")
+            self.store._check_current_loop(plan, loop_no)
             if step_id and not any(step["step_id"] == step_id for step in plan["steps"]):
                 raise KeyError(f"Unknown step_id: {step_id}")
             directory = plan["artifact_dir"]
             if not directory:
                 label = artifact_name or re.sub(r'[<>:"/\\|?*\x00-\x1f]', '_', plan["goal"])[:60].strip('. ') or "work"
-                directory = "tmp/" + folder_name(label)
-                existing = db.execute("SELECT 1 FROM generation_plans WHERE artifact_dir = ?", (directory,)).fetchone()
+                directory = ARTIFACT_ROOT + "/" + folder_name(label)
+                existing = db.execute("SELECT 1 FROM generation_plans WHERE artifact_dir = ? COLLATE NOCASE", (directory,)).fetchone()
                 if existing or project_path(directory, base=self.root).exists():
                     if artifact_name:
                         raise ValueError("That artifact folder is already in use; choose another name.")
@@ -62,16 +85,41 @@ class Workspace:
                 if project_path(directory, base=self.root).exists():
                     raise ValueError("The artifact folder already exists and is not owned by this Plan.")
                 db.execute("UPDATE generation_plans SET artifact_dir = ? WHERE plan_id = ?", (directory, plan_id))
-                self.store._record_generation_revision(db, plan_id, "set_artifact_dir")
-            elif artifact_name and directory != "tmp/" + folder_name(artifact_name):
-                raise ValueError("This Plan already owns an artifact folder. Use rename_artifact_folder to rename it.")
+                plan = self.store._record_generation_revision(db, plan_id, "set_artifact_dir")
+            else:
+                self._artifact_path(directory)
+                if artifact_name and directory != ARTIFACT_ROOT + "/" + folder_name(artifact_name):
+                    raise ValueError("This Plan already owns an artifact folder. Use rename_artifact_folder to rename it.")
         # Selection is connection-local; the folder and refs are shared Plan data.
-        write_json(self.state_path, {"plan_id": plan_id, "step_id": step_id})
-        return self.current()
+        write_json(self.state_path, {"plan_id": plan_id, "step_id": step_id, "loop_no": plan["loop_no"]})
+        return {"plan_id": plan_id, "step_id": step_id, "loop_no": plan["loop_no"],
+                "plan_artifact_dir": directory, "artifact_dir": plan["loop_artifact_dir"],
+                "revision": plan["revision"]}
+
+    def execute_looping(self, plan_id: str, resume: bool = False, feedback: str = "", artifact_name: str = "") -> dict:
+        before = self.store.get_plan(plan_id)
+        if before is None:
+            raise KeyError(f"Unknown plan_id: {plan_id}")
+        if resume and before["loop_no"] == 0:
+            raise ValueError("No Loop has been executed. Call execute_looping without resume first.")
+        selected = self.select(plan_id, artifact_name=artifact_name)
+        number = selected["loop_no"] if resume else selected["loop_no"] + 1
+        candidate = project_path(f"{selected['plan_artifact_dir']}/{number:02d}", base=self.root)
+        if not resume and candidate.exists():
+            raise ValueError("The next Loop folder already exists; preserve or relocate those files before starting this Loop.")
+        plan = self.store.execute_looping(plan_id, resume=resume, feedback=feedback)
+        selection = self.select(plan_id, loop_no=plan["loop_no"])
+        previous = self.store.get_plan(plan_id, loop_no=plan["loop_no"]-1)
+        return {**selection, "title": plan["title"], "goal": plan["goal"], "plan_status": plan["status"],
+                "feedback": plan["feedback"], "steps": plan["steps"],
+                "next_step_id": next((s["step_id"] for s in plan["steps"] if s["status"] != "completed"), None),
+                "previous_loop": None if previous is None else {"loop_no": previous["loop_no"], "steps": previous["steps"]},
+                "policy_tool": "get_looping_policy",
+                "policy_reminder": read_instruction(__file__, "looping-reminder")}
 
     def rename(self, name: str, plan_id: str = "") -> dict:
         plan_id = plan_id or self.current()["plan_id"]
-        destination = "tmp/" + folder_name(name)
+        destination = ARTIFACT_ROOT + "/" + folder_name(name)
         moved = False
         with self.store._connect() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -82,10 +130,14 @@ class Workspace:
             source, target = project_path(original, base=self.root), project_path(destination, base=self.root)
             if source == target:
                 return {"artifact_dir": original}
-            if target.exists() or db.execute("SELECT 1 FROM generation_plans WHERE artifact_dir = ?", (destination,)).fetchone():
+            if plan["loop_no"] > 0:
+                raise ValueError("Cannot rename a Plan folder after execute_looping; earlier Loop file paths must remain unchanged.")
+            if target.exists() or db.execute("SELECT 1 FROM generation_plans WHERE artifact_dir = ? COLLATE NOCASE", (destination,)).fetchone():
                 raise ValueError("The target artifact folder already exists or belongs to another Plan.")
-            if source.parent != self.root.resolve() / "tmp":
-                raise ValueError("Only a directly owned project tmp folder can be renamed.")
+            allowed_roots = {project_path(relative, base=self.root)
+                             for relative in (ARTIFACT_ROOT, "tmp", ".almond/tmp")}
+            if source.parent not in allowed_roots:
+                raise ValueError("Only a directly owned Plan artifact folder can be renamed.")
 
             def rewrite(ref):
                 # URI/opaque references are not filesystem paths. A Windows
@@ -98,8 +150,21 @@ class Workspace:
                 matches = key == prefix_key or key.startswith(prefix_key + "\\")
                 return destination + value[len(prefix):] if matches else ref
 
+            # A different Plan may already have consumed this pre-execution
+            # folder. Its immutable past Loop paths must not be invalidated.
+            for row in db.execute("""SELECT r.snapshot_json FROM generation_plan_revisions r
+                JOIN generation_plans p ON p.plan_id=r.plan_id WHERE r.loop_no<p.loop_no"""):
+                snapshot = json.loads(row[0])
+                refs = list(snapshot.get("artifact_refs", []))
+                for step in snapshot.get("steps", []):
+                    refs.extend(step.get("input_refs", []))
+                    refs.extend(step.get("output_refs", []))
+                if any(rewrite(ref) != ref for ref in refs):
+                    raise ValueError("Cannot rename a folder referenced by a past Loop; its file paths must remain unchanged.")
+
             try:
                 if source.exists():
+                    target.parent.mkdir(parents=True, exist_ok=True)
                     source.rename(target)
                     moved = True
                 for row in db.execute("SELECT plan_id FROM generation_plans").fetchall():
@@ -112,8 +177,8 @@ class Workspace:
                         inputs, outputs = [rewrite(ref) for ref in step["input_refs"]], [rewrite(ref) for ref in step["output_refs"]]
                         if (inputs, outputs) != (step["input_refs"], step["output_refs"]):
                             changed = True
-                            db.execute("UPDATE generation_plan_steps SET input_refs_json = ?, output_refs_json = ? WHERE plan_id = ? AND step_id = ?",
-                                       (json.dumps(inputs), json.dumps(outputs), current["plan_id"], step["step_id"]))
+                            db.execute("UPDATE generation_loop_steps SET input_refs_json = ?, output_refs_json = ? WHERE plan_id = ? AND loop_no = ? AND step_id = ?",
+                                       (json.dumps(inputs), json.dumps(outputs), current["plan_id"], current["loop_no"], step["step_id"]))
                     if changed:
                         self.store._record_generation_revision(db, current["plan_id"], "rename_artifact_folder")
                 db.commit()
