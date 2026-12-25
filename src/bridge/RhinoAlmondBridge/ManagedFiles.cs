@@ -36,7 +36,12 @@ namespace RhinoAlmondBridge
         {
             var context = Current.Value ?? throw new InvalidOperationException("No active managed file scope.");
             if (context.Artifact.Length == 0)
-                throw new InvalidOperationException("Select a Plan with plan_10-set_working tool before writing artifacts.");
+            {
+                throw new InvalidOperationException(
+                    "Use plan_03-execute_looping tool to start or resume work before writing artifacts. " +
+                    "For final output after approved Plan completion, follow plan_12-update tool's guide " +
+                    "and use the same connection that finished the Loop.");
+            }
             var root = Resolve(context.Root, context.Artifact);
             var path = Resolve(root, relativePath);
             Directory.CreateDirectory(Path.GetDirectoryName(path));

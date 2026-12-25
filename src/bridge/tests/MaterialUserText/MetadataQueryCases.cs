@@ -84,6 +84,13 @@ internal static class MetadataQueryCases
         CheckDictionary("""{"include":[{"source":"attributes","key":"Floor"},{"source":"geometry","key":"Marker"}],"include_mode":"all"}""", ids[2], ids[3]);
         CheckDictionary("""{"exclude":[{"source":"attributes","key":"Floor"},{"source":"geometry","key":"Floor"}],"exclude_mode":"any"}""", ids[4], ids[5]);
 
+        // The observation filter finds any member of a typed Floor array.
+        var multiFloor = walls.Single(wall => wall.Id == ids[4]).Native;
+        MetadataSdkBoundary.DictionaryOf(multiFloor.Attributes).Set("Floor", new[] { "2F", "3F" });
+        CheckDictionary("""[{"source":"attributes","key":"Floor","any_of":["2F"]}]""", ids[4]);
+        CheckDictionary("""[{"source":"attributes","key":"Floor","any_of":["3F"]}]""", ids[4]);
+        CheckDictionary("""[{"source":"attributes","key":"Floor","any_of":["4F"]}]""");
+
         void CheckDictionary(string json, params Guid[] expected) => Check(null, JToken.Parse(json), expected);
         void CheckText(string json, params Guid[] expected) => Check(JToken.Parse(json), null, expected);
 

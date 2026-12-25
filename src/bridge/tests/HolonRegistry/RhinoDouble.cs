@@ -32,6 +32,7 @@ namespace Rhino
         public UnitSystem ModelUnitSystem => UnitSystem.Millimeters;
         public RuntimeDataTable RuntimeData { get; } = new();
         public bool Modified { get; set; }
+        public uint RuntimeSerialNumber { get; } = 1;
         public int UndoEvents => undo.Count;
         public bool FailUndoRegistration { get; set; }
 
@@ -90,17 +91,30 @@ namespace Rhino.DocObjects
 
     public sealed class ObjectAttributes
     {
+        private readonly Dictionary<string, string> strings = new();
         public ActiveSpace Space => ActiveSpace.ModelSpace;
         public string Name => "Stair";
         internal HashSet<int> Groups { get; } = new();
         public bool IsInGroup(int index) => Groups.Contains(index);
-        public string GetUserString(string key) => null;
+        public string GetUserString(string key) => strings.GetValueOrDefault(key);
+        public void SetUserString(string key, string value)
+        {
+            if (value == null) { strings.Remove(key); }
+            else { strings[key] = value; }
+        }
+        public ObjectAttributes Duplicate()
+        {
+            var copy = new ObjectAttributes();
+            copy.Groups.UnionWith(Groups);
+            foreach (var pair in strings) { copy.strings.Add(pair.Key, pair.Value); }
+            return copy;
+        }
     }
 
     public sealed class RhinoObject
     {
         public Guid Id { get; } = Guid.NewGuid();
-        public ObjectAttributes Attributes { get; } = new();
+        public ObjectAttributes Attributes { get; set; } = new();
         public GeometryBase Geometry { get; } = new();
         public string ObjectType => "Point";
         public bool IsDeleted => false;
@@ -131,13 +145,23 @@ namespace Rhino.DocObjects
 
         public RhinoObject FindId(Guid id) => objects.GetValueOrDefault(id);
         public IEnumerable<RhinoObject> GetObjectList(ObjectEnumeratorSettings settings) => objects.Values;
+        public bool ModifyAttributes(Guid id, ObjectAttributes attributes, bool quiet)
+        {
+            if (!objects.TryGetValue(id, out var obj)) { return false; }
+            obj.Attributes = attributes;
+            return true;
+        }
     }
 
     public sealed record Group(int Index, string Name, RhinoObject[] Members)
     {
+        private readonly Dictionary<string, string> strings = new();
         public Guid Id { get; } = Guid.NewGuid();
         public bool IsDeleted { get; set; }
         public bool IsReference => false;
+        public string GetUserString(string key) => strings.GetValueOrDefault(key);
+        public bool SetUserString(string key, string value) { strings[key] = value; return true; }
+        public bool DeleteUserString(string key) => strings.Remove(key);
     }
 
     public sealed class GroupTable(ObjectTable objects) : IEnumerable<Group>

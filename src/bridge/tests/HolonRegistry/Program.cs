@@ -12,6 +12,247 @@ var parentGroup = doc.Groups.Add("Existing gallery", new[] { item, parentItem })
 var childGuid = doc.Groups[childGroup].Id.ToString("D");
 var parentGuid = doc.Groups[parentGroup].Id.ToString("D");
 
+// Two document fixtures share Scene names, never each other's updates.
+const string namesKey = "Almond.SceneNames";
+var secondDoc = new RhinoDoc(Path.GetFullPath("scene-second.3dm"));
+var secondItem = secondDoc.Objects.Add();
+var secondGroup = secondDoc.Groups.Add("Other group", new[] { secondItem });
+var secondGuid = secondDoc.Groups[secondGroup].Id.ToString("D");
+doc.Groups[childGroup].SetUserString("custom", "group value");
+doc.Objects.FindId(item).Attributes.SetUserString("custom", "object value");
+Project(doc, childGuid, "Hall", "Keep A");
+Project(secondDoc, secondGuid, "Hall", "Keep B");
+Project(doc, childGuid, "Renamed hall", "Keep A");
+Check(HasValues(JArray.Parse(doc.Groups[childGroup].GetUserString(namesKey)), "Keep A", "Renamed hall") &&
+    HasValues(JArray.Parse(secondDoc.Groups[secondGroup].GetUserString(namesKey)), "Hall", "Keep B"), "Rename only the bound document");
+Project(secondDoc, secondGuid, "Renamed hall", "Keep B");
+Check(HasValues(JArray.Parse(secondDoc.Objects.FindId(secondItem).Attributes.GetUserString(namesKey)), "Keep B", "Renamed hall"), "Update the second document on explicit sync");
+Project(doc, childGuid, "Keep A");
+Check(HasValues(JArray.Parse(doc.Objects.FindId(item).Attributes.GetUserString(namesKey)), "Keep A") &&
+    doc.Groups[childGroup].GetUserString("custom") == "group value" &&
+    doc.Objects.FindId(item).Attributes.GetUserString("custom") == "object value" &&
+    doc.Groups.GroupMembers(childGroup).Single().Id == item && doc.Groups[childGroup].Name == "Existing stair",
+    "Remove only one name without changing group identity, geometry membership or user text");
+Project(doc, childGuid);
+Check(doc.Groups[childGroup].GetUserString(namesKey) == null && doc.Objects.FindId(item).Attributes.GetUserString(namesKey) == null,
+    "Removing the last displayed Scene clears only the reserved key");
+
+// Registry registration and Scene transfer share the existing native Undo record.
+var transferDoc = new RhinoDoc(Path.GetFullPath("scene-transfer.3dm"));
+var transferIndex = transferDoc.Groups.Add("Transfer", new[] { transferDoc.Objects.Add() });
+var transferGroup = transferDoc.Groups[transferIndex].Id.ToString("D");
+var converted = Call(transferDoc, "upsert", "transfer", ("rhino_group_id", transferGroup),
+    ("expected_scene_ids", new JArray()), ("expected_related", new JObject()),
+    ("ordinary_scene_links", new JObject { [transferGroup] = new JArray("hall", "entry") }))["component"];
+string token = (string)converted["scene_transfer_tokens"]["hall"];
+Check(Guid.TryParse(token, out _) && transferDoc.UndoEvents == 1, "Transfer records one Undo and exact Scene evidence");
+transferDoc.Undo();
+var undone = Call(transferDoc, "sync", "transfer")["component"];
+Check((bool)undone["ordinary_group"] && (string)undone["undone_scene_transfers"]["hall"] == token,
+    "Registration Undo observes the same token and the surviving ordinary group");
+var savedUndo = Reopen(transferDoc);
+Check((string)Call(savedUndo, "sync", "transfer")["component"]["undone_scene_transfers"]["hall"] == token,
+    "Archive preserves the exact Undo witness");
+transferDoc.Redo();
+Check((string)Call(transferDoc, "sync", "transfer")["component"]["scene_transfer_tokens"]["hall"] == token,
+     "Registration Redo restores the same transfer");
+var transferProof = new JObject { ["transfer"] = new JObject { ["rhino_group_id"] = transferGroup,
+    ["scene_ids"] = new JArray("entry", "hall"), ["parent_component_id"] = JValue.CreateNull(), ["availability"] = "present" } };
+var unlink = Call(transferDoc, "change_membership", "transfer", ("rhino_group_id", transferGroup),
+    ("scene_id", "hall"), ("operation", "remove"), ("expected_scene_ids", new JArray("entry", "hall")),
+    ("expected_related", transferProof));
+Check((bool)unlink["changed"] && HasValues(unlink["scene_ids"], "entry"), "Unlink only the requested Scene");
+var savedUnlink = Call(Reopen(transferDoc), "sync", "transfer")["component"];
+Check(HasValues(savedUnlink["scene_ids"], "entry") && (string)savedUnlink["scene_transfer_tokens"]?["hall"] == token,
+    "An effective unlink keeps private provenance but does not expose a Scene link");
+transferDoc.Undo();
+Check(HasValues(Call(transferDoc, "sync", "transfer")["component"]["scene_ids"], "entry", "hall"),
+    "One Undo reverses the unlink, not the registration");
+transferDoc.Undo();
+Check((string)Call(transferDoc, "sync", "transfer")["component"]["undone_scene_transfers"]?["hall"] == token,
+    "Registration Undo still proves the original Scene transfer after unlink Undo");
+transferDoc.Redo();
+transferDoc.Redo();
+var redoneUnlink = Call(transferDoc, "sync", "transfer")["component"];
+Check(HasValues(redoneUnlink["scene_ids"], "entry") && (string)redoneUnlink["scene_transfer_tokens"]?["hall"] == token,
+    "The second Redo reapplies the unlink without losing provenance");
+Call(transferDoc, "unregister", "transfer", ("rhino_group_id", transferGroup));
+transferDoc.Undo();
+transferDoc.Redo();
+Check(Call(transferDoc, "sync", "transfer")["component"]["undone_scene_transfers"] == null,
+    "Redo of explicit unregister never claims registration Undo");
+
+// Sync moves only the missing link, with separate registration and transfer Undo records.
+var repairDoc = new RhinoDoc(Path.GetFullPath("scene-repair.3dm"));
+var repairGroup = repairDoc.Groups[repairDoc.Groups.Add("Repair", new[] { repairDoc.Objects.Add() })].Id.ToString("D");
+Call(repairDoc, "upsert", "repair", ("rhino_group_id", repairGroup), ("expected_scene_ids", new JArray()),
+    ("expected_related", new JObject()));
+var stalePromotion = Request(repairDoc, "promote_scene_group", "repair");
+stalePromotion["rhino_group_id"] = repairGroup;
+stalePromotion["expected_scene_ids"] = new JArray();
+stalePromotion["add_scene_ids"] = new JArray("hall");
+stalePromotion["expected_promotion_witness"] = "stale";
+var rejectedPromotion = ComponentRegistry.Handle(repairDoc, stalePromotion);
+Check((bool)rejectedPromotion["mutation_applied"] == false && repairDoc.UndoEvents == 1,
+    "Stale promotion proof opens no Undo record");
+var source = Call(repairDoc, "inspect_many", null, ("component_ids", new JArray("repair")), ("observe_transfer", true));
+var repaired = Call(repairDoc, "promote_scene_group", "repair", ("rhino_group_id", repairGroup),
+    ("expected_scene_ids", new JArray()), ("add_scene_ids", new JArray("hall")),
+    ("expected_promotion_witness", source["components"].Single()["promotion_witness"]))["component"];
+string repairToken = (string)repaired["scene_transfer_tokens"]?["hall"];
+Check(Guid.TryParse(repairToken, out _) && repairDoc.UndoEvents == 2, "Sync proves exactly the link it moved");
+repairDoc.Undo();
+var reverted = Call(repairDoc, "sync", "repair")["component"];
+Check(!reverted["scene_ids"].HasValues && (string)reverted["reverted_scene_transfers"]?["hall"] == repairToken,
+    "First Undo removes the link but retains evidence of the transfer");
+repairDoc.Undo();
+var unregistered = Call(repairDoc, "sync", "repair")["component"];
+Check((bool)unregistered["ordinary_group"] && (string)unregistered["undone_scene_transfers"]?["hall"] == repairToken,
+    "Second Undo carries the exact sync witness to the ordinary group");
+string beforePages = ComponentSemanticRegistry.Export(repairDoc);
+var discovered = Call(repairDoc, "inspect_many", null, ("component_ids", new JArray()),
+    ("scene_id", "hall"), ("discover_scene", true), ("verify_transfer_history", true),
+    ("registrations", new JArray(new JObject { ["component_id"] = "cached-only",
+        ["rhino_group_id"] = Guid.NewGuid().ToString("D"), ["scene_ids"] = new JArray() })));
+var history = Call(repairDoc, "inspect_many", null, ("component_ids", new JArray("repair")), ("history_only", true));
+var undoWins = Call(repairDoc, "inspect_many", null, ("component_ids", new JArray("repair")),
+    ("verify_transfer_history", true), ("observe_transfer", true), ("registrations", new JArray(new JObject {
+        ["component_id"] = "repair", ["rhino_group_id"] = repairGroup, ["scene_ids"] = new JArray("hall") })));
+Check((string)undoWins["components"].Single()["availability"] == "unregistered" &&
+    undoWins["components"].Single()["recovered_binding"] == null &&
+    (string)undoWins["components"].Single()["undone_scene_transfers"]?["hall"] == repairToken,
+    "Actual registration Undo cannot be replaced by its DB binding");
+Check(!discovered["components"].HasValues && JToken.DeepEquals(history["components"].Single(), unregistered) &&
+    JToken.DeepEquals(discovered["document_serial"], history["document_serial"]) &&
+    JToken.DeepEquals(discovered["registry_digest"], history["registry_digest"]) &&
+    beforePages == ComponentSemanticRegistry.Export(repairDoc),
+    "A history page proves the exact retired identity outside active discovery");
+repairDoc.Redo();
+Check((string)Call(repairDoc, "sync", "repair")["component"]["reverted_scene_transfers"]?["hall"] == repairToken,
+    "Registration Redo is not a link Redo");
+repairDoc.Redo();
+var repairedAgain = Call(repairDoc, "sync", "repair")["component"];
+Check(HasValues(repairedAgain["scene_ids"], "hall") &&
+    (string)repairedAgain["scene_transfer_tokens"]?["hall"] == repairToken && repairedAgain["reverted_scene_transfers"] == null,
+    "Link Redo uses the original witness without opening another Undo record");
+Check(!JToken.DeepEquals(history["registry_digest"], Call(repairDoc, "inspect_many", null,
+    ("component_ids", new JArray("repair")), ("history_only", true))["registry_digest"]),
+    "Redo changes the registry witness even in the same document");
+
+// An active update after registration Redo moves Hall in its own Undo record.
+var activeDoc = new RhinoDoc(Path.GetFullPath("active-transfer.3dm"));
+var activeGroup = activeDoc.Groups[activeDoc.Groups.Add("Active", new[] { activeDoc.Objects.Add() })].Id.ToString("D");
+Call(activeDoc, "upsert", "active", ("rhino_group_id", activeGroup), ("expected_scene_ids", new JArray()),
+    ("expected_related", new JObject()));
+activeDoc.Undo();
+activeDoc.Redo();
+JObject ActiveUpdate(params string[] scenes) => Call(activeDoc, "upsert", "active", ("rhino_group_id", activeGroup),
+    ("expected_scene_ids", new JArray(scenes)), ("expected_related", new JObject { ["active"] = new JObject {
+        ["rhino_group_id"] = activeGroup, ["scene_ids"] = new JArray(scenes),
+        ["parent_component_id"] = JValue.CreateNull(), ["availability"] = "present" } }),
+    ("ordinary_scene_links", new JObject { [activeGroup] = new JArray("hall") }));
+var activeReply = ActiveUpdate();
+var activeMoved = activeReply["component"];
+string activeToken = (string)activeMoved["scene_transfer_tokens"]?["hall"];
+Check(Guid.TryParse(activeToken, out _) && activeReply["prior_scene_transfer_tokens"] is JObject { HasValues: false } &&
+    HasValues(activeMoved["scene_ids"], "hall") && activeDoc.UndoEvents == 2,
+    "Active upsert proves the moved link in a single Undo record");
+var activeDuplicate = ActiveUpdate("hall");
+Check((string)activeDuplicate["prior_scene_transfer_tokens"]?["hall"] == activeToken &&
+    (string)activeDuplicate["component"]["scene_transfer_tokens"]?["hall"] == activeToken && activeDoc.UndoEvents == 2,
+    "An already-linked Scene adds neither a token nor an Undo record");
+activeDoc.Undo();
+Check((string)Call(activeDoc, "sync", "active")["component"]["reverted_scene_transfers"]?["hall"] == activeToken,
+    "Active update Undo retains the exact link evidence");
+activeDoc.Undo();
+Check((string)Call(activeDoc, "sync", "active")["component"]["undone_scene_transfers"]?["hall"] == activeToken,
+    "Earlier registration Undo finds the active-update transfer");
+activeDoc.Redo();
+activeDoc.Redo();
+Check((string)Call(activeDoc, "sync", "active")["component"]["scene_transfer_tokens"]?["hall"] == activeToken,
+    "Both Redos restore the same transfer");
+
+// A saved model can predate alignment while SQLite already knows the binding.
+var seedDoc = new RhinoDoc(Path.GetFullPath("scene-db-seed.3dm"));
+var seedGroup = seedDoc.Groups[seedDoc.Groups.Add("Cached", new[] { seedDoc.Objects.Add() })].Id.ToString("D");
+var dbSeeds = new JArray(new JObject { ["component_id"] = "cached", ["rhino_group_id"] = seedGroup,
+    ["name"] = "Cached", ["scene_ids"] = new JArray("entry"), ["child_component_ids"] = new JArray() });
+var originalArchive = ComponentSemanticRegistry.Export(seedDoc);
+var seeded = Call(seedDoc, "inspect_many", null, ("component_ids", new JArray()), ("scene_id", "hall"),
+    ("discover_scene", true), ("discover_group_ids", new JArray(seedGroup)), ("verify_transfer_history", true),
+    ("observe_transfer", true), ("registrations", dbSeeds));
+var seedSnapshot = seeded["components"].Single();
+var seedGroups = Call(seedDoc, "inspect_scene_groups", null, ("group_ids", new JArray(seedGroup)),
+    ("member_offset", 0), ("member_limit", 1), ("registrations", dbSeeds));
+Check((string)seedGroups["groups"][seedGroup]["kind"] == "holon" &&
+    JToken.DeepEquals(seedSnapshot["effective_object_ids"], seedGroups["groups"][seedGroup]["member_ids"]) &&
+    JToken.DeepEquals(seeded["registry_digest"], seedGroups["registry_digest"]) &&
+    originalArchive == ComponentSemanticRegistry.Export(seedDoc) && seedDoc.UndoEvents == 0 && !seedDoc.Modified,
+    "A recovered binding agrees across detached reads without writing to the archive");
+var seedHistory = Call(seedDoc, "inspect_many", null, ("component_ids", new JArray("cached")), ("history_only", true));
+Check(!seedHistory["components"].HasValues, "A cached Scene link is not native link evidence");
+var wrongSession = Request(seedDoc, "promote_scene_group", "cached");
+wrongSession["registrations"] = dbSeeds.DeepClone();
+wrongSession["rhino_group_id"] = seedGroup;
+wrongSession["expected_document_serial"] = seedDoc.RuntimeSerialNumber + 1;
+wrongSession["expected_scene_ids"] = new JArray("entry");
+wrongSession["add_scene_ids"] = new JArray("hall");
+wrongSession["expected_promotion_witness"] = seedSnapshot["promotion_witness"].DeepClone();
+Check((bool)ComponentRegistry.Handle(seedDoc, wrongSession)["mutation_applied"] == false && seedDoc.UndoEvents == 0 &&
+    originalArchive == ComponentSemanticRegistry.Export(seedDoc), "Wrong open document cannot persist a cached binding");
+var movedSeed = Call(seedDoc, "promote_scene_group", "cached", ("rhino_group_id", seedGroup),
+    ("expected_scene_ids", new JArray("entry")), ("add_scene_ids", new JArray("hall")), ("registrations", dbSeeds),
+    ("expected_document_serial", seedDoc.RuntimeSerialNumber),
+    ("expected_promotion_witness", seedSnapshot["promotion_witness"]))["component"];
+string seedToken = (string)movedSeed["scene_transfer_tokens"]?["hall"];
+Check(Guid.TryParse(seedToken, out _) && HasValues(movedSeed["scene_ids"], "entry", "hall") && seedDoc.UndoEvents == 1,
+    "Explicit recovery moves the missing link with exact proof and a single Undo");
+seedDoc.Undo();
+var previousSeed = Call(seedDoc, "inspect_many", null, ("component_ids", new JArray("cached")),
+    ("verify_transfer_history", true), ("registrations", new JArray(new JObject { ["component_id"] = "cached",
+    ["rhino_group_id"] = seedGroup, ["scene_ids"] = new JArray("entry", "hall") })))["components"].Single();
+Check(HasValues(previousSeed["scene_ids"], "entry") &&
+    (string)previousSeed["reverted_scene_transfers"]?["hall"] == seedToken,
+    "The actual link Undo overrides even a cached Hall link");
+seedDoc.Redo();
+Check((string)Call(seedDoc, "sync", "cached")["component"]["scene_transfer_tokens"]?["hall"] == seedToken,
+    "Redo restores the same recovered link");
+
+var largeDoc = new RhinoDoc(Path.GetFullPath("large-group.3dm"));
+var many = Enumerable.Range(0, 55000).Select(_ => largeDoc.Objects.Add()).ToArray();
+var largeId = largeDoc.Groups[largeDoc.Groups.Add("Large", many)].Id.ToString("D");
+var seen = new List<Guid>();
+string largeDigest = null;
+const int memberPage = 24000;
+for (int offset = 0; offset < many.Length; offset += memberPage)
+{
+    var reply = Call(largeDoc, "inspect_scene_groups", null, ("group_ids", new JArray(largeId)),
+        ("member_offset", offset), ("member_limit", memberPage));
+    Check(System.Text.Encoding.UTF8.GetByteCount(reply.ToString()) < 2 * 1024 * 1024, "Each page stays under the byte budget");
+    var row = reply["groups"][largeId];
+    largeDigest ??= (string)row["membership_digest"];
+    Check((int)row["member_count"] == many.Length && (string)row["membership_digest"] == largeDigest,
+        "Every page proves the entire group membership");
+    seen.AddRange(row["member_ids"].Values<string>().Select(Guid.Parse));
+}
+Check(seen.Count == many.Length && seen.ToHashSet().SetEquals(many) && largeDoc.UndoEvents == 0,
+    "A large group is paged completely without mutation");
+
+var rejectedParent = Request(doc, "upsert", "reject-parent");
+rejectedParent["rhino_group_id"] = parentGuid;
+rejectedParent["expected_scene_ids"] = new JArray();
+rejectedParent["ordinary_scene_links"] = new JObject { [childGuid] = new JArray("hall") };
+var nestedConflict = ComponentRegistry.Handle(doc, rejectedParent);
+Check((string)nestedConflict["status"] == "error" && !(bool)nestedConflict["mutation_applied"] && doc.Groups.Count == 2,
+    "Registering a parent must not absorb a different group's ordinary Scene links");
+
+static void Project(RhinoDoc target, string groupId, params string[] names)
+{
+    var scenes = new JArray(names.Select(name => new JObject { ["name"] = name, ["group_ids"] = new JArray(groupId),
+        ["object_ids"] = new JArray(), ["excluded_ids"] = new JArray() }));
+    Call(target, "project_scene_names", null, ("scenes", scenes));
+}
+
 var child = Call(doc, "upsert", "stair", ("rhino_group_id", childGuid), ("expected_scene_ids", new JArray()),
     ("expected_related", new JObject()));
 Check(HasValues(child["component"]["scene_ids"]), "Register a group without a Scene");
@@ -23,6 +264,13 @@ var parent = Call(doc, "upsert", "gallery", ("rhino_group_id", parentGuid), ("ex
     ("expected_related", Proof(doc, "stair")), ("child_component_ids", new JArray("stair")));
 Check(HasValues(parent["component"]["scene_ids"]), "Register a standalone parent");
 Check((string)Call(doc, "sync", "stair")["component"]["parent_component_id"] == "gallery", "Sync a standalone child and its parent");
+
+var nested = doc.Groups.Add("Ordinary subset", new[] { parentItem });
+var nestedGuid = doc.Groups[nested].Id.ToString("D");
+var candidates = Call(doc, "inspect_scene_groups", null, ("group_ids", new JArray(nestedGuid, childGuid)),
+    ("member_offset", 0), ("member_limit", 1))["groups"];
+Check((string)candidates[nestedGuid]["kind"] == "nested" && (string)candidates[childGuid]["kind"] == "holon",
+    "Both a nested ordinary group and a registered Holon are ineligible for ordinary Scene registration");
 
 doc = Reopen(doc);
 var reopened = Call(doc, "inspect_many", null)["components"].ToDictionary(row => (string)row["component_id"]);

@@ -125,14 +125,34 @@ namespace Rhino.Display
     {
         public Guid Id => id;
         public Guid RealtimeDisplayId => Guid.Empty;
+        public bool ShadingEnabled { get; init; }
+        public bool ShowSurfaceEdges { get; init; }
+        public bool ShowCurves { get; init; }
     }
 
     sealed class DisplayModeDescription
     {
-        static readonly Guid ModeId = Guid.NewGuid();
-        public Guid Id => ModeId;
-        public string EnglishName => "Fixture";
-        public ModeAttributes DisplayAttributes => new(ModeId);
+        public static DisplayModeDescription[] Menu { get; set; } = [];
+        public static DisplayModeDescription[] GetDisplayModes() => Menu;
+        public Guid Id { get; init; } = Guid.NewGuid();
+        public string EnglishName { get; init; } = "Fixture";
+        private readonly string localName;
+        public string LocalName { get => localName ?? EnglishName; init => localName = value; }
+        public bool InMenu { get; init; } = true;
+        private readonly ModeAttributes attributes;
+        public ModeAttributes DisplayAttributes { get => attributes ?? new(Id); init => attributes = value; }
+        public static Guid ArtisticId { get; } = Guid.NewGuid();
+        public static Guid GhostedId { get; } = Guid.NewGuid();
+        public static Guid PenId { get; } = Guid.NewGuid();
+        public static Guid RenderedId { get; } = Guid.NewGuid();
+        public static Guid RenderedShadowsId { get; } = Guid.NewGuid();
+        public static Guid ShadedId { get; } = Guid.NewGuid();
+        public static Guid TechId { get; } = Guid.NewGuid();
+        public static Guid WireframeId { get; } = Guid.NewGuid();
+        public static Guid XRayId { get; } = Guid.NewGuid();
+        public static Guid AmbientOcclusionId { get; } = Guid.NewGuid();
+        public static Guid RaytracedId { get; } = Guid.NewGuid();
+        public static Guid MonochromeId { get; } = Guid.NewGuid();
     }
 
     sealed class DisplayPipeline(RhinoViewport viewport)
@@ -250,11 +270,6 @@ namespace RhinoAlmondBridge
             token?.Values<string>().Select(Guid.Parse).ToArray() ?? [];
         public static RhinoObject[] ModelObjects(RhinoDoc doc) => doc.Objects.Roots;
         public static string SnapshotToken(RhinoDoc doc, JObject query, RhinoObject[] objects, JObject editor) => "";
-    }
-
-    static class DisplayModeMenu
-    {
-        public static DisplayModeDescription Resolve(string _) => new();
     }
 
     static class GeometryJson

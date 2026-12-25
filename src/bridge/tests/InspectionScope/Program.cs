@@ -6,6 +6,69 @@ using Rhino.DocObjects;
 using Rhino.Geometry;
 using RhinoAlmondBridge;
 
+// A copied mode can have a built-in name. Menu order and IDs still control selection.
+var wire = new DisplayModeDescription { Id = DisplayModeDescription.WireframeId, EnglishName = "선 보기" };
+var custom = new DisplayModeDescription { EnglishName = "Wireframe",
+    DisplayAttributes = new(Guid.Empty) { ShadingEnabled = true, ShowSurfaceEdges = true } };
+DisplayModeDescription.Menu = [custom, new() { InMenu = false }, wire];
+var menu = DisplayModeMenu.List(new JArray());
+Require(menu.Select(row => (string)row["id"]).SequenceEqual(new[] { custom.Id.ToString(), wire.Id.ToString() })
+    && (string)menu[0]["name"] == "Wireframe" && DisplayModeMenu.Resolve(custom.Id.ToString()) == custom,
+    "menu identity and selection");
+Require(((string)menu[0]["description"])?.Contains("면 음영 켬") == true
+    && ((string)menu[0]["description"]).Contains("경계선 켬")
+    && ((string)menu[1]["description"])?.Contains("와이어") == true,
+    "custom shading flags and built-in wireframe guidance");
+
+// The built-in ID has the same selection behavior after its settings change.
+foreach (bool shading in new[] { false, true })
+{
+    var shaded = new DisplayModeDescription
+    {
+        Id = DisplayModeDescription.ShadedId, EnglishName = "Shaded", LocalName = "음영",
+        DisplayAttributes = new(Guid.Empty) { ShadingEnabled = shading, ShowSurfaceEdges = true }
+    };
+    DisplayModeDescription.Menu = [shaded];
+    var row = (JObject)DisplayModeMenu.List(new JArray()).Single();
+    var text = (string)row["description"];
+    Require(row.Properties().Select(prop => prop.Name).ToHashSet().SetEquals(new[] { "id", "name", "description" })
+        && (string)row["id"] == shaded.Id.ToString() && (string)row["name"] == "Shaded"
+        && DisplayModeMenu.Resolve(shaded.Id.ToString()) == shaded
+        && DisplayModeMenu.Resolve("shaded") == shaded && DisplayModeMenu.Resolve("음영") == shaded,
+        "Shaded row fields and selection");
+    Require(text.Contains("기본값 기준")
+        && text.Contains(shading ? "면 음영 켬" : "면 음영 끔")
+        && text.Contains("면 경계선 켬") && text.Contains("곡선 끔"),
+        "Shaded defaults and current flags: " + text);
+}
+
+// Each suggestion must be supported by the row's actual shading, edges and curves.
+var styles = new (bool Shading, bool Edges, bool Curves, string Purpose)[]
+{
+    (true, true, true, "모서리"),
+    (true, true, false, "모서리"),
+    (true, false, true, "곡선의 위치"),
+    (true, false, false, "덩어리"),
+    (false, true, true, "곡선과 면 경계"),
+    (false, true, false, "경계의 연결"),
+    (false, false, true, "곡선의 연결"),
+    (false, false, false, "다른 표시 효과")
+};
+DisplayModeDescription.Menu = styles.Select(style => new DisplayModeDescription
+{
+    EnglishName = "Wireframe",
+    DisplayAttributes = new(Guid.Empty)
+    {
+        ShadingEnabled = style.Shading, ShowSurfaceEdges = style.Edges, ShowCurves = style.Curves
+    }
+}).ToArray();
+var rows = DisplayModeMenu.List(new JArray());
+for (int i = 0; i < styles.Length; i++)
+{
+    var guidance = (string)rows[i]["description"];
+    Require(guidance.Contains(styles[i].Purpose), $"custom mode use for {styles[i]}: {guidance}");
+}
+
 var leaf = new RhinoObject(new BoundingBox(0, 0, 0, 2, 1, 1), Color.Blue);
 var nested = new InstanceObject(leaf, Transform.Translation(3, 1, 0));
 var first = new InstanceObject(nested, Transform.Translation(5, 2, 0) * Transform.Scale(Point3d.Origin, 2));

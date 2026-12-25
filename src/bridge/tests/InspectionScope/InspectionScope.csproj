@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../../mcp/capture/native/InspectionCapture.cs" />
+    <Compile Include="../../../mcp/inspect/native/DisplayModeMenu.cs" />
     <PackageReference Include="Rhino3dm" Version="8.35.0" />
     <Reference Include="Newtonsoft.Json">
       <HintPath>$(MSBuildBinPath)/Newtonsoft.Json.dll</HintPath>
