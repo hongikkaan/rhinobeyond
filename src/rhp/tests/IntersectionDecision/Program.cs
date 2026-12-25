@@ -33,6 +33,12 @@ if ((string)failed["failure_code"] != "boolean_intersection_null")
 {
     throw new Exception("Null kernel result must retain its cause for post-cut review.");
 }
+using var same = outer.DuplicateBrep();
+Check(SolidIntersections.Duplicate(outer, same), "identical_geometry", null, null);
+if (SolidIntersections.Duplicate(outer, inner) != null)
+{
+    throw new Exception("A matching bounding box does not establish identical geometry.");
+}
 Console.WriteLine("PASS: positive containment, confirmed separation, numeric zero and unusable kernel results");
 
 static JObject Observe(Brep first, Brep second)

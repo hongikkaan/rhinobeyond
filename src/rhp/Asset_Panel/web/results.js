@@ -1,5 +1,5 @@
 import {finite, fmt, utilState, memberRows, filterRows, sortRows, counts, ends} from './results-view.mjs';
-import {engineLabel, stabilityState} from './analysis-view.mjs';
+import {deflectionText, engineLabel, reviewDisplay, stabilityState} from './analysis-view.mjs';
 
 const el = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -215,19 +215,19 @@ function renderNotes() {
 
 function renderSummary() {
   const r = report.result, m = r.results || {}, st = stabilityState(r, report.native), c = counts(rows);
-  const pass = r.status === 'pass', indicative = r.status === 'indicative';
+  const review = reviewDisplay(r);
   el('method').textContent = engineLabel(r, report.settings) + (report.native?.version ? ' · almond-mcp ' + report.native.version : '');
-  el('verdict').textContent = indicative ? 'Indicative' : pass ? 'Pass' : r.status === 'fail' ? 'Fail' : 'Incomplete';
-  el('verdict').parentElement.dataset.state = indicative ? 'indicative' : pass ? 'pass' : r.status === 'fail' ? 'fail' : '';
-  el('verdict-note').textContent = indicative ? 'No capacity check for ' + (r.material || 'this material') + ': forces and deflection only'
-    : pass ? 'Within the configured checks' : r.status === 'fail' ? 'Configured checks exceeded' : (r.verdict || '');
-  el('sum-defl').textContent = finite(m.max_deflection_mm) ? fmt(m.max_deflection_mm, 1) + ' mm' : '—';
-  el('sum-defl-note').textContent = finite(m.deflection_limit_mm) ? 'limit ' + fmt(m.deflection_limit_mm, 1) + ' mm' : '';
+  el('verdict').textContent = review.label;
+  el('verdict').parentElement.dataset.state = review.state;
+  el('verdict-note').textContent = review.note;
+  el('sum-defl').textContent = finite(m.max_deflection_mm) ? deflectionText(m.max_deflection_mm) : '—';
+  el('sum-defl-note').textContent = finite(m.deflection_limit_mm) ? 'limit ' + deflectionText(m.deflection_limit_mm) : '';
   el('sum-util').textContent = finite(m.utilization_ratio) ? (m.utilization_ratio * 100).toFixed(1) + '%' : '—';
   el('sum-util').className = utilState(m.utilization_ratio);
   el('sum-util-note').textContent = m.utilization_combination || '';
   el('sum-alpha').textContent = st ? st.value.replace('αcr = ', '') : '—';
-  el('sum-alpha-note').textContent = m.stability?.method || (st ? '' : 'not checked');
+  el('sum-alpha').dataset.state = st?.state || '';
+  el('sum-alpha-note').textContent = st?.state === 'fail' ? st.basis : m.stability?.method || (st ? '' : 'not checked');
   el('sum-count').textContent = String(c.all);
   el('sum-count-note').textContent = c.fail + ' over 100% · ' + c.warn + ' at 80–100%';
   el('snapshot').textContent = 'Analysed ' + new Date(report.created_at).toLocaleString() + '. Results do not follow later edits in Rhino: run the analysis again after changing the model.';

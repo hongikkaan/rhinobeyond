@@ -38,7 +38,12 @@ namespace Rhino.Geometry
     {
         public bool IsValid => true;
     }
-    public class GeometryBase { public bool IsValid => true; }
+    public class GeometryBase
+    {
+        public bool IsValid => true;
+        public static bool GeometryEquals(GeometryBase first, GeometryBase second) =>
+            first is Brep a && second is Brep b && a.Volume == b.Volume && a.Vertices[0].Location == b.Vertices[0].Location;
+    }
     public sealed class Extrusion : GeometryBase { public Brep ToBrep() => throw new NotSupportedException(); }
     public sealed class Curve : IDisposable { public void Dispose() { } }
     public sealed class BrepVertex { public Point3d Location { get; init; } }

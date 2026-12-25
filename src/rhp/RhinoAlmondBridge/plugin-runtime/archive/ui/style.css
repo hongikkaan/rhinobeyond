@@ -149,6 +149,7 @@
 .result-legend span:nth-child(2):before{background:#ab6b11}.result-legend span:nth-child(3):before{background:#d33926}.result-legend span:nth-child(4):before{background:#93958b}
 #analysis-outcome{font-size:25px;font-weight:400;letter-spacing:-.04em;margin:15px 0}
 #analysis-outcome[data-state=pass]{color:#237963}#analysis-outcome[data-state=fail]{color:#d33926}
+#stability-block[data-state=fail] strong{color:var(--err)}
 .metric-block{padding:15px 0;border-top:1px solid var(--line);display:grid;gap:7px;font-size:12px}
 .metric-block strong{font-size:29px;font-weight:400;letter-spacing:-.04em}
 .metric-block meter{width:100%;height:13px}.metric-block small{color:var(--muted);font-size:10px}

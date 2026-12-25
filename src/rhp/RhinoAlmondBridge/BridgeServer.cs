@@ -26,6 +26,7 @@ namespace RhinoAlmondBridge
         private StructuralValidator _validator;
         private GhDefinitionRunner _definitionRunner;
         private FurnitureAssetManager _drawingAssetManager;
+        private readonly FurnitureAssetManager _diagramAssetManager;
         private DrawingStyleManager _drawingStyleManager;
 
         public BridgeServer()
@@ -43,12 +44,18 @@ namespace RhinoAlmondBridge
                 "drawing asset",
                 new[] { ".3dm", ".dwg", ".dxf", ".svg", ".png" }
             );
+            string diagramAssetDir = ResolveLibraryDirectory("RHINO_MCP_DIAGRAM_ASSET_DIR", "DiagramAssetfiles");
+            _diagramAssetManager = new FurnitureAssetManager(
+                diagramAssetDir, "ALMOND-DRAW::ASSETS", "DRAWING", "drawing_asset", "diagram asset",
+                new[] { ".dwg", ".dxf", ".svg" }
+            );
             _drawingStyleManager = new DrawingStyleManager();
             LibraryDirectories = new System.Collections.ObjectModel.ReadOnlyDictionary<string, string>(
                 new Dictionary<string, string> {
                     ["RHINO_MCP_LIBRARY_DIR"] = libDir,
                     ["RHINO_MCP_CAPSULE_DIR"] = capsuleDir,
-                    ["RHINO_MCP_DRAWING_ASSET_DIR"] = drawingAssetDir
+                    ["RHINO_MCP_DRAWING_ASSET_DIR"] = drawingAssetDir,
+                    ["RHINO_MCP_DIAGRAM_ASSET_DIR"] = diagramAssetDir
                 });
         }
 
@@ -148,6 +155,9 @@ namespace RhinoAlmondBridge
                         var drawingAssetRequest = jobj.ToObject<FurniturePlacementRequest>();
                         var drawingAssetResult = _drawingAssetManager.Place(doc, drawingAssetRequest);
                         return JsonConvert.SerializeObject(drawingAssetResult);
+
+                    case "place_diagram_asset":
+                        return JsonConvert.SerializeObject(_diagramAssetManager.Place(doc, jobj.ToObject<FurniturePlacementRequest>()));
 
                     case "import_hatch_patterns":
                         RhinoApp.WriteLine("RhinoAlmondBridge: Importing hatch patterns...");

@@ -60,6 +60,8 @@ Check(AttributeUserText.Read(newAttributes)[reference] == "" && newAttributes.Us
 Check(AttributeUserText.Write(newAttributes, new Dictionary<string, string> { [reference] = " " }), "Cannot write a single space.");
 Check(AttributeUserText.Read(newAttributes)[reference] == " ", "A single space was changed.");
 MetadataQueryCases.Run(Path.Combine(Path.GetDirectoryName(path)!, "metadata-query.3dm"));
+AssignmentCases.Run(Path.Combine(Path.GetDirectoryName(path)!, "material-assignment.3dm"));
+DuplicateMetadataCases.Run();
 Console.WriteLine("True blank User Text and unrelated attributes survive a Rhino3dm round trip.");
 
 void CheckValues(ObjectAttributes a)

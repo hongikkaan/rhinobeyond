@@ -1,6 +1,20 @@
 // Presentation of recorded results only. No solver or invented displacement field.
 const SOLVED = ['api', 'native'];   // Karamba ("api") or Almond's native frame solver
+const BUCKLING_LIMIT = 1;   // EN 1993-1-1; match the native solver's raw factor check.
 export function finite(value) { return typeof value === 'number' && Number.isFinite(value); }
+export function deflectionText(value) { return Number(value.toPrecision(6)) + ' mm'; }
+export function reviewDisplay(result) {
+  const review = result.review_status || result.status;
+  const reasons = status => (result.checks || []).filter(item => item.status === status).map(item => item.reason).join(' ');
+  switch (review) {
+    case 'pass': return {state: 'pass', label: 'Pass', note: 'Within the configured checks'};
+    case 'fail': return {state: 'fail', label: 'Fail', note: reasons('fail') || 'Configured checks exceeded'};
+    case 'partial_pass': return {state: 'indicative', label: 'Partial pass', note: reasons('unreviewed') || 'Some checks need review'};
+    case 'unreviewed': return {state: 'indicative', label: 'Unreviewed', note: reasons('unreviewed') || 'No checks confirmed'};
+    case 'indicative': return {state: 'indicative', label: 'Indicative', note: 'No capacity check for ' + (result.material || 'this material')};
+    default: return {state: '', label: 'Incomplete', note: result.verdict || ''};
+  }
+}
 export function metricState(result) {
   const m = result?.results || {};
   const solved = SOLVED.includes(m.analysis_method);
@@ -28,6 +42,10 @@ export function stabilityState(result, native) {
   const st = result?.results?.stability;
   const mode = native?.buckling;
   if (mode && finite(mode.alpha_cr)) {
+    if (mode.alpha_cr <= BUCKLING_LIMIT) {
+      return {state: 'fail', value: 'Buckling view: Fail',
+        basis: `αcr = ${Number(mode.alpha_cr.toPrecision(6))} (≤ ${BUCKLING_LIMIT}) under ${mode.combination}.`};
+    }
     return {value: 'αcr = ' + mode.alpha_cr.toFixed(2), basis: 'First buckling mode under ' + mode.combination +
       ': the loads may grow ' + mode.alpha_cr.toFixed(1) + '× before the frame buckles.'};
   }

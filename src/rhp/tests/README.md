@@ -16,6 +16,7 @@ Native 또는 전체 검사를 처음 실행할 개발 PC는 [오프라인 검�
 | [InspectionScope](InspectionScope/Program.cs) | 공통·타일별 혼합 범위의 블록 배치 격리, 중첩 변환을 반영한 경계, 배치 귀속을 확인할 수 없는 이미지의 거절을 SDK 대역으로 확인한다. |
 | [MaterialUserText](MaterialUserText/Program.cs) | 실제 빈 객체 속성 User Text와 기존 값의 보존을 Rhino3dm 저장·재개방으로 검증한다. |
 | [IntersectionDecision](IntersectionDecision/Program.cs) | Rhino 교차 결과를 대역으로 제어해 간섭 관측이 분리·포함·미판정을 구분하고 null 원인을 보존하는지 확인한다. |
+| [HolonRegistry](HolonRegistry/Program.cs) | Scene 없이 기존 그룹을 등록하고 레지스트리를 다시 읽는지 확인한다. 링크 편집, 이전 아카이브, Undo 충돌과 쓰기 실패를 Rhino API 대역으로 검증한다. |
 | [PlanSection Update](../../mcp/features/modeling/PlanSection/tests/test_update_placement.py) | 기존 JSON과 typed 배치 메타데이터가 함께 있는 도면의 높이를 유지하고, 두 값이 충돌하면 기존 도면을 보존하는지 확인한다. |
 | [Asset Panel](../Asset_Panel/tests/results_view.test.mjs) | 판정 상태에 따른 3DM 배치 버튼과 Karamba 결과의 모델 객체 검색·누락 수치 표시를 확인한다. |
 

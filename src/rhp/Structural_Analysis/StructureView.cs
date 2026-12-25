@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Globalization;
 using System.Linq;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -119,12 +120,25 @@ namespace RhinoAlmondBridge
 
         internal static string HandleDraw(RhinoDoc doc, JObject jobj)
         {
-            var req = jobj.ToObject<StructureViewRequest>();
             if (doc == null) return Error("No active Rhino document.");
+            var expectedId = jobj.Value<string>("expected_overlay_id");
+            if (expectedId != null && (_conduit?.Data?.OverlayId != expectedId ||
+                _conduit.DocumentSerial != doc.RuntimeSerialNumber))
+            {
+                return JsonConvert.SerializeObject(new
+                {
+                    status = "error", error_code = "overlay_changed",
+                    message = "The overlay was cleared or replaced. Display the analysis result again before updating it.",
+                });
+            }
+
             if (_conduit == null) _conduit = new StructureConduit();
             if (_conduit.DocumentSerial != doc.RuntimeSerialNumber) { _conduit.Data = null; _conduit.Enabled = false; }
             _conduit.DocumentSerial = doc.RuntimeSerialNumber;
             var result = jobj["result"] as JObject;
+            var req = result == null && expectedId != null
+                ? ReadDisplayUpdate(jobj, _conduit.Data)
+                : jobj.ToObject<StructureViewRequest>();
             if (result != null)
             {
                 var res = new KarambaResults { Available = true, GeometryAvailable = true, DisplacementAvailable = true };
@@ -147,20 +161,51 @@ namespace RhinoAlmondBridge
                     ?? res.Elements.Max(x => x.SampleDispM.Max(d => Len(d))) * 1000.0;
                 res.Warnings = result["warnings"]?.ToObject<List<string>>() ?? new List<string>();
                 double spanM = Math.Max(1e-3, req.SpanM ?? 5.0);
+                var reviewStatus = jobj.Value<string>("review_status");
+                if (reviewStatus != null && !StructureData.IsReviewStatus(reviewStatus))
+                {
+                    return Error("Unknown structural review status.");
+                }
+
                 _conduit.Data = new StructureData
                 {
                     Result = res, ToDoc = RhinoMath.UnitScale(UnitSystem.Meters, doc.ModelUnitSystem), SpanM = spanM,
-                    LimitMM = spanM * 1000.0 / Math.Max(1, req.LimitRatio), LimitRatio = req.LimitRatio,
+                    LimitMM = result.Value<double?>("deflection_limit_mm") ?? spanM * 1000.0 / Math.Max(1, req.LimitRatio),
+                    LimitRatio = req.LimitRatio,
                     Material = req.Material, LoadKN = req.LoadKN, SelfWeight = req.IncludeSelfWeight,
                     Engine = jobj["engine"]?.ToString() ?? "native", DefaultTitle = "ALMOND  //  NATIVE FEA",
                     BucklingAlpha = jobj["buckling_alpha"] != null && jobj["buckling_alpha"].Type != JTokenType.Null
                         ? jobj["buckling_alpha"].Value<double>() : (double?)null,
                     VerdictLabel = string.IsNullOrWhiteSpace(req.VerdictLabel) ? null : req.VerdictLabel.Trim(),
+                    ReviewStatus = reviewStatus,
+                    ExecutionStatus = jobj.Value<string>("execution_status"),
+                    Counts = (result["counts"] as JObject)?.ToObject<StructureCounts>(),
                 };
             }
             else if (_conduit.Data == null)
                 return Error("Nothing to display yet: send a result first.");
             return Present(doc, req);
+        }
+
+        private static StructureViewRequest ReadDisplayUpdate(JObject fields, StructureData current)
+        {
+            var request = new StructureViewRequest
+            {
+                Scale = current.Scale,
+                ColorBy = current.ColorBy,
+                Reveal = current.Reveal,
+                ShowLegend = current.ShowLegend,
+                Physics = current.Physics,
+                DisplayGuids = current.DisplaySet?.ToList(),
+            };
+            var serializer = JsonSerializer.CreateDefault(new JsonSerializerSettings
+            {
+                // An explicit list replaces the filter; an empty list clears it.
+                ObjectCreationHandling = ObjectCreationHandling.Replace,
+            });
+            using var reader = fields.CreateReader();
+            serializer.Populate(reader, request);
+            return request;
         }
 
         /// <summary>Apply the display options, enable the conduit and report the shown result.</summary>
@@ -186,22 +231,19 @@ namespace RhinoAlmondBridge
             var response = JObject.FromObject(new
             {
                 // A buckling mode's amplitude is arbitrary, not a deflection.
-                status = data.BucklingAlpha.HasValue
-                    ? data.BucklingAlpha.Value <= 1.0 ? "fail" : data.VerdictLabel != null ? "indicative" : "pass"
-                    : r.MaxDisplacementMM > data.LimitMM ? "fail"
-                    : data.VerdictLabel != null ? "indicative"
-                    : (double.IsNaN(maxUtil) || maxUtil <= 1.0) ? "pass" : "fail",
+                status = data.OverlayStatus(maxUtil),
                 overlay_id = data.OverlayId,
                 analysis_method = data.Engine,
-                max_displacement_mm = Math.Round(r.MaxDisplacementMM, 3),
-                deflection_limit_mm = Math.Round(data.LimitMM, 3),
+                max_displacement_mm = data.Engine == "native" ? r.MaxDisplacementMM : Math.Round(r.MaxDisplacementMM, 3),
+                deflection_limit_mm = data.Engine == "native" ? data.LimitMM : Math.Round(data.LimitMM, 3),
                 span_m = Math.Round(data.SpanM, 3),
                 max_utilization = double.IsNaN(maxUtil) ? (double?)null : Math.Round(maxUtil, 4),
                 scale = data.Scale,
                 elements = r.Elements.Select(e => new
                 {
                     source_guids = e.SourceGuids,
-                    max_displacement_mm = Math.Round(e.SampleDispM.Max(d => Len(d)) * 1000, 3),
+                    max_displacement_mm = data.Engine == "native" ? e.SampleDispM.Max(d => Len(d)) * 1000
+                        : Math.Round(e.SampleDispM.Max(d => Len(d)) * 1000, 3),
                     utilization = double.IsNaN(e.Utilization) ? (double?)null : Math.Round(e.Utilization, 4),
                 }),
                 nodes = r.NodeDispM.Count > 0 ? r.NodeDispM.Count : r.Elements
@@ -210,6 +252,12 @@ namespace RhinoAlmondBridge
                 warnings = r.Warnings,
             });
             if (data.BucklingAlpha.HasValue) response.Remove("max_displacement_mm");
+            if (data.EffectiveReview != null)
+            {
+                response["review_status"] = data.EffectiveReview;
+            }
+            if (data.ExecutionStatus != null) response["execution_status"] = data.ExecutionStatus;
+            if (data.Counts != null) response["counts"] = JObject.FromObject(data.Counts);
             return response.ToString(Formatting.None);
         }
 
@@ -219,8 +267,18 @@ namespace RhinoAlmondBridge
             JsonConvert.SerializeObject(new { status = "error", message = msg, warnings = warnings ?? new List<string>() });
     }
 
+    internal sealed record StructureCounts(
+        [property: JsonProperty("input_objects")] int? InputObjects,
+        [property: JsonProperty("members")] int? Members,
+        [property: JsonProperty("supports")] int? Supports,
+        [property: JsonProperty("solver_elements")] int? SolverElements);
+
     public class StructureData
     {
+        internal const string Pass = "pass", Fail = "fail", PartialPass = "partial_pass", Unreviewed = "unreviewed";
+        private const string Indicative = "indicative";
+        internal const double BucklingLimit = 1.0;
+
         // Identity belongs to this process-wide result, never to a caller's cache.
         public readonly string OverlayId = Guid.NewGuid().ToString("N");
         public KarambaResults Result;
@@ -235,6 +293,50 @@ namespace RhinoAlmondBridge
         public string Title, ColorBy = "displacement", Material;
         public string Engine = "api", DefaultTitle = "ALMOND  //  KARAMBA LIVE ANALYSIS";
         public bool ShowLegend = true;
+        internal string ReviewStatus, ExecutionStatus;
+        internal StructureCounts Counts;
+        internal bool Buckles => BucklingAlpha <= BucklingLimit;
+        // A confirmed buckling failure takes precedence over any earlier verdict.
+        internal string EffectiveReview => Buckles ? Fail : ReviewStatus;
+
+        internal static bool IsReviewStatus(string status)
+        {
+            return status is Pass or Fail or PartialPass or Unreviewed;
+        }
+
+        internal string OverlayStatus(double maxUtil)
+        {
+            var review = EffectiveReview;
+            if (review != null)
+            {
+                return review is Pass or Fail ? review : Indicative;
+            }
+            if (BucklingAlpha.HasValue)
+            {
+                return VerdictLabel == null ? Pass : Indicative;
+            }
+            if (Result.MaxDisplacementMM > LimitMM)
+            {
+                return Fail;
+            }
+            if (VerdictLabel != null)
+            {
+                return Indicative;
+            }
+            return double.IsNaN(maxUtil) || maxUtil <= 1 ? Pass : Fail;
+        }
+
+        internal (string Text, Color Accent) Badge(double maxUtil)
+        {
+            return (EffectiveReview ?? OverlayStatus(maxUtil)) switch
+            {
+                Pass => ("PASS", Color.FromArgb(40, 220, 90)),
+                Fail => ("FAIL", Color.FromArgb(233, 68, 43)),
+                PartialPass => ("PARTIAL PASS", Color.FromArgb(255, 186, 60)),
+                Unreviewed => ("UNREVIEWED", Color.FromArgb(255, 186, 60)),
+                _ => (VerdictLabel ?? "INDICATIVE", Color.FromArgb(255, 186, 60)),
+            };
+        }
     }
 
     public class StructureConduit : DisplayConduit
@@ -365,44 +467,38 @@ namespace RhinoAlmondBridge
             if (Data.BucklingAlpha.HasValue) { DrawBucklingLegend(e, dpi); return; }
             var r = Data.Result;
             var vp = e.Viewport.Bounds;
-            int w = (int)(380 * dpi), h = (int)(300 * dpi);
+            int w = (int)(380 * dpi), h = (int)((Data.Counts == null ? 300 : 342) * dpi);
             int x0 = vp.Width - w - (int)(30 * dpi), y0 = (int)(30 * dpi);
             double maxU = r.Elements.Where(x => !double.IsNaN(x.Utilization)).Select(x => x.Utilization).DefaultIfEmpty(double.NaN).Max();
-            bool deflects = r.MaxDisplacementMM > Data.LimitMM;
-            bool indicative = Data.VerdictLabel != null && !deflects;      // no capacity verdict: only deflection can fail
-            bool pass = !deflects && (double.IsNaN(maxU) || maxU <= 1.0);
-            var amber = Color.FromArgb(255, 186, 60);
-            var accent = indicative ? amber : pass ? Color.FromArgb(40, 220, 90) : Color.FromArgb(233, 68, 43);
+            var badge = Data.Badge(maxU);
+            var accent = badge.Accent;
             e.Display.Draw2dRectangle(new Rectangle(x0, y0, w, h), Color.FromArgb(0, 0, 0, 0), 0, Color.FromArgb(215, 10, 10, 12));
             e.Display.Draw2dRectangle(new Rectangle(x0, y0, (int)(5 * dpi), h), Color.FromArgb(0, 0, 0, 0), 0, accent);
             int tx = x0 + (int)(24 * dpi);
             int fs = Math.Max(10, (int)(16 * dpi)), fb = Math.Max(14, (int)(30 * dpi));
             DrawTitle(e, accent, tx, y0 + 18 * dpi, w - (int)(40 * dpi), fs);
             e.Display.Draw2dText(byUtil ? "UTILIZATION" : "DISPLACEMENT", Color.White, new Point2d(tx, y0 + 50 * dpi), false, fs, "Consolas");
-            e.Display.Draw2dText(string.Format("max δ {0:0.0} mm", r.MaxDisplacementMM), Color.White,
+            e.Display.Draw2dText($"max δ {Disp(r.MaxDisplacementMM)} mm", Color.White,
                 new Point2d(tx, y0 + 76 * dpi), false, fb, "Arial Black");
-            e.Display.Draw2dText(string.Format("limit L/{0:0} = {1:0.0} mm", Data.LimitRatio, Data.LimitMM), Color.FromArgb(200, 200, 205),
+            e.Display.Draw2dText($"limit L/{Data.LimitRatio:0} = {Disp(Data.LimitMM)} mm", Color.FromArgb(200, 200, 205),
                 new Point2d(tx, y0 + 122 * dpi), false, fs, "Consolas");
             if (!double.IsNaN(maxU))
                 e.Display.Draw2dText(maxU > 10 ? "utilization > 10  (unstable)" : string.Format("utilization {0:0.00}", maxU), maxU > 1 ? Color.FromArgb(255, 120, 100) : Color.FromArgb(200, 200, 205),
                     new Point2d(tx, y0 + 146 * dpi), false, fs, "Consolas");
             e.Display.Draw2dText(Data.LoadLabel ?? string.Format("load {0:0} kN{1}  ·  {2}", Data.LoadKN, Data.SelfWeight ? " + self weight" : "", Data.Material),
                 Color.FromArgb(200, 200, 205), new Point2d(tx, y0 + 170 * dpi), false, fs, "Consolas");
-            if (indicative)
-                e.Display.Draw2dText(Data.VerdictLabel, amber, new Point2d(tx + 190 * dpi, y0 + 54 * dpi), false, Math.Max(10, (int)(20 * dpi)), "Arial Black");
-            else
-                e.Display.Draw2dText(pass ? "PASS" : "FAIL", pass ? Color.FromArgb(40, 220, 90) : Color.FromArgb(240, 40, 30),
-                    new Point2d(tx + 220 * dpi, y0 + 50 * dpi), false, fb, "Arial Black");
+            DrawBadge(e, badge, x0 + w - (int)(24 * dpi), y0 + 54 * dpi, dpi);
             // gradient bar
             int bx = tx, by = (int)(y0 + 206 * dpi), bw = w - (int)(48 * dpi), bh = (int)(16 * dpi);
             for (int i = 0; i < bw; i++)
                 e.Display.Draw2dLine(new System.Drawing.Point(bx + i, by), new System.Drawing.Point(bx + i, by + bh), Ramp((double)i / bw), 1);
-            string lo = byUtil ? "0" : "0 mm", hi = byUtil ? "1.0" : string.Format("{0:0.0} mm", r.MaxDisplacementMM);
+            string lo = byUtil ? "0" : "0 mm", hi = byUtil ? "1.0" : $"{Disp(r.MaxDisplacementMM)} mm";
             e.Display.Draw2dText(lo, Color.White, new Point2d(bx, by + bh + 16 * dpi), false, fs, "Consolas");
             var hiBox = e.Display.Measure2dText(hi, new Point2d(0, 0), false, 0, fs, "Consolas");
             e.Display.Draw2dText(hi, Color.White, new Point2d(bx + bw - hiBox.Width, by + bh + 16 * dpi), false, fs, "Consolas");
             e.Display.Draw2dText(string.Format("deformation shown x{0:0}", Data.Scale), Color.FromArgb(160, 160, 168),
                 new Point2d(tx, by + bh + 44 * dpi), false, fs, "Consolas");
+            DrawCounts(e, tx, y0 + 294 * dpi, fs, dpi);
         }
 
         /// <summary>Legend for a buckling mode: alpha_cr and its EN 1993-1-1 5.2.1 classification.</summary>
@@ -410,23 +506,34 @@ namespace RhinoAlmondBridge
         {
             double a = Data.BucklingAlpha.Value;
             var vp = e.Viewport.Bounds;
-            int w = (int)(380 * dpi), h = (int)(250 * dpi);
+            int w = (int)(380 * dpi), h = (int)((Data.Counts == null ? 250 : 288) * dpi);
             int x0 = vp.Width - w - (int)(30 * dpi), y0 = (int)(30 * dpi), tx = x0 + (int)(24 * dpi);
             int fs = Math.Max(10, (int)(16 * dpi)), fb = Math.Max(14, (int)(30 * dpi));
-            var accent = a <= 1 ? Color.FromArgb(233, 68, 43) : a < 10 ? Color.FromArgb(255, 200, 0) : Color.FromArgb(40, 220, 90);
-            string verdict = a <= 1 ? "UNSTABLE" : a < 10 ? "SWAY-SENSITIVE" : "STABLE";
+            var stabilityColor = Data.Buckles ? Color.FromArgb(233, 68, 43)
+                : a < 10 ? Color.FromArgb(255, 200, 0) : Color.FromArgb(40, 220, 90);
+            var badge = Data.Badge(double.NaN);
+            var accent = Data.EffectiveReview != null ? badge.Accent : stabilityColor;
+            string verdict = Data.Buckles ? "UNSTABLE" : a < 10 ? "SWAY-SENSITIVE" : "STABLE";
             e.Display.Draw2dRectangle(new Rectangle(x0, y0, w, h), Color.FromArgb(0, 0, 0, 0), 0, Color.FromArgb(215, 10, 10, 12));
             e.Display.Draw2dRectangle(new Rectangle(x0, y0, (int)(5 * dpi), h), Color.FromArgb(0, 0, 0, 0), 0, accent);
             DrawTitle(e, accent, tx, y0 + 18 * dpi, w - (int)(40 * dpi), fs);
             e.Display.Draw2dText("BUCKLING MODE 1", Color.White, new Point2d(tx, y0 + 50 * dpi), false, fs, "Consolas");
-            e.Display.Draw2dText(string.Format("αcr = {0:0.0#}", a), Color.White, new Point2d(tx, y0 + 76 * dpi), false, fb, "Arial Black");
-            e.Display.Draw2dText(verdict, accent, new Point2d(tx, y0 + 124 * dpi), false, fs, "Consolas");
+            if (Data.EffectiveReview != null)
+            {
+                DrawBadge(e, badge, x0 + w - (int)(24 * dpi), y0 + 54 * dpi, dpi);
+            }
+            // Do not print equality if the display precision would hide a threshold crossing.
+            string factor = Math.Round(a, 2) == StructureData.BucklingLimit && a != StructureData.BucklingLimit
+                ? (Data.Buckles ? "αcr < 1" : "αcr > 1") : $"αcr = {a:0.0#}";
+            e.Display.Draw2dText(factor, Color.White, new Point2d(tx, y0 + 76 * dpi), false, fb, "Arial Black");
+            e.Display.Draw2dText(verdict, stabilityColor, new Point2d(tx, y0 + 124 * dpi), false, fs, "Consolas");
             e.Display.Draw2dText("≥ 10 first order  ·  1-10 second order", Color.FromArgb(200, 200, 205),
                 new Point2d(tx, y0 + 152 * dpi), false, fs, "Consolas");
             e.Display.Draw2dText("≤ 1 buckles below the ULS loads", Color.FromArgb(200, 200, 205),
                 new Point2d(tx, y0 + 176 * dpi), false, fs, "Consolas");
             e.Display.Draw2dText(string.Format("mode shape normalised  ·  shown x{0:0.##}", Data.Scale), Color.FromArgb(160, 160, 168),
                 new Point2d(tx, y0 + 206 * dpi), false, fs, "Consolas");
+            DrawCounts(e, tx, y0 + 234 * dpi, fs, dpi);
         }
 
         /// <summary>Legend title shrunk to fit the panel width (long stage/iteration titles).</summary>
@@ -440,15 +547,42 @@ namespace RhinoAlmondBridge
         private void DrawOffLegend(DrawEventArgs e, float dpi, int shown, int n)
         {
             var vp = e.Viewport.Bounds;
-            int w = (int)(380 * dpi), h = (int)(150 * dpi);
+            int w = (int)(380 * dpi), h = (int)((Data.Counts == null ? 150 : 192) * dpi);
             int x0 = vp.Width - w - (int)(30 * dpi), y0 = (int)(30 * dpi), tx = x0 + (int)(24 * dpi);
             int fs = Math.Max(10, (int)(16 * dpi)), fb = Math.Max(14, (int)(30 * dpi));
             e.Display.Draw2dRectangle(new Rectangle(x0, y0, w, h), Color.FromArgb(0, 0, 0, 0), 0, Color.FromArgb(215, 10, 10, 12));
             e.Display.Draw2dRectangle(new Rectangle(x0, y0, (int)(5 * dpi), h), Color.FromArgb(0, 0, 0, 0), 0, Color.FromArgb(150, 150, 158));
             DrawTitle(e, Color.FromArgb(150, 150, 158), tx, y0 + 18 * dpi, w - (int)(40 * dpi), fs);
             e.Display.Draw2dText("PHYSICS OFF", Color.White, new Point2d(tx, y0 + 50 * dpi), false, fb, "Arial Black");
-            e.Display.Draw2dText(string.Format("geometry only  ·  {0}/{1} members", shown, n), Color.FromArgb(200, 200, 205),
+            e.Display.Draw2dText($"geometry only  ·  {shown}/{n} elements", Color.FromArgb(200, 200, 205),
                 new Point2d(tx, y0 + 100 * dpi), false, fs, "Consolas");
+            DrawCounts(e, tx, y0 + 130 * dpi, fs, dpi);
+        }
+
+        private string Disp(double millimeters)
+        {
+            return millimeters.ToString(Data.Engine == "native" ? "G6" : "0.0", CultureInfo.InvariantCulture);
+        }
+
+        private static void DrawBadge(DrawEventArgs e, (string Text, Color Accent) badge, int right, double y, float dpi)
+        {
+            const string font = "Arial Black";
+            int size = Math.Max(10, (int)(20 * dpi));
+            var bounds = e.Display.Measure2dText(badge.Text, Point2d.Origin, false, 0, size, font);
+            e.Display.Draw2dText(badge.Text, badge.Accent, new Point2d(right - bounds.Width, y), false, size, font);
+        }
+
+        private void DrawCounts(DrawEventArgs e, int x, double y, int size, float dpi)
+        {
+            if (Data.Counts is not StructureCounts counts)
+            {
+                return;
+            }
+            string N(int? count) => count?.ToString(CultureInfo.InvariantCulture) ?? "—";
+            var color = Color.FromArgb(200, 200, 205);
+            e.Display.Draw2dText($"inputs {N(counts.InputObjects)}  ·  members {N(counts.Members)}  ·  supports {N(counts.Supports)}",
+                color, new Point2d(x, y), false, size, "Consolas");
+            e.Display.Draw2dText($"solver elements {N(counts.SolverElements)}", color, new Point2d(x, y + 22 * dpi), false, size, "Consolas");
         }
 
         private static double[] Lerp(double[] a, double[] b, double t) =>

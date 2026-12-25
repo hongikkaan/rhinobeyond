@@ -23,7 +23,7 @@ BRIDGE_INPUTS = {
     "LICENSE", "THIRD-PARTY-NOTICES.md", "pyproject.toml", "uv.lock",
     "src/rhp/build.ps1", "src/rhp/tools/build_archive_bundle.py",
     "src/mcp/__init__.py", "src/mcp/instruction_text.py", "src/mcp/paths.py",
-    "src/mcp/metadata_policy.json", "src/mcp/features/modeling/PlanSection/PlanSection.py",
+    "src/mcp/features/modeling/PlanSection/PlanSection.py",
     "src/mcp/profiles/material/manifest.json", "asset/drawing/DrawingAssetfiles/manifest.json",
     *(f"src/mcp/features/assets/{name}" for name in (
         "__init__.py", "asset_repository.py", "asset_passport.py",

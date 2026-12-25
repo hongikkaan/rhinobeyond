@@ -57,6 +57,7 @@ button:disabled { opacity: .5; cursor: default; }
 .verdict[data-state="fail"] { box-shadow: inset 3px 0 var(--fail); }
 .verdict[data-state="pass"] strong { color: var(--ok); }
 .verdict[data-state="fail"] strong { color: var(--fail); }
+#sum-alpha[data-state="fail"] { color: var(--fail); }
 .verdict[data-state="indicative"] { box-shadow: inset 3px 0 var(--warn); }
 .verdict[data-state="indicative"] strong { color: var(--warn); }
 
