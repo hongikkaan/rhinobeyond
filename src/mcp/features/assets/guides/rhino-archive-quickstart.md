@@ -45,8 +45,8 @@ Choose **Structure** from the Almond menu, or run **AlmondStructure** (the older
 
 - loads: total load, floor area loads (imposed and build-up), placed Almond models, self-weight;
 - EN 1990 load combinations from the selected design code (Eurocode recommended values by default; National Annex profiles can be added);
-- rigid or simple (pinned beam end) connections, and per-curve `almond:release`;
-- per-curve sections with `almond:section` user text (`rect 300x640`, `box 200x300x8`, `chs 114.3x4`, mm unless a unit follows); otherwise inferred, or CHS 114.3 × 4;
+- rigid or simple (pinned beam end) connections, and per-curve `release`;
+- per-curve sections with `section` user text (`rect 300x640`, `box 200x300x8`, `chs 114.3x4`, mm unless a unit follows); otherwise inferred, or CHS 114.3 × 4;
 - stability: alpha-cr, sway imperfections and P-Delta second-order analysis below 10;
 - EN 1993-1-1 steel member checks: section class, buckling curves by fabrication, flexural buckling with Annex B interaction;
 - the deflected shape or first buckling mode in the viewport, and every member, support and combination in the **Almond Results** panel (`AlmondResults`), with CSV export.
@@ -60,7 +60,7 @@ Results are snapshots, not live monitoring. This is design-stage screening of th
 
 ## Optional AI/MCP workflow
 
-Use the daily installation's isolated MCP runtime as described in [Codex/CoS connection setup](../../../../cos/EXTERNAL_CLIENTS.md). In Rhino, run `almondconnect`, then select the saved document from the client's connection tools. `almonddisconnect` releases that connection without saving or closing Rhino.
+Use the daily installation's isolated MCP runtime as described in [beyond connection setup](../../../../beyond/SPEC.md#codex와-외부-mcp-클라이언트-사용). In Rhino, run `almondconnect`, then select the saved document from the client's connection tools. `almonddisconnect` releases that connection without saving or closing Rhino.
 The old port-5000 listener and standalone server start/stop commands are removed from this fork. Browsing the archive itself does not require an MCP connection.
 
 ## Troubleshooting

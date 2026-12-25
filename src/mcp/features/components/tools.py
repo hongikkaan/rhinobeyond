@@ -1,11 +1,11 @@
 """Component MCP tools; register explicitly with the current server context."""
-from almond_mcp.tool_response import error_payload, mcp_error_result
+from almond_mcp.tool_response import error_payload
 from almond_mcp.features.components.public_contract import holon_output
+from almond_mcp.features.context.object_inputs import DictionaryFilter
 from almond_mcp.query_output import query_output, validate_field_groups
 from almond_mcp.features.components.output import GROUPS, project
 from almond_mcp.managed_paths import bound_model_path
-from almond_mcp.output_contracts import public_output_schema
-from almond_mcp.instruction_text import tool_instruction, read_instruction
+from almond_mcp.tool_declarations import public_tool
 from pydantic import StrictBool, StrictInt
 from typing import Literal
 import json
@@ -24,7 +24,7 @@ def send_component_request(send, request: dict) -> dict:
         if not isinstance(rhino_context, dict) or rhino_context.get("status") != "success":
             raise ValueError("Could not inspect the bound Rhino document.")
         if rhino_context.get("capabilities", {}).get("design_components") != 1:
-            raise ValueError(read_instruction(__file__, 'response-566'))
+            raise ValueError('Load a Bridge with design_components=1 before registering Holons.')
         if rhino_context.get("capabilities", {}).get("component_registry") != 2:
             raise ValueError("Load a Bridge with component_registry=2 before using object-free Component registration.")
         if (request.get("action") == "upsert" and request.get("object_ids") is None
@@ -62,8 +62,7 @@ def register(mcp, context):
             "component_id", "rhino_group_id", "status", "availability", "object_count", "live_verified",
         ) if key in component}
 
-    @mcp.tool(name='scene_13-upsert_holon', output_schema=public_output_schema('upsert_ontological_holon', wrapped=True))
-    @tool_instruction(__file__, 'upsert_ontological_holon')
+    @public_tool(mcp)
     @holon_output
     def upsert_ontological_holon(
         name: str,
@@ -84,9 +83,7 @@ def register(mcp, context):
         except Exception as exc:
             return component_error(exc)
 
-    @mcp.tool(name='scene_05-get_holon', annotations={'readOnlyHint': True, 'destructiveHint': False}, output_schema=public_output_schema('get_ontological_holon', wrapped=True))
-    @mcp_error_result
-    @tool_instruction(__file__, 'get_ontological_holon')
+    @public_tool(mcp, annotations={'readOnlyHint': True, 'destructiveHint': False}, errors=True)
     @query_output
     @holon_output
     def get_ontological_holon(holon_id: str, live: bool = False, include_ids: StrictBool = False,
@@ -105,8 +102,7 @@ def register(mcp, context):
         except Exception as exc:
             return json.dumps(project(json.loads(component_error(exc)), field_groups))
 
-    @mcp.tool(name='scene_08-list_holons', annotations={'readOnlyHint': True, 'destructiveHint': False}, output_schema=public_output_schema('list_ontological_holons', wrapped=True))
-    @tool_instruction(__file__, 'list_ontological_holons')
+    @public_tool(mcp, annotations={'readOnlyHint': True, 'destructiveHint': False})
     @query_output
     @holon_output
     def list_ontological_holons(expected_model_path: str = "", include_ids: StrictBool = False,
@@ -120,8 +116,7 @@ def register(mcp, context):
         except Exception as exc:
             return json.dumps(project(json.loads(component_error(exc)), field_groups))
 
-    @mcp.tool(name='scene_11-sync_holon', output_schema=public_output_schema('sync_ontological_holon', wrapped=True))
-    @tool_instruction(__file__, 'sync_ontological_holon')
+    @public_tool(mcp)
     @holon_output
     def sync_ontological_holon(holon_id: str = "", expected_model_path: str = "", rhino_group_id: str = "",
                               holon_ids: list[str] | None = None, scene_id: str = "") -> str:
@@ -150,8 +145,7 @@ def register(mcp, context):
         except Exception as exc:
             return component_error(exc)
 
-    @mcp.tool(name='scene_09-remove_holon', annotations={'destructiveHint': False}, output_schema=public_output_schema('remove_ontological_holon', wrapped=True))
-    @tool_instruction(__file__, 'remove_ontological_holon')
+    @public_tool(mcp, annotations={'destructiveHint': False})
     @holon_output
     def remove_ontological_holon(holon_id: str) -> str:
         try:
@@ -193,7 +187,7 @@ def register(mcp, context):
             if not isinstance(rhino_context, dict) or rhino_context.get("status") != "success":
                 raise ValueError("Could not inspect the bound Rhino document.")
             if rhino_context.get("capabilities", {}).get("component_operations") != 1:
-                raise ValueError(read_instruction(__file__, 'response-571'))
+                raise ValueError('Load a Bridge with component_operations=1 before using Holon helpers.')
             if action == "intersections" and rhino_context.get("capabilities", {}).get("intersection_queries") != 1:
                 raise ValueError("Load a Bridge with intersection_queries=1 before inspecting Meshes or block occurrences.")
         except Exception as exc:
@@ -214,17 +208,17 @@ def register(mcp, context):
                                "message": str(exc), "requires_reconciliation": uncertainty,
                                "mutation_applied": None if uncertainty else False})
 
-    @mcp.tool(name='intersect_02-resolve', output_schema=public_output_schema('resolve_object_intersection', wrapped=False))
-    @tool_instruction(__file__, 'resolve_object_intersection')
+    @public_tool(mcp)
     def resolve_object_intersection(object_ids: list[str] | None = None, include_block: StrictBool = False,
-                                    review_id: str = "", choice: StrictInt | Literal["skip"] | None = None):
-        return intersection_workflow.execute(object_ids, include_block, review_id, choice)
+                                    review_id: str = "", choice: StrictInt | Literal["skip"] | None = None,
+                                    user_text: list[dict] | None = None,
+                                    user_dictionary: DictionaryFilter | None = None):
+        return intersection_workflow.execute(object_ids, include_block, review_id, choice, user_text, user_dictionary)
 
-    @mcp.tool(name='scene_03-focus_holons', annotations={'destructiveHint': False}, output_schema=public_output_schema('focus_holons', wrapped=True))
-    @tool_instruction(__file__, 'focus_holons')
+    @public_tool(mcp, annotations={'destructiveHint': False})
     @holon_output
-    def focus_holons(holon_ids: list[str], expected_model_path: str = "") -> str:
-        return _component_operation_bridge("focus", expected_model_path, holon_ids)
+    def focus_holons(holon_ids: list[str]) -> str:
+        return _component_operation_bridge("focus", "", holon_ids)
 
     return {
         "upsert_ontological_holon": upsert_ontological_holon,

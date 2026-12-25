@@ -1,15 +1,13 @@
 """Egress tool registration using the shared construction library."""
 from almond_mcp.tool_response import error_payload
-from almond_mcp.output_contracts import public_output_schema
-from almond_mcp.instruction_text import tool_instruction, read_instruction
+from almond_mcp.tool_declarations import public_tool
 import json
 from .inputs import validate_inputs
 
 
 def register(mcp, context):
     """Register egress checks and return the server compatibility exports."""
-    @mcp.tool(name='analysis_01-check_egress', output_schema=public_output_schema('check_egress', wrapped=True))
-    @tool_instruction(__file__, 'check_egress')
+    @public_tool(mcp)
     def check_egress(
         plate_bounds_mm: list[float],
         exits: list[dict],
@@ -99,8 +97,8 @@ def register(mcp, context):
             worst = max(travel_distances_m)
             basis = "business limits (IBC-typical)"
             if occupancy != "business":
-                basis += read_instruction(__file__, 'response-651').format(occupancy)
-                warnings.append(read_instruction(__file__, 'response-656').format(occupancy))
+                basis += '; no {0}-specific limit in the library - verify'.format(occupancy)
+                warnings.append("Travel-distance limit uses business values for '{0}' occupancy; verify the governing code.".format(occupancy))
             add("max_travel_distance_m", limit, round(worst, 1), worst <= limit, basis)
 
         # 5. dead-end corridor

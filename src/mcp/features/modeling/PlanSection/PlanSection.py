@@ -15,9 +15,11 @@ from System.Collections.Generic import List, IEnumerable
 G = R.Geometry
 D = R.DocObjects
 CLIP_LAYER = 'setting::clipping::Section'
-SECTION_LAYER = 'Drawing::Section'
-HATCH_LAYER = 'Drawing::Hatch'
-ELEVATION_LAYER = 'Drawing::Elevation'
+DRAWING_ROOT = 'D::PlanSection'
+LEGACY_DRAWING_ROOT = 'Drawing'
+SECTION_LAYER = DRAWING_ROOT+'::Section'
+HATCH_LAYER = DRAWING_ROOT+'::Hatch'
+ELEVATION_LAYER = DRAWING_ROOT+'::Elevation'
 OWNER = 'PlanSection/2'
 ATTACHMENT_SCOPE_KEY = 'ps:include_attachments'
 try:
@@ -221,7 +223,7 @@ def set_dictionary_field(dictionary, key, value):
     return dictionary.Set(key, value)
 
 
-def apply_source_metadata(attributes, agreed, floor):
+def apply_source_metadata(attributes, agreed):
     attributes.Name = agreed['name']
     for key, value in agreed['user_text'].items():
         if attributes.SetUserString(key, value) is False:
@@ -229,8 +231,6 @@ def apply_source_metadata(attributes, agreed, floor):
     for key, value in agreed['dictionary'].items():
         if set_dictionary_field(attributes.UserDictionary, key, value) is False:
             raise ValueError('Cannot inherit source dictionary key: '+key)
-    if attributes.UserDictionary.Set('Floor', floor) is False:
-        raise ValueError('Cannot set drawing Floor')
     # The marker is discarded by output_attributes; arbitrary user strings remain excluded.
     if attributes.SetUserString('ps:inherited_keys', json.dumps(sorted(agreed['user_text']))) is False:
         raise ValueError('Cannot record inherited user text keys')
@@ -304,8 +304,9 @@ def resolved_attributes(doc, original, parents=()):
     source = section.SectionAttributesSource
     if source == D.ObjectSectionAttributesSource.FromSectioner:
         raise ValueError('SectionStyle FromSectioner is not supported on source layer '+doc.Layers[original.LayerIndex].FullPath)
-    style = (section.GetCustomSectionStyle() if source == D.ObjectSectionAttributesSource.FromObject
-             else doc.Layers[section.LayerIndex].GetCustomSectionStyle())
+    style = section.GetCustomSectionStyle() if source == D.ObjectSectionAttributesSource.FromObject else None
+    if style is None:
+        style = doc.Layers[section.LayerIndex].GetCustomSectionStyle()
     if style is not None:
         style = D.SectionStyle(style)
         if style.HatchIndex != R.RhinoMath.UnsetIntIndex:
@@ -527,12 +528,15 @@ def output(geo, attrs, role, contributors=None):
 def dispose_drawing_items(items, retained=()):
     """Release generated geometry replaced at a stage boundary; keep shared aliases."""
     keep = set(id(item['geometry']) for item in retained)
+    errors = []
     for item in items:
         geometry = item['geometry']
         identity = id(geometry)
         if identity not in keep:
             keep.add(identity)
-            geometry.Dispose()
+            try: geometry.Dispose()
+            except Exception as error: errors.append(str(error))
+    if errors: raise ValueError('Geometry cleanup failed: '+' / '.join(errors))
 
 
 def intersect(geo, plane, tol):
@@ -803,12 +807,19 @@ def sections(doc, records, plane, hatch_on, progress=None):
             if split:
                 for geo in pieces: geo.Dispose()
     results = []
+    def checkpoint(stage):
+        try:
+            progress(stage)
+        except DrawingCancelled:
+            # generate() cannot take ownership until sections() returns.
+            dispose_drawing_items(results)
+            raise
     # Python 3 cannot order absent custom styles (None) against numeric CRCs.
     # Tag values only for sorting; keep grouping and stored style keys unchanged.
     for key, group in sorted(groups.items(),
                              key=lambda item: tuple((v is not None, v) for v in item[0])):
         layer = key[0]
-        if progress: progress('union '+doc.Layers[layer].FullPath+' ('+str(len(group['regions']))+' regions)')
+        if progress: checkpoint('union '+doc.Layers[layer].FullPath+' ('+str(len(group['regions']))+' regions)')
         regions = planar_union(group['regions'], plane, tol)
         region_sources = section_region_contributors(regions, group['region_sources'],
                                                      group['contributors'], plane, tol)
@@ -841,7 +852,7 @@ def sections(doc, records, plane, hatch_on, progress=None):
                                                        plane, tol)
             boundaries = [region_boundaries(region, tol, doc.ModelAngleToleranceRadians,
                                            doc.ModelAbsoluteTolerance) for region in fill]
-        if progress: progress('hatch '+doc.Layers[layer].FullPath)
+        if progress: checkpoint('hatch '+doc.Layers[layer].FullPath)
         patterns = []
         if str(style.BackgroundFillMode) == 'SolidColor':
             patterns.append((hatch_pattern(doc, -1).Index, 0., 1.,
@@ -873,7 +884,8 @@ def sections(doc, records, plane, hatch_on, progress=None):
     return results
 
 
-def elevations(doc, records, plane, depth, near_width, far_width, near_dark, far_dark, profile=None):
+def elevations(doc, records, plane, depth, near_width, far_width, near_dark, far_dark, profile=None,
+               cancellation_token=None):
     tol = doc.ModelAbsoluteTolerance
     if depth == 0:
         return []
@@ -913,7 +925,16 @@ def elevations(doc, records, plane, depth, near_width, far_width, near_dark, far
                 raise ValueError('HLD rejected geometry: '+record['source'])
         watch = System.Diagnostics.Stopwatch.StartNew() if profile is not None else None
         # Parallel HLD can change visible segments between identical runs.
-        hld = G.HiddenLineDrawing.Compute(parameters, False)
+        if cancellation_token is None:
+            hld = G.HiddenLineDrawing.Compute(parameters, False)
+        else:
+            if cancellation_token.IsCancellationRequested: raise DrawingCancelled()
+            try:
+                hld = G.HiddenLineDrawing.Compute(parameters, False, None, cancellation_token)
+            except System.OperationCanceledException:
+                if cancellation_token.IsCancellationRequested: raise DrawingCancelled()
+                raise
+            if cancellation_token.IsCancellationRequested: raise DrawingCancelled()
         if watch is not None:
             profile['hld_compute_seconds'] = watch.Elapsed.TotalSeconds
         if hld is None:
@@ -1186,7 +1207,7 @@ def cleanup_elevations(doc, items, plane=G.Plane.WorldXY, small_details=True):
 
 def generate(doc, cp, hatch=True, elevation=True, target=None,
              near_width=.09, far_width=.04, near_dark=80., far_dark=45., progress=None, place=True,
-             small_details=True, profile=None, model_cache=None, attached_model=None):
+             small_details=True, profile=None, model_cache=None, attached_model=None, cancellation_token=None):
     validate_options(near_width, far_width, near_dark, far_dark)
     clip = read_clip(doc, cp, target)
     clip['elevation'] = elevation
@@ -1210,7 +1231,7 @@ def generate(doc, cp, hatch=True, elevation=True, target=None,
         if elevation:
             if progress: progress('elevation')
             items.extend(elevations(doc, records, clip['plane'], clip['depth'],
-                                    near_width, far_width, near_dark, far_dark, profile))
+                                    near_width, far_width, near_dark, far_dark, profile, cancellation_token))
         if progress: progress('overlaps')
         previous, items = items, deduplicate(items, doc.ModelAbsoluteTolerance, section_tolerance(doc))
         dispose_drawing_items(previous, items)
@@ -1223,7 +1244,7 @@ def generate(doc, cp, hatch=True, elevation=True, target=None,
         conflicts = {}
         for item in items:
             agreed = consensus_metadata(list(item.get('contributors', {}).items()))
-            apply_source_metadata(item['attributes'], agreed, cp.Name or '')
+            apply_source_metadata(item['attributes'], agreed)
             for conflict in agreed['conflicts']:
                 key = (item['role'], conflict['field'], tuple(conflict['sources']))
                 conflicts[key] = dict(role=item['role'], field=conflict['field'],
@@ -1250,8 +1271,13 @@ def generate(doc, cp, hatch=True, elevation=True, target=None,
 
 
 def drawing_objects(doc, cp):
-    index = doc.Layers.FindByFullPath('Drawing', -1)
-    text = doc.Layers[index].GetUserString('ps:clip:'+str(cp.Id)) if index >= 0 else None
+    key = 'ps:clip:'+str(cp.Id)
+    text = None
+    for path in (DRAWING_ROOT, LEGACY_DRAWING_ROOT):
+        index = doc.Layers.FindByFullPath(path, -1)
+        if index >= 0:
+            text = doc.Layers[index].GetUserString(key)
+            if text is not None: break
     ids = set(System.Guid(value) for value in json.loads(text or '[]'))
     return [o for o in objects(doc) if not o.IsReference and (o.Id in ids
             or (o.Attributes.GetUserString('ps:generator') == OWNER
@@ -1289,7 +1315,7 @@ def saved_include_attachments(existing):
     return 'true' in scopes
 
 
-def output_attributes(original, role=None):
+def output_attributes(original, role=None, section_width_source='source'):
     attrs = original.Duplicate()
     selected = ['ps:source_layer', 'ps:placement', ATTACHMENT_SCOPE_KEY]
     inherited = attrs.GetUserString('ps:inherited_keys')
@@ -1299,13 +1325,15 @@ def output_attributes(original, role=None):
     attrs.DeleteAllUserStrings()
     # Elevation already carries the distance-interpolated object print style.
     # Do not replace it at the final Document/Files output boundary.
-    if role == 'section':
-        attrs.PlotColorSource = D.ObjectPlotColorSource.PlotColorFromLayer
-        attrs.PlotWeightSource = D.ObjectPlotWeightSource.PlotWeightFromLayer
-    elif role == 'hatch':
+    if role in ('section', 'elevation', 'hatch'):
         attrs.ColorSource = D.ObjectColorSource.ColorFromLayer
+    if role in ('section', 'hatch'):
         attrs.PlotColorSource = D.ObjectPlotColorSource.PlotColorFromLayer
+    if role == 'hatch' or (role == 'section' and section_width_source == 'output_layer'):
         attrs.PlotWeightSource = D.ObjectPlotWeightSource.PlotWeightFromLayer
+    elif role == 'section':
+        # Generation already resolved the effective source width, including ByParent.
+        attrs.PlotWeightSource = D.ObjectPlotWeightSource.PlotWeightFromObject
     for key, value in values:
         if value is not None: attrs.SetUserString(key, value)
     return attrs
@@ -1315,6 +1343,10 @@ class DrawingMutationError(ValueError):
     def __init__(self, message, recovery):
         ValueError.__init__(self, message)
         self.recovery = recovery
+
+
+class DrawingCancelled(Exception):
+    """Cancellation observed before entering a document mutation."""
 
 
 class DrawingRecovery:
@@ -1362,14 +1394,14 @@ class DrawingRecovery:
 
 
 def save_drawing_registry(doc, cp, value, recovery=None):
-    index = local_output_layer(doc, 'Drawing', recovery)
+    index = local_output_layer(doc, DRAWING_ROOT, recovery)
     layer = doc.Layers[index]
     layer.EnsurePrivateCopy()  # Keep the pre-edit layer available to native Undo.
     key = 'ps:clip:'+str(cp.Id)
     previous = layer.GetUserString(key)
     if not layer.SetUserString(key, value): raise ValueError('Cannot set drawing ownership')
     if not doc.Layers.Modify(layer, index, True):
-        raise ValueError('Cannot save drawing ownership on Drawing layer')
+        raise ValueError('Cannot save PlanSection drawing ownership')
     return previous
 
 
@@ -1395,9 +1427,24 @@ def local_output_layer(doc, path, recovery=None):
     return index
 
 
-def configure_hatch_layer(layer):
-    layer.Color = layer.PlotColor = Color.FromArgb(26, 26, 26)
-    layer.PlotWeight = -1.0  # Rhino No Print
+def configure_output_layer(layer, role, new):
+    colors = {'section': (255, 165, 0), 'elevation': (144, 238, 144), 'hatch': (64, 64, 64)}
+    layer.Color = Color.FromArgb(*colors[role])
+    if role == 'section':
+        layer.PlotColor = Color.FromArgb(0, 0, 0)
+    elif role == 'hatch':
+        layer.PlotColor = layer.Color
+        if new: layer.PlotWeight = 0.0  # Rhino default print width.
+
+
+def effective_output_width(doc, item, section_width_source):
+    role = item['role']
+    if role == 'hatch' or (role == 'section' and section_width_source == 'output_layer'):
+        index = doc.Layers.FindByFullPath(output_layer(role), -1)
+        if index >= 0 and not doc.Layers[index].IsReference:
+            return doc.Layers[index].PlotWeight
+        return 0.0  # Same default as a newly created output layer.
+    return item['attributes'].PlotWeight
 
 
 @contextmanager
@@ -1422,7 +1469,7 @@ def model_output_view(doc, model_view):
                 raise ValueError('Cannot restore the previously active layout detail')
 
 
-def bake(doc, cp, drawing, target=None):
+def bake(doc, cp, drawing, target=None, is_cancelled=None):
     model_views = doc.Views.GetViewList(True, False)
     if not model_views:
         raise ValueError('An existing model viewport is required for drawing output')
@@ -1431,19 +1478,22 @@ def bake(doc, cp, drawing, target=None):
     original = cp.Attributes.Duplicate()
     recovery = DrawingRecovery()
     added_patterns = []
+    if is_cancelled and is_cancelled(): raise DrawingCancelled()
     try:
-        layers = {role: local_output_layer(doc, output_layer(role), recovery)
-                  for role in set(i['role'] for i in drawing['objects'])}
-        if 'hatch' in layers:
-            index = layers['hatch']
+        layers = {}
+        for role in sorted(set(i['role'] for i in drawing['objects'])):
+            path = output_layer(role)
+            new = doc.Layers.FindByFullPath(path, -1) < 0
+            index = layers[role] = local_output_layer(doc, path, recovery)
             layer = doc.Layers[index]
             layer.EnsurePrivateCopy()
-            configure_hatch_layer(layer)
+            configure_output_layer(layer, role, new)
             if not doc.Layers.Modify(layer, index, True):
-                raise ValueError('Cannot configure hatch output layer')
+                raise ValueError('Cannot configure output layer: '+path)
         with model_output_view(doc, model_views[0]):
             for item in drawing['objects']:
-                attrs = output_attributes(item['attributes'], item['role'])
+                attrs = output_attributes(item['attributes'], item['role'],
+                                          drawing.get('section_width_source', 'source'))
                 attrs.LayerIndex = layers[item['role']]
                 attrs.Space = D.ActiveSpace.ModelSpace
                 attrs.ViewportId = System.Guid.Empty
@@ -1561,7 +1611,7 @@ def move_drawing(drawing, source, target):
         write_saved_plane(item['attributes'], 'ps:placement', placement_plane(source, target.Origin))
 
 
-def reposition_drawing(doc, cp, target=None):
+def reposition_drawing(doc, cp, target=None, is_cancelled=None, result=None):
     """Translate existing horizontal output in XYZ; retain IDs and user edits."""
     existing = drawing_objects(doc, cp)
     if not existing: raise ValueError('No generated drawing to move')
@@ -1582,6 +1632,8 @@ def reposition_drawing(doc, cp, target=None):
             prepared.append((obj.Id, before, obj.Attributes.Duplicate(), after))
             if not after.Transform(transform) or not after.IsValid:
                 raise ValueError('Invalid drawing geometry after move')
+        if is_cancelled and is_cancelled(): return False
+        if result is not None: result['mutation_state'] = 'unknown'
         for guid, before, attrs_before, after in prepared:
             changed.append((guid, before, attrs_before))
             if not doc.Objects.Replace(guid, after, True): raise ValueError('Cannot move drawing object '+str(guid))
@@ -1595,7 +1647,7 @@ def reposition_drawing(doc, cp, target=None):
             write_saved_plane(attrs, 'draft_plane', target)
             if not doc.Objects.ModifyAttributes(cp.Id, attrs, True): raise ValueError('Cannot save draft_plane')
         ids = [str(entry[0]) for entry in prepared]
-        save_drawing_registry(doc, cp, json.dumps(ids), recovery)
+        if result is not None: result['object_ids'] = ids
         return target, ids
     except Exception as error:
         for guid, geo, attrs in reversed(changed):
@@ -1606,10 +1658,16 @@ def reposition_drawing(doc, cp, target=None):
             recovery.attempt('clipping_attributes', cp.Id,
                              lambda: doc.Objects.ModifyAttributes(cp.Id, original_cp, True))
         recovery.restore_layers(doc)
-        raise recovery.failure(error)
+        failure = recovery.failure(error)
+        if result is not None:
+            result.update(error=str(failure), recovery=failure.recovery)
+        raise failure
     finally:
-        for guid, before, attrs_before, after in prepared:
-            before.Dispose(); after.Dispose()
+        try:
+            dispose_drawing_items(dict(geometry=geo) for guid, before, attrs, after in prepared for geo in (before, after))
+        except Exception as error:
+            if result is not None: result['cleanup_error'] = str(error)
+            raise
 
 
 def export_path(folder, name, extension):
@@ -1646,7 +1704,8 @@ def export_drawing(doc, drawing, folder, name):
                 model.Linetypes.Add(original)
                 linetypes[index] = model.Linetypes.FindId(original.Id).Index
             return linetypes[index]
-        def layer(path):
+        def layer(role):
+            path = output_layer(role)
             if path in layers: return layers[path]
             parent = System.Guid.Empty
             for end, part in enumerate(path.split('::'), 1):
@@ -1656,19 +1715,21 @@ def export_drawing(doc, drawing, folder, name):
                     copied.Name, copied.ParentLayerId = part, parent
                     # Preserve local drawing-layer print settings (hatches are ByLayer).
                     index = doc.Layers.FindByFullPath('::'.join(path.split('::')[:end]), -1)
-                    if index >= 0 and not doc.Layers[index].IsReference:
+                    local = index >= 0 and not doc.Layers[index].IsReference
+                    if local:
                         original = doc.Layers[index]
                         copied.Color, copied.PlotColor, copied.PlotWeight = original.Color, original.PlotColor, original.PlotWeight
-                    if '::'.join(path.split('::')[:end]) == HATCH_LAYER:
-                        configure_hatch_layer(copied)
+                    if end == len(path.split('::')):
+                        configure_output_layer(copied, role, not local)
                     model.Layers.Add(copied)
                     found = model.Layers.FindName(part, parent)
                 parent = found.Id
             layers[path] = found.Index
             return found.Index
         for item in drawing['objects']:
-            attrs = output_attributes(item['attributes'], item['role'])
-            attrs.LayerIndex = layer(output_layer(item['role']))
+            attrs = output_attributes(item['attributes'], item['role'],
+                                          drawing.get('section_width_source', 'source'))
+            attrs.LayerIndex = layer(item['role'])
             attrs.LinetypeIndex = linetype(attrs.LinetypeIndex)
             style = attrs.GetCustomSectionStyle()
             if style is not None and style.HatchIndex != R.RhinoMath.UnsetIntIndex:
@@ -1715,27 +1776,30 @@ def export_pdf(doc, drawing, folder, name, paper, scale):
         raise ValueError('PDF requires a standard model unit system')
     units = R.RhinoMath.UnitScale(R.UnitSystem.Millimeters, doc.ModelUnitSystem)
     half_w, half_h = [v*scale*units/2. for v in paper]
-    kept = []
+    kept, widths = [], []
+    section_width_source = drawing.get('section_width_source', 'source')
     for item in drawing['objects']:
         bounds = item['geometry'].GetBoundingBox(True)
-        pad = max(.18, item['attributes'].PlotWeight)*scale*units
+        width = effective_output_width(doc, item, section_width_source)
+        pad = max(.18, width)*scale*units
         if (bounds.Max.X < -half_w-pad or bounds.Min.X > half_w+pad or
                 bounds.Max.Y < -half_h-pad or bounds.Min.Y > half_h+pad): continue
         attrs = item['attributes'].Duplicate()
         attrs.DeleteAllUserStrings()  # Provenance is large and has no printed content.
         kept.append(output(item['geometry'], attrs, item['role']))
+        if width > 0: widths.append(width)
     if not kept: raise ValueError('No drawing geometry inside the PDF paper window')
     work = tempfile.mkdtemp(prefix='PlanSection-pdf-')
     temporary = os.path.join(folder, str(System.Guid.NewGuid())+'.tmp.pdf')
     target, viewport, settings = None, None, None
     try:
-        path3dm = export_drawing(doc, dict(objects=kept), work, 'drawing')
+        path3dm = export_drawing(doc, dict(objects=kept, section_width_source=section_width_source), work, 'drawing')
         target = R.RhinoDoc.OpenHeadless(path3dm)
         if target is None: raise ValueError('Cannot open temporary PDF drawing')
         viewport = R.Display.RhinoViewport()
         # Native capture clamps strokes to one dot. Keep even the thinnest print
         # width; vector output does not allocate a page-sized bitmap.
-        dot_mm = min([.01]+[i['attributes'].PlotWeight for i in kept if i['attributes'].PlotWeight > 0])
+        dot_mm = min([.01]+widths)
         size = Size(int(round(paper[0]/dot_mm)), int(round(paper[1]/dot_mm)))
         if size.Width <= 0 or size.Height <= 0: raise ValueError('PDF paper is too small')
         viewport.Size = size
@@ -1882,7 +1946,7 @@ def default_options(operation='Create'):
     modes = {'Create': 'Document', 'Update': 'Update', 'Move': 'Placement', 'PDF': 'PDF'}
     if operation not in modes: raise ValueError('Expected Create, Update, Move or PDF')
     return dict(mode=modes[operation], hatch=True, elevation=True, pick=False, small_details=True,
-                near_width=.09, far_width=.04, near_dark=80., far_dark=45.)
+                near_width=.09, far_width=.04, near_dark=80., far_dark=45., section_width_source='source')
 
 
 def get_options(operation='Create'):
@@ -1904,6 +1968,7 @@ def get_options(operation='Create'):
                 if key.endswith('width') else R.Input.Custom.OptionDouble(values[key], 0., 100.))
                for name, key in zip(('NearWidth','FarWidth','NearDark','FarDark'), keys)]
     modes = ['Document', 'Files']
+    width_sources = ('source', 'output_layer')
     getter = R.Input.Custom.GetOption()
     getter.SetCommandPrompt('PlanSection options: change any option or Enter to run (width mm, darkness 0-100%)')
     getter.AcceptNothing(True)
@@ -1912,12 +1977,16 @@ def get_options(operation='Create'):
             getter.ClearCommandOptions()
             mode_index = (getter.AddOptionList('Output', modes, modes.index(values['mode']))
                           if operation == 'Create' else None)
+            width_index = getter.AddOptionList('SectionWidthSource', ['Source', 'OutputLayer'],
+                                                width_sources.index(values['section_width_source']))
             for name, key, option in toggles: getter.AddOptionToggle(name, option)
             for name, key, option in numbers: getter.AddOptionDouble(name, option)
             result = getter.Get()
             if result == R.Input.GetResult.Option:
                 if mode_index is not None and getter.OptionIndex() == mode_index:
                     values['mode'] = modes[getter.Option().CurrentListOptionIndex]
+                elif getter.OptionIndex() == width_index:
+                    values['section_width_source'] = width_sources[getter.Option().CurrentListOptionIndex]
                 continue
             if result != R.Input.GetResult.Nothing: return None
             values.update((key, option.CurrentValue) for name, key, option in toggles+numbers)
@@ -1941,6 +2010,7 @@ def process_clipping(doc, cp, options, folder, progress, is_cancelled, model_cac
     near_width, far_width, near_dark, far_dark = [options[key]
         for key in ('near_width','far_width','near_dark','far_dark')]
     drawing = None
+    finished = False
     try:
         observe_attachments = options.get('observe_attachments')
         attached_model = None
@@ -1950,12 +2020,15 @@ def process_clipping(doc, cp, options, folder, progress, is_cancelled, model_cac
             if not attached_model(cp.ReferenceModelSerialNumber):
                 raise ValueError('The reference clipping is no longer attached to the current Worksession')
         if mode == 'Placement':
-            moved = reposition_drawing(doc, cp, target)
+            if is_cancelled(): return 'cancelled'
+            moved = reposition_drawing(doc, cp, target, is_cancelled, result)
             if not moved: return 'cancelled'
             if result is not None:
                 position, ids = moved
-                result.update(draw_plane=plane_data(position), object_ids=ids)
+                result.update(mutation_state='unknown', object_ids=ids)
+                result['draw_plane'] = plane_data(position)
             print('Moved: '+(cp.Name or str(cp.Id)))
+            finished = True
             return 'completed'
         cut = cp.ClippingPlaneGeometry.Plane
         if mode == 'PDF':
@@ -1978,7 +2051,10 @@ def process_clipping(doc, cp, options, folder, progress, is_cancelled, model_cac
         drawing = generate(doc, cp, options['hatch'], options['elevation'], placement,
                            near_width, far_width, near_dark, far_dark, progress, place=not pick,
                            small_details=options['small_details'], model_cache=model_cache,
-                           attached_model=attached_model if include_attachments else None)
+                           attached_model=attached_model if include_attachments else None,
+                           cancellation_token=options.get('cancellation_token'))
+        drawing['section_width_source'] = options.get('section_width_source', 'source')
+        if is_cancelled(): return 'cancelled'
         if pick and drawing['objects']:
             R.RhinoApp.Wait()
             if is_cancelled(): return 'cancelled'
@@ -2002,16 +2078,24 @@ def process_clipping(doc, cp, options, folder, progress, is_cancelled, model_cac
             position = target if pick else drawing['target']
             # All generated document output is horizontal, regardless of the cut axes.
             draw_plane = plane_data(placement_plane(G.Plane.WorldXY, position.Origin))
-            ids = bake(doc, cp, drawing, target)
+            ids = bake(doc, cp, drawing, target, is_cancelled)
             if result is not None:
-                result.update(object_ids=[str(value) for value in ids],
-                              draw_plane=draw_plane, extraction=drawing['extraction'])
+                result.update(mutation_state='unknown', object_ids=[str(value) for value in ids])
+                result.update(draw_plane=draw_plane, extraction=drawing['extraction'])
         if result is not None: result['report'] = drawing['report']
         print('{0}: {1}'.format(cp.Name or cp.Id, drawing['report']))
+        finished = True
         return 'completed'
+    except DrawingMutationError as error:
+        if result is not None: result.update(recovery=error.recovery, error=str(error))
+        raise
     finally:
         if drawing is not None:
-            dispose_drawing_items(drawing['objects'])
+            try: dispose_drawing_items(drawing['objects'])
+            except Exception as error:
+                if result is not None: result['cleanup_error'] = str(error)
+                raise
+        if finished and result is not None: result.pop('mutation_state', None)
 
 
 def run_selected(doc, planes, options, folder=None, targets=None):
@@ -2027,50 +2111,73 @@ def run_selected(doc, planes, options, folder=None, targets=None):
     serial = (doc.BeginUndoRecord('PlanSection')
               if mode != 'PDF' and not doc.CurrentUndoRecordSerialNumber else 0)
     done = 0
-    cancelled = [False]
-    def cancel(sender, event): cancelled[0] = True
+    escape = [False]
+    token = options.get('cancellation_token')
+    def cancel(sender, event): escape[0] = True
+    def stop_reason():
+        if token is not None and token.IsCancellationRequested: return 'deadline'
+        if escape[0]: return 'user'
+        return None
     R.RhinoApp.EscapeKeyPressed += cancel
     def progress(stage):
         print(stage)
         R.RhinoApp.Wait()
-        if cancelled[0]: raise RuntimeError('Cancelled')
+        if stop_reason(): raise DrawingCancelled()
     model_cache = None
+    stopped = None
     try:
         if mode != 'Placement' and len(planes)>1: model_cache = ModelCache(doc)
         for cp in planes:
             R.RhinoApp.Wait()
-            if cancelled[0]: break
+            stopped = stop_reason()
+            if stopped: break
             item = dict(clipping_id=str(cp.Id), name=cp.Name, status='failed')
             results.append(item)
             try:
-                status = process_clipping(doc, cp, options, folder, progress, lambda: cancelled[0], model_cache,
+                status = process_clipping(doc, cp, options, folder, progress, stop_reason, model_cache,
                                           targets.get(str(cp.Id).lower()), item)
                 item['status'] = status
-                if status == 'cancelled': break
+                if status == 'cancelled':
+                    stopped = stop_reason() or 'user'
+                    break
                 if status == 'completed': done += 1
+            except DrawingCancelled:
+                item['status'] = 'cancelled'
+                stopped = stop_reason() or 'user'
+                break
             except Exception as error:
-                item['error'] = str(error)
+                if item.setdefault('error', str(error)) != str(error):
+                    item['cleanup_error'] = str(error)
                 if isinstance(error, DrawingMutationError):
                     item['recovery'] = error.recovery
-                if cancelled[0]: item['status'] = 'cancelled'
                 print('FAILED {0}: {1}'.format(cp.Name or cp.Id, error))
         print('Completed {0}/{1} drawings. {2}'.format(done, len(planes),
               'Exported files remain after Undo.' if mode in ('Files','PDF') else 'Undo reverses this run.'))
     finally:
-        if model_cache is not None: model_cache.Dispose()
-        R.RhinoApp.EscapeKeyPressed -= cancel
-        if serial: doc.EndUndoRecord(serial)
-        doc.Views.Redraw()
-    return dict(status=('cancelled' if cancelled[0] or any(i['status']=='cancelled' for i in results)
-                        else 'completed' if done == len(planes) else 'partial' if done else 'failed'),
-                completed=done, requested=len(planes), results=results,
-                requires_reconciliation=any(i.get('recovery', {}).get('requires_reconciliation') for i in results))
+        try:
+            if model_cache is not None: model_cache.Dispose()
+        finally:
+            try:
+                R.RhinoApp.EscapeKeyPressed -= cancel
+            finally:
+                if serial and not doc.EndUndoRecord(serial):
+                    raise ValueError('Cannot close the PlanSection Undo record')
+                doc.Views.Redraw()
+    outcome = dict(status=('cancelled' if stopped else 'completed' if done == len(planes) else 'partial' if done else 'failed'),
+                   completed=done, requested=len(planes), results=results,
+                   requires_reconciliation=any(i.get('mutation_state') == 'unknown' or i.get('cleanup_error') or
+                       i.get('recovery', {}).get('requires_reconciliation') for i in results))
+    if stopped:
+        outcome['stop_reason'] = stopped
+        results.extend(dict(clipping_id=str(cp.Id), name=cp.Name, status='not_started') for cp in planes[len(results):])
+    return outcome
 
 
 def run(doc, operation, clipping_ids, points=None, folder=None, output='Document',
         hatch=True, elevation=True, small_details=True,
         near_width=.09, far_width=.04, near_dark=80., far_dark=45.,
-        include_attachments=None, observe_attachments=None):
+        include_attachments=None, observe_attachments=None, cancellation_token=None,
+        section_width_source='source'):
     """Agent entry: explicit document/GUIDs/XYZ points; never opens an input dialog.
 
     points maps clipping GUIDs to [x, y] (Z=0) or [x, y, z] in document units.
@@ -2082,10 +2189,14 @@ def run(doc, operation, clipping_ids, points=None, folder=None, output='Document
     if operation != 'Create' and output != 'Document':
         raise ValueError('Files output is only available for Create')
     if operation == 'Create': options['mode'] = output
+    if section_width_source not in ('source', 'output_layer'):
+        raise ValueError('section_width_source must be source or output_layer')
+    options['section_width_source'] = section_width_source
     validate_options(near_width, far_width, near_dark, far_dark)
     options.update(hatch=hatch, elevation=elevation, small_details=small_details,
                    near_width=near_width, far_width=far_width, near_dark=near_dark, far_dark=far_dark,
-                   include_attachments=include_attachments, observe_attachments=observe_attachments)
+                   include_attachments=include_attachments, observe_attachments=observe_attachments,
+                   cancellation_token=cancellation_token)
     planes = resolve_clippings(clipping_planes(doc), clipping_ids)
     if points and operation not in ('Create', 'Move'):
         raise ValueError('Placement points apply only to Create or Move')

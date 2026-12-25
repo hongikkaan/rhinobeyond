@@ -1,7 +1,6 @@
 """Feature-owned Phase/Plan/Step SQL for the composed AlmondStore facade."""
 
 from __future__ import annotations
-from almond_mcp.instruction_text import read_instruction
 
 import sqlite3
 import uuid
@@ -11,6 +10,14 @@ from almond_mcp.store_common import _utc_now, _json, _decode
 from almond_mcp.features.planning.updates import StringListPatch, PlanningUpdate, apply_list_patch
 from almond_mcp.features.planning.schema import previous_reference
 from almond_mcp.features.planning.looping import LoopingStore, initialize_looping, loop_artifact_dir
+
+
+INSPECTION_STEP_NAMES = {
+    "define_criteria": "검수 대상과 영향을 받는 주변 관계의 판정 기준 정하기",
+    "observe": "관계가 드러나는 뷰나 조회를 고르고 가려진 접합은 형상·치수 확인",
+    "evaluate": "결함의 위치와 판단 근거를 기록하고 미확인 구간 구분",
+    "report_findings": "검수 결과를 보고하고 수정한 곳은 같은 조건에서 재확인",
+}
 
 
 class PlanningStore(LoopingStore):
@@ -149,14 +156,17 @@ class PlanningStore(LoopingStore):
         return limit
 
     @staticmethod
-    def _check_generation_revision(plan: dict, expected_revision: int | None) -> None:
+    def _check_generation_revision(plan: dict | sqlite3.Row, expected_revision: int | None) -> None:
         if expected_revision is None:
             return
         if type(expected_revision) is not int or expected_revision < 0:
             raise ValueError("expected_revision must be a nonnegative integer.")
         if expected_revision != plan["revision"]:
             raise ValueError(
-                read_instruction(__file__, 'response-803').format(expected_revision, plan['revision'])
+                (
+                    'Plan revision conflict: expected {0}, current {1}. Read the current plan before updating; no change '
+                    'was made.'
+                ).format(expected_revision, plan['revision'])
             )
 
     @staticmethod
@@ -504,6 +514,7 @@ class PlanningStore(LoopingStore):
             )
             step_ids = {step_type: "step_" + uuid.uuid4().hex
                         for step_type, _, _ in templates[template[0]]}
+            step_names = INSPECTION_STEP_NAMES if template[0] == "inspection" else {}
             for position, (step_type, kind, dependencies) in enumerate(templates[template[0]]):
                 connection.execute(
                     """
@@ -511,7 +522,7 @@ class PlanningStore(LoopingStore):
                         plan_id, step_id, step_type, name, position, kind, depends_on_json
                     ) VALUES (?, ?, ?, ?, ?, ?, ?)
                     """,
-                    (plan_id, step_ids[step_type], step_type, step_type, position, kind,
+                    (plan_id, step_ids[step_type], step_type, step_names.get(step_type, step_type), position, kind,
                      _json([step_ids[item] for item in dependencies])),
                 )
                 connection.execute("INSERT INTO generation_loop_steps(plan_id,loop_no,step_id,status) VALUES(?,0,?,'pending')",
@@ -705,24 +716,50 @@ class PlanningStore(LoopingStore):
             )
             self._write_generation_refs(connection, plan_id, scene_ids, component_ids)
             result = self._record_generation_revision(connection, plan_id, "update_plan")
-        return PlanningUpdate(result, True, issues)
+            plan_completed = plan["status"] != "completed" and result["status"] == "completed"
+        return PlanningUpdate(result, True, issues, plan_completed=plan_completed)
 
-    def _step_update_target(self, connection, plan_id, step_id, expected_revision, loop_no):
-        plan = self._read_generation_plan(connection, plan_id)
+    def _check_step_update_plan(self, plan, plan_id, expected_revision, loop_no):
         if not plan:
             raise KeyError(f"Unknown plan_id: {plan_id}")
         self._check_current_loop(plan, loop_no, expected_revision)
         self._check_generation_revision(plan, expected_revision)
-        step = next((step for step in plan["steps"] if step["step_id"] == step_id), None)
-        if step is None:
-            raise KeyError(f"Unknown step_id: {step_id}")
-        return plan, step
 
     def step_update_target(self, plan_id, step_id, expected_revision, loop_no):
-        """Validate a proposed update against one current read snapshot."""
+        """Validate an update and return the full current Plan and target Step."""
         with self._connect() as connection:
             connection.execute("BEGIN")
-            return self._step_update_target(connection, plan_id, step_id, expected_revision, loop_no)
+            plan = self._read_generation_plan(connection, plan_id)
+            self._check_step_update_plan(plan, plan_id, expected_revision, loop_no)
+            step = next((item for item in plan["steps"] if item["step_id"] == step_id), None)
+            if step is None:
+                raise KeyError(f"Unknown step_id: {step_id}")
+            return plan, step
+
+    def _read_step_update(self, connection, plan_id, step_id, expected_revision, loop_no, *, for_edit=False):
+        edit_columns = ", s.input_refs_json, s.output_refs_json, s.takeaways, s.design_rationale" if for_edit else ""
+        row = connection.execute(f"""
+            SELECT p.plan_id, p.status AS plan_status, p.loop_no, p.revision, s.step_id, s.status{edit_columns}
+            FROM generation_plans p
+            LEFT JOIN generation_loop_steps s
+                ON s.plan_id = p.plan_id AND s.loop_no = p.loop_no AND s.step_id = ?
+            WHERE p.plan_id = ?
+        """, (step_id, plan_id)).fetchone()
+        self._check_step_update_plan(row, plan_id, expected_revision, loop_no)
+        if row["step_id"] is None:
+            raise KeyError(f"Unknown step_id: {step_id}")
+        return row
+
+    def read_step_completion(self, plan_id, step_id, expected_revision, loop_no):
+        """Read current Plan and Step acknowledgement fields for completion."""
+        with self._connect() as connection:
+            connection.execute("BEGIN")
+            row = self._read_step_update(connection, plan_id, step_id, expected_revision, loop_no)
+
+        plan = {"plan_id": row["plan_id"], "status": row["plan_status"],
+                "loop_no": row["loop_no"], "revision": row["revision"]}
+        step = {"step_id": row["step_id"], "status": row["status"], "loop_no": row["loop_no"]}
+        return plan, step
 
     def update_plan_step(
         self,
@@ -759,29 +796,33 @@ class PlanningStore(LoopingStore):
                 raise ValueError(f"{field} must be a string.")
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
-            plan, step = self._step_update_target(connection, plan_id, step_id, expected_revision, loop_no)
+            step = self._read_step_update(connection, plan_id, step_id, expected_revision, loop_no, for_edit=True)
+            current_inputs = _decode(step["input_refs_json"], [])
+            current_outputs = _decode(step["output_refs_json"], [])
+
             status = step["status"] if status is None else status
             issues = []
-            def refs(value, field):
+            def refs(value, current, field):
                 if isinstance(value, StringListPatch):
-                    result, skipped = apply_list_patch(step[field], value, field)
+                    result, skipped = apply_list_patch(current, value, field)
                     issues.extend(skipped)
                     return result
-                return step[field] if value is None else self._generation_refs(value, field)
-            inputs, outputs = refs(input_refs, "input_refs"), refs(output_refs, "output_refs")
+                return current if value is None else self._generation_refs(value, field)
+            inputs = refs(input_refs, current_inputs, "input_refs")
+            outputs = refs(output_refs, current_outputs, "output_refs")
             takeaways = step["takeaways"] if takeaways is None else takeaways
             design_rationale = step["design_rationale"] if design_rationale is None else design_rationale
             if (status, inputs, outputs, takeaways, design_rationale) == (
-                step["status"], step["input_refs"], step["output_refs"], step["takeaways"], step["design_rationale"]
+                step["status"], current_inputs, current_outputs, step["takeaways"], step["design_rationale"]
             ):
-                return PlanningUpdate(plan, False, issues)
+                return PlanningUpdate(self._read_generation_plan(connection, plan_id), False, issues)
             connection.execute(
                 """
                 UPDATE generation_loop_steps
                 SET status = ?, input_refs_json = ?, output_refs_json = ?, takeaways = ?, design_rationale = ?
                 WHERE plan_id = ? AND loop_no = ? AND step_id = ?
                 """,
-                (status, _json(inputs), _json(outputs), takeaways, design_rationale, plan_id, plan["loop_no"], step_id),
+                (status, _json(inputs), _json(outputs), takeaways, design_rationale, plan_id, step["loop_no"], step_id),
             )
             # Plan status is an explicit decision, not an aggregate of Steps.
             result = self._record_generation_revision(connection, plan_id, "update_step:" + step_id, step_id)

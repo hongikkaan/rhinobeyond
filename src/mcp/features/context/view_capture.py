@@ -2,6 +2,7 @@
 import json
 from uuid import UUID
 
+from almond_mcp.features.context.context_query import display_mode_menu_error
 from almond_mcp.managed_paths import bound_model_path
 from almond_mcp.tool_response import error_payload
 
@@ -15,7 +16,7 @@ def execute(send, name, *, scale_percent=75, include_usage=False, display_mode="
         if type(include_usage) is not bool or type(labels) is not bool or type(depth) is not int or not 1 <= depth <= 8:
             raise ValueError("include_usage/labels must be booleans and depth an integer from 1 to 8.")
         if not isinstance(display_mode, str) or len(display_mode) > 512:
-            raise ValueError("display_mode must be an installed name or ID of at most 512 characters.")
+            raise ValueError("display_mode must be a View Display Mode Menu name or GUID of at most 512 characters.")
         explicit_size = width is not None or height is not None
         if explicit_size and (type(width) is not int or type(height) is not int or
                               not 128 <= width <= 2048 or not 128 <= height <= 2048 or scale_percent != 100):
@@ -23,8 +24,8 @@ def execute(send, name, *, scale_percent=75, include_usage=False, display_mode="
         if name == "get_defined_viewcapture":
             if target["target_kind"] not in ("named_view", "layout") or not isinstance(target["target"], str) or not target["target"].strip():
                 raise ValueError("Specify target_kind named_view/layout and a nonempty name or ID as target.")
-            if target["target_kind"] == "layout" and (explicit_size or display_mode):
-                raise ValueError("Layout captures use their paper size and detail display modes; omit pixels and display_mode.")
+            if target["target_kind"] == "layout" and (explicit_size or display_mode or labels):
+                raise ValueError("Layout captures use their paper and Detail print settings; omit pixels, display_mode and labels.")
             if target["target_kind"] == "named_view" and not display_mode:
                 display_mode = "Shaded"
         elif name == "get_current_viewcapture":
@@ -58,6 +59,8 @@ def execute(send, name, *, scale_percent=75, include_usage=False, display_mode="
         observed = json.loads(send(b'{"type":"get_rhino_context","sections":[],"selection_limit":0}'))
         if not isinstance(observed, dict) or observed.get("status") != "success" or observed.get("capabilities", {}).get("view_capture") != 1:
             raise ValueError("Load the matching Bridge with view_capture=1 before using the split capture tools.")
+        if display_mode and (error := display_mode_menu_error(observed["capabilities"])):
+            return {**error, "mutation_applied": False}
     except Exception as exc:
         return {**error_payload(str(exc), error_code="unsupported_view_capture"), "mutation_applied": False}
     try:

@@ -1,48 +1,43 @@
 {
-  "schema_version": 2,
   "construction_layer_root": "M",
   "material_assignment_keys": [
-    "floor",
+    "Floor",
     "construction_detail",
     "construction_reference",
     "structural_role"
   ],
+  "material_assignment": {
+    "required": {"floor": "attributes.UserDictionary.Floor", "structural_role": "attributes.UserText.structural_role"},
+    "optional_user_text": ["construction_detail", "construction_reference"],
+    "omitted_optional_value": "write one ASCII space only if the key is absent on that object",
+    "legacy_floor_user_text": "preserve",
+    "attach_metadata": "also write material_id when applying a render material"
+  },
   "public_object_keys": {
-    "component_id": "almond:component_id",
-    "floor": "almond:floor",
-    "construction_detail": "almond:construction_detail"
+    "floor": "floor",
+    "structural_role": "structural_role",
+    "construction_detail": "construction_detail"
   },
   "internal_object_keys": {
-    "component_record": "almond:component_record",
-    "sheet_id": "almond:sheet_id",
-    "sheet_metadata": "almond:sheet_metadata",
-    "construction_reference": "almond:construction_reference",
-    "material_id": "almond:material_id",
-    "material_name": "almond:material_name",
-    "material_category": "almond:material_category",
-    "ue_material_slot": "almond:ue_material_slot",
-    "base_color": "almond:base_color",
-    "metallic": "almond:metallic",
-    "roughness": "almond:roughness",
-    "opacity": "almond:opacity",
-    "structural_role": "almond:structural_role",
-    "construction_system": "almond:construction_system",
-    "structural_material": "almond:structural_material",
-    "section": "almond:section",
-    "release": "almond:release",
-    "asset_id": "almond:asset_id",
-    "asset_id_legacy": "almond.asset_id",
-    "asset_id_legacy_caps": "Almond.AssetId",
-    "asset_type": "almond.asset_type",
-    "asset_metadata": "almond.metadata",
-    "passport": "almond:passport",
-    "derivation": "almond:derivation",
-    "source_record": "almond:source_record",
-    "source_app": "almond:source_app",
-    "license": "almond:license",
-    "attribution": "almond:attribution",
-    "scale": "almond:scale",
-    "scale_legacy": "Almond.UniformScale"
+    "component_id": "component_id",
+
+    "construction_system": "construction_system",
+    "construction_detail": "construction_detail",
+    "construction_reference": "construction_reference",
+    "ue_material_slot": "ue_material_slot",
+    "sheet_id": "sheet_id",
+    "sheet_metadata": "sheet_metadata",
+    "structural_material": "structural_material",
+    "section": "section",
+
+
+    "derivation": "derivation",
+    "attribution": "attribution",
+    "rhino_group_id": "rhino_group_id",
+  
+    "asset_id": "asset_id",
+    "asset_type": "asset_type",
+    "scale": "scale"
   },
   "group_keys": {},
   "component_record_fields": ["component_id", "rhino_group_id", "name", "scene_ids", "child_component_ids"],

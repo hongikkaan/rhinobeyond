@@ -10,7 +10,7 @@ so the two engines are comparable:
 - connections: rigid joints by default; ``connections="simple"`` pins beams (major-axis bending)
   and braces (both axes) where they stop, i.e. where no other member carries on in line (pieces
   drawn along one line form a continuous member); columns stay continuous; a curve's user text
-  ``almond:release``
+  ``release``
   ("pinned" | "pinned_start" | "pinned_end" | "rigid") overrides either mode for that member;
 - imposed load: ``load_kn`` split equally over the free (unsupported) nodes, acting -Z;
 - self weight: gamma x A along every member, -Z;
@@ -30,7 +30,6 @@ The result dict has the same shape as the bridge's ``validate`` reply, with
 ``analysis_method`` "native".
 """
 from __future__ import annotations
-from almond_mcp.instruction_text import read_instruction
 
 import math
 import time
@@ -46,11 +45,21 @@ from . import frame_solver as fs
 METHOD_PREFIX = "[ALMOND NATIVE FEA (LINEAR 3D FRAME), {confidence} CONFIDENCE] "
 LINE_TYPES = ("beam", "frame", "truss", "canopy", "highrise")
 ASSUMPTIONS = [
-    read_instruction(__file__, 'response-897'),
-    read_instruction(__file__, 'response-898'),
-    read_instruction(__file__, 'response-899'),
-    read_instruction(__file__, 'response-900'),
-    read_instruction(__file__, 'response-901'),
+    (
+        'Linear-elastic 3D frame analysis (Almond native solver); second-order (P-Delta) where the stability '
+        'check calls for it (see Stability).'
+    ),
+    'Joints as stated under Connections; supports as described in support_mode.',
+    'Imposed load shared equally by the free nodes, acting downward; self weight included when enabled.',
+    (
+        'Member checks per member (EN 1993-1-1): section class from Table 5.2 for the actual stresses (Class '
+        '4 flagged as not covered); cross-section 6.2.1(7) with elastic moduli (plastic only for Class 1/2 '
+        'when plastic design is requested); flexural buckling about both axes (6.3.1, curves from Table 6.2, '
+        'L_cr = the member between its joints, 5.2.2(7)b); compression + bending by 6.3.3 (6.61)/(6.62) with '
+        'Annex B factors and Table B.3 Cm. Not checked: lateral-torsional buckling, shear (6.2.6), torsion, '
+        'local bow imperfections.'
+    ),
+    "Preliminary design check, not an engineer's sign-off.",
 ]
 
 
@@ -244,8 +253,10 @@ def build_frame(model: dict, load_kn: float, material: str = "Steel", fixed_supp
 SLS = ("SLS characteristic", {"G": 1.0, "Q": 1.0})
 
 
-def design_profile(design_basis: str = "en1990", design_code=None) -> dc.Profile:
-    """The design code profile in force: design_basis="unfactored" means no code ("off")."""
+def design_profile(design_basis: str = "en1990", design_code=None, *, uls: str | None = None) -> dc.Profile:
+    """Resolve the profile after checking the requested load combination."""
+    if uls not in (None, "", "6.10", "6.10ab"):
+        raise ValueError("uls_combination must be '6.10' or '6.10ab'.")
     basis = (design_basis or "en1990").lower()
     if basis not in ("en1990", "unfactored"):
         raise ValueError("design_basis must be 'en1990' or 'unfactored'.")
@@ -254,9 +265,7 @@ def design_profile(design_basis: str = "en1990", design_code=None) -> dc.Profile
 
 def combinations(design_basis: str = "en1990", uls: str | None = None, design_code=None) -> tuple[tuple, list]:
     """(SLS combination, [ULS combinations]) as (name, {case: factor}), factors from the design code profile."""
-    if uls not in (None, "", "6.10", "6.10ab"):
-        raise ValueError("uls_combination must be '6.10' or '6.10ab'.")
-    code = design_profile(design_basis, design_code)
+    code = design_profile(design_basis, design_code, uls=uls)
     if not code.factored:
         return SLS, [("Unfactored", {"G": 1.0, "Q": 1.0})]
     expression, _ = code.uls(uls or None)
@@ -279,7 +288,10 @@ def _code_warnings(code: dc.Profile, uls, info: dict) -> list[str]:
     the member checks do not cover."""
     out = []
     if code.unverified:
-        out.append(read_instruction(__file__, 'response-912').format(code.name, len(code.unverified), ', '.join(code.unverified)))
+        out.append((
+            "Design code '{0}': {1} value(s) not yet verified against the published document ({2}). Treat the "
+            'results as provisional.'
+        ).format(code.name, len(code.unverified), ', '.join(code.unverified)))
     if code.factored:
         note = code.uls(uls or None)[1]
         if note:
@@ -704,14 +716,20 @@ def validate(model: dict, structure_type: str = "beam", load_kn: float = 10.0, m
         result["verdict"] = METHOD_PREFIX.format(confidence=result["confidence"].upper()) + f"FAILED: {exc}"
         result["status"] = "fail"
         result["results"]["stability"] = exc.report
-        result["suggestions"] = [read_instruction(__file__, 'response-931')]
+        result["suggestions"] = [(
+            'Brace the frame, fix the column bases, or use stiffer columns: it buckles before reaching the '
+            'design loads.'
+        )]
         return result
     except fs.MechanismError as exc:
         result["verdict"] = METHOD_PREFIX.format(confidence=result["confidence"].upper()) + f"FAILED: {exc}"
         result["status"] = "fail"
-        result["suggestions"] = [read_instruction(__file__, 'response-932')]
+        result["suggestions"] = ['Add supports or bracing so every part of the structure is restrained.']
         if (connections or "").lower() == "simple":
-            result["suggestions"].append(read_instruction(__file__, 'response-942'))
+            result["suggestions"].append((
+                'With simple (pinned) connections the frame needs bracing, fixed column bases or rigid joints for '
+                'stability.'
+            ))
         result["results"]["mechanism_nodes_m"] = [list(frame.nodes[n]) for n in exc.nodes] if "frame" in locals() else []
         return result
     except ValueError as exc:
@@ -799,17 +817,17 @@ def validate(model: dict, structure_type: str = "beam", load_kn: float = 10.0, m
     failures, sug = [], []
     if dmax_mm > limit_mm:
         failures.append(f"Deflection {dmax_mm:.1f}mm ({SLS[0]}) exceeds L/{limit_ratio:g} limit ({limit_mm:.1f}mm)")
-        sug += [read_instruction(__file__, 'response-920'), read_instruction(__file__, 'response-921')]
+        sug += ['Increase member depth or use a stiffer cross-section', 'Add intermediate supports to reduce effective span']
     slender = sorted({tuple(frame.elements[i].tag or [str(i)]) for i, (_, _, er) in enumerate(envelope)
                       if er.util_detail.get("class") == 4})
     if slender:
         failures.append(f"{len(slender)} member(s) have Class 4 (slender) sections, which these checks do not "
                         "cover (EN 1993-1-5/-1-6 effective sections)")
-        sug.append(read_instruction(__file__, 'response-923'))
+        sug.append('Use thicker walls: Class 4 starts at d/t = 90 x 235/fy for CHS (59.6 for S355)')
     indicative = INDICATIVE_FAMILIES.get(mat.family)
     if umax > 1.0 and not indicative:
         failures.append(f"Utilization ratio {umax:.2f} ({governing}) exceeds 1.0")
-        sug.append(read_instruction(__file__, 'response-925'))
+        sug.append('Use a larger cross-section or higher-grade material')
     if indicative and not failures:
         # no capacity verdict without the material's own design code; deflection and stability still decide fail
         result["passed"] = None
@@ -818,7 +836,7 @@ def validate(model: dict, structure_type: str = "beam", load_kn: float = 10.0, m
             f"INDICATIVE ONLY ({mat.name}): forces, deflection and stability are computed, but member capacity "
             f"is not checked to {indicative}, so there is no pass/fail. Deflection {dmax_mm:.1f}mm ({SLS[0]}, "
             f"limit {limit_mm:.1f}mm); utilization {umax:.2f} against the characteristic strength, for comparison only.")
-        sug.append(read_instruction(__file__, 'response-927').format(indicative.split(' (')[0]))
+        sug.append('Have the members designed to {0} (an engineer); use the forces in the results as the starting point.'.format(indicative.split(' (')[0]))
     else:
         result["passed"] = not failures
         result["status"] = "pass" if not failures else "fail"

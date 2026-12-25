@@ -1,5 +1,5 @@
 """Register Phase, Plan and Step tools without owning server state."""
-from almond_mcp.tool_response import error_payload, mcp_error_result
+from almond_mcp.tool_response import error_payload
 from almond_mcp.features.components.public_contract import holon_output
 from almond_mcp.features.components.tools import send_component_request
 from almond_mcp.query_output import compact_ack
@@ -10,8 +10,7 @@ from almond_mcp.features.planning.output import (
     encode, phase_detail, plan_detail, step_detail, update_ack,
 )
 from almond_mcp.features.planning.requests import CreateRequest, GetRequest, ListRequest, UpdateRequest
-from almond_mcp.output_contracts import public_output_schema
-from almond_mcp.instruction_text import tool_instruction, read_instruction
+from almond_mcp.tool_declarations import public_tool
 
 import json
 
@@ -25,8 +24,7 @@ PLAN_ACK_FIELDS = {"plan_id", "loop_no", "revision"}
 def register(mcp, context):
     """Register planning tools against the calling server's live context."""
 
-    @mcp.tool(name='plan_02-create', output_schema=public_output_schema('create_planning', wrapped=True))
-    @tool_instruction(__file__, 'create_planning')
+    @public_tool(mcp)
     @holon_output
     def create_planning(request: CreateRequest) -> str:
         try:
@@ -36,7 +34,7 @@ def register(mcp, context):
                     request.status, request.depends_on, request.previous_id)
                 return json.dumps({"status": "success", "phase": compact_ack(phase, PHASE_ACK_FIELDS)})
             plan = store.create_plan(goal=request.goal, title=request.title, scope=request.scope,
-                scene_id=request.scene_id, phase_id=request.phase_id, scene_ids=request.scene_ids,
+                phase_id=request.phase_id, scene_ids=request.scene_ids,
                 component_ids=request.holon_ids, depends_on=request.depends_on,
                 previous_id=request.previous_id, parent_plan=request.parent_plan, child_plan=request.child_plan)
             return json.dumps({"status": "success", "plan": compact_ack(plan, PLAN_ACK_FIELDS)})
@@ -44,8 +42,7 @@ def register(mcp, context):
             return json.dumps(error_payload(str(exc)))
 
 
-    @mcp.tool(name='plan_05-get', annotations={'readOnlyHint': True, 'destructiveHint': False}, output_schema=public_output_schema('get_planning', wrapped=True))
-    @tool_instruction(__file__, 'get_planning')
+    @public_tool(mcp, annotations={'readOnlyHint': True, 'destructiveHint': False})
     @holon_output
     def get_planning(request: GetRequest) -> str:
         try:
@@ -68,8 +65,7 @@ def register(mcp, context):
             return json.dumps(error_payload(str(exc)))
 
 
-    @mcp.tool(name='plan_08-list', annotations={'readOnlyHint': True, 'destructiveHint': False}, output_schema=public_output_schema('list_planning', wrapped=True))
-    @tool_instruction(__file__, 'list_planning')
+    @public_tool(mcp, annotations={'readOnlyHint': True, 'destructiveHint': False})
     @holon_output
     def list_planning(request: ListRequest) -> str:
         try:
@@ -85,7 +81,7 @@ def register(mcp, context):
             plan = store.get_plan(request.plan_id, request.revision, request.loop_no)
             if plan is None:
                 raise KeyError(f"Unknown Plan/Loop/revision: {request.plan_id}, {request.loop_no}, {request.revision}")
-            steps = [{key: step[key] for key in ("step_id", "step_type", "name", "status", "loop_no")}
+            steps = [{key: step[key] for key in ("step_id", "step_type", "name", "status")}
                      for step in plan["steps"][:request.limit]]
             return encode({"status": "success", "plan_id": plan["plan_id"], "loop_no": plan["loop_no"],
                 "revision": plan["revision"], "read_only": plan["read_only"], "steps": steps,
@@ -96,8 +92,7 @@ def register(mcp, context):
             return json.dumps(error_payload(str(exc)))
 
 
-    @mcp.tool(name='plan_12-update', output_schema=public_output_schema('update_planning', wrapped=True))
-    @tool_instruction(__file__, 'update_planning')
+    @public_tool(mcp)
     @holon_output
     def update_planning(request: UpdateRequest) -> str:
         try:
@@ -119,8 +114,7 @@ def register(mcp, context):
             return json.dumps(error_payload(str(exc)))
 
 
-    @mcp.tool(name='plan_07-list_revisions', annotations={'readOnlyHint': True, 'destructiveHint': False}, output_schema=public_output_schema('list_plan_revisions', wrapped=True))
-    @tool_instruction(__file__, 'list_plan_revisions')
+    @public_tool(mcp, annotations={'readOnlyHint': True, 'destructiveHint': False})
     @holon_output
     def list_plan_revisions(plan_id: str, limit: StrictInt = 50, field_groups: list[str] | None = None,
                             loop_no: StrictInt | None = None, step_id: str = "") -> str:
@@ -133,8 +127,7 @@ def register(mcp, context):
             return json.dumps(project(error_payload(str(exc)), field_groups))
 
 
-    @mcp.tool(name='inspect_05-resolve_targets', annotations={'readOnlyHint': True, 'destructiveHint': False}, output_schema=public_output_schema('resolve_targets', wrapped=True))
-    @tool_instruction(__file__, 'resolve_targets')
+    @public_tool(mcp, annotations={'readOnlyHint': True, 'destructiveHint': False})
     @holon_output
     def resolve_targets(plan_id: str, step_id: str = "", field_groups: list[str] | None = None) -> str:
         try:
@@ -145,9 +138,7 @@ def register(mcp, context):
         except Exception as exc:
             return json.dumps(project(error_payload(str(exc)), field_groups))
 
-    @mcp.tool(name='inspect_04-get_selection_references', annotations={'readOnlyHint': True, 'destructiveHint': False}, output_schema=public_output_schema('get_selection_references', wrapped=True))
-    @mcp_error_result
-    @tool_instruction(__file__, 'get_selection_references')
+    @public_tool(mcp, annotations={'readOnlyHint': True, 'destructiveHint': False}, errors=True)
     @holon_output
     def get_selection_references(selection_limit: StrictInt = 50, limit: StrictInt = 50,
                                  field_groups: list[str] | None = None) -> str:

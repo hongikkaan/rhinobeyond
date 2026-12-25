@@ -3,14 +3,14 @@ import json
 import uuid
 
 from almond_mcp.managed_paths import bound_model_path
-from almond_mcp.tool_response import error_payload
-from almond_mcp.query_output import project_query, requires_full_evidence
+from almond_mcp.tool_response import error_payload, wrapped_json_error, wrapped_json_result
 from almond_mcp.managed_paths import relative_output
+from almond_mcp.features.context.object_inputs import FILTERS
 
 
 OBJECT_FIELDS = frozenset({
     "id", "name", "layer_path", "object_type", "geometry_kind", "geometry_crc",
-    "visible", "selected", "hidden", "locked", "bounds", "groups", "user_dictionary",
+    "visible", "selected", "hidden", "locked", "bounds", "groups", "user_dictionary", "user_text",
     "geometry_valid", "solid", "manifold", "volume", "faces", "face_count",
 })
 
@@ -32,33 +32,25 @@ def object_ids(value, maximum, *, required=False):
 
 
 def validate_filters(filters):
-    if not isinstance(filters, dict) or set(filters) - {"layer_paths", "object_types", "name_contains", "user_dictionary"}:
-        raise ValueError("filters supports layer_paths, object_types, name_contains and user_dictionary only.")
-    if "layer_paths" in filters:
-        layers = filters["layer_paths"]
-        if not isinstance(layers, list) or not 1 <= len(layers) <= 64 or any(not isinstance(v, str) or not v for v in layers):
-            raise ValueError("layer_paths requires 1..64 exact full layer paths.")
-    if "name_contains" in filters and (not isinstance(filters["name_contains"], str) or len(filters["name_contains"]) > 256):
-        raise ValueError("name_contains must be a string of at most 256 characters.")
-    if "object_types" in filters:
-        kinds = filters["object_types"]
-        if not isinstance(kinds, list) or not 1 <= len(kinds) <= 32 or any(not isinstance(v, str) or not v or len(v) > 64 for v in kinds):
-            raise ValueError("object_types requires 1..32 Rhino object_type names from an observation.")
-    conditions = filters.get("user_dictionary", [])
-    if not isinstance(conditions, list) or len(conditions) > 16:
+    if isinstance(filters, dict) and isinstance(filters.get("user_dictionary"), dict) and "key" in filters["user_dictionary"]:
         raise ValueError(
-            "filters.user_dictionary must be a JSON array of up to 16 condition objects. "
+            "filters.user_dictionary accepts a JSON array of up to 16 condition objects or include/exclude arrays. "
             'Pass the filters argument as {"user_dictionary":[{"source":"attributes",'
             '"key":"brief_probe","any_of":["yes"]}]}'
         )
-    for condition in conditions:
-        if (not isinstance(condition, dict) or set(condition) != {"source", "key", "any_of"}
-                or condition["source"] not in ("attributes", "geometry")
-                or not isinstance(condition["key"], str) or not condition["key"]
-                or not isinstance(condition["any_of"], list) or not 1 <= len(condition["any_of"]) <= 64
-                or any(type(v) not in (str, bool, int, float) for v in condition["any_of"])):
-            raise ValueError("Dictionary conditions require source=attributes|geometry, key and 1..64 scalar any_of values.")
-    return filters
+    result = FILTERS.validate_python(filters)
+    for key, value in result.items():
+        if isinstance(value, dict) and not value:
+            raise ValueError(f"filters.{key} requires include or exclude.")
+    group = result.get("group", {})
+    for side in ("include", "exclude"):
+        mode = side + "_mode"
+        if len(group.get(side, [])) > 1:
+            if mode not in group:
+                raise ValueError(f"Multiple filters.group.{side} values require {mode}=any or all.")
+        elif mode in group:
+            raise ValueError(f"filters.group.{mode} is valid only with multiple {side} values.")
+    return result
 
 
 def query(send, *, scope, ids, filters, include_geometry, offset, limit, expected_model_path,
@@ -66,19 +58,22 @@ def query(send, *, scope, ids, filters, include_geometry, offset, limit, expecte
           expected_geometry_crcs=None, include_ids=False, group_ids=None,
           selected=False, inside_window=False, recursive=False, depth=1, expected_snapshot=""):
     try:
-        if scope not in ("current", "document"):
-            raise ValueError("scope must be current or document.")
         if any(type(v) is not bool for v in (selected, inside_window, recursive)):
             raise ValueError("selected, inside_window and recursive must be booleans.")
-        if selected and inside_window:
-            raise ValueError("Choose selected or inside_window, not both.")
         if scope != "current" and (selected or inside_window):
             raise ValueError("selected and inside_window require scope=current.")
-        ids = object_ids(ids, 4096)
+        viewport_scope = scope == "inside_viewport"
+        if viewport_scope:
+            scope, inside_window = "current", True
+        if scope not in ("current", "document"):
+            raise ValueError("scope must be current, document or inside_viewport.")
+        if selected and inside_window:
+            raise ValueError("Choose selected or inside_window, not both.")
+        ids = [] if ids is None else object_ids(ids, 4096, required=True)
         if ids and scope != "document":
             raise ValueError("object_ids requires scope=document.")
         try:
-            groups = object_ids([] if group_ids is None else group_ids, 64)
+            groups = [] if group_ids is None else object_ids(group_ids, 64, required=True)
         except (TypeError, ValueError, AttributeError) as exc:
             raise ValueError("group_ids: " + str(exc).replace("object_ids", "group_ids")) from exc
         if groups and ids:
@@ -131,39 +126,114 @@ def query(send, *, scope, ids, filters, include_geometry, offset, limit, expecte
         if result_mode == "hierarchy" and (include_geometry or crcs or face_offset or face_limit != 128
                 or set(fields or []) & {"geometry_valid", "solid", "manifold", "volume", "faces", "face_count"}):
             raise ValueError("Geometry detail and face editing references require result_mode=objects; hierarchy describes occurrences and metadata.")
-        payload = dict(type="get_rhino_objects", scope=scope, object_ids=ids, filters=validate_filters(filters),
+        typed_keys = {"layer", "name", "object_type", "block"}
+        filters = validate_filters(filters)
+        payload = dict(type="get_rhino_objects", scope=scope, object_ids=ids, filters=filters,
                        include_geometry=include_geometry, offset=offset, limit=limit)
-        extended = result_mode != "objects" or fields is not None or face_offset or face_limit != 128 or crcs or "object_types" in filters
+        extended = result_mode != "objects" or fields is not None or face_offset or face_limit != 128 or crcs
         if extended:
             payload.update(result_mode=result_mode, fields=fields, face_offset=face_offset,
                            face_limit=face_limit, expected_geometry_crcs=crcs)
         # Keep the private native route; older Bridges must not silently ignore group/expansion inputs.
         payload.update(group_ids=groups, selected=selected, inside_window=inside_window,
                        recursive=recursive, depth=depth, expected_snapshot=expected_snapshot)
-        raw = dispatch(send, payload, expected_model_path, required_version=4)
+        uses_user_text = "user_text" in filters or "user_text" in (fields or [])
+        required_version = 6 if typed_keys.intersection(filters) else (5 if uses_user_text else 4)
+        if {"group", "material"}.intersection(filters) or any(
+                isinstance(filters.get(key), dict) for key in ("user_text", "user_dictionary")):
+            required_version = 7
+        if any(key in filters.get("group", {}) for key in ("include_mode", "exclude_mode")):
+            required_version = 8
+        raw = dispatch(send, payload, expected_model_path, required_version=required_version)
         value = json.loads(raw)
-        if isinstance(value, dict) and value.get("status") != "error":
+        if isinstance(value, dict):
+            if value.get("status") == "error":
+                return wrapped_json_result(value)
+            if viewport_scope:
+                value["scope"] = "inside_viewport"
             for key in ("schema", "model_path", "document_units", "tolerance_model_units"):
                 value.pop(key, None)
-        if isinstance(value, dict) and value.get("status") == "error":
-            return json.dumps(value, ensure_ascii=False)
         # Explicit requested identity fields take precedence over the general query default.
-        if not (include_ids or (fields is not None and bool({"id", "faces"} & set(fields)))):
-            value = _without_object_ids(value)
-        return json.dumps(relative_output(value), ensure_ascii=False)
+        show_ids = include_ids or bool({"id", "faces"} & set(fields or []))
+        return wrapped_json_result(_object_output(value, show_ids))
     except (TypeError, ValueError, AttributeError) as exc:
-        return json.dumps(error_payload(str(exc), error_code="invalid_arguments"))
+        return wrapped_json_error(json.dumps(error_payload(str(exc), error_code="invalid_arguments")))
 
 
-def _without_object_ids(value):
-    """Keep every coverage/diagnostic field, including on partial pages, but honor ID opt-in."""
+def _object_output(value, show_ids):
+    """Apply the identity policy to observations and preserve user-defined metadata keys."""
     if isinstance(value, list):
-        return [_without_object_ids(item) for item in value]
+        return [_object_output(item, show_ids) for item in value]
     if not isinstance(value, dict) or value.get("status") == "error":
-        return value
-    return {key: _without_object_ids(item) for key, item in value.items()
-            if key not in {"id", "ids", "guid", "guids", "document_serial_number"}
-            and not key.endswith(("_id", "_ids", "_guid", "_guids"))}
+        return relative_output(value)
+    result = {}
+    for key, item in value.items():
+        if key in {"user_text", "user_dictionary"}:
+            result[key] = item
+        elif show_ids or (key not in {"id", "ids", "guid", "guids", "document_serial_number"}
+                          and not key.endswith(("_id", "_ids", "_guid", "_guids"))):
+            result[key] = _object_output(item, show_ids)
+    return result
+
+
+def incomplete_intersection(error, page=None):
+    """Keep the original failure and use only evidence from the failing page."""
+    source = page if isinstance(page, dict) else error
+    tolerance = source.get("tolerance_model_units")
+    units = source.get("document_units")
+    return {"unsupported_objects": None, "failed_pairs": None, **error, "assessment": "incomplete",
+            "tolerance_model_units": tolerance if type(tolerance) in (int, float) and 0 < tolerance < float("inf") else None,
+            "document_units": units if isinstance(units, str) and units.strip() else None}
+
+
+def _intersection_rows(value):
+    if not isinstance(value, list):
+        return [], False
+    rows = [row for row in value if isinstance(row, dict)]
+    return rows, len(rows) == len(value)
+
+
+def intersection_page_error(page, include_block, *, review=False):
+    if not isinstance(page, dict):
+        raise ValueError("Native intersection query returned a non-object response.")
+    if page.get("status") == "error":
+        return incomplete_intersection(page)
+    if page.get("status") != "success":
+        raise ValueError("Native intersection query omitted its pair or unsupported-object evidence.")
+    pairs, pairs_complete = _intersection_rows(page.get("pairs"))
+    unsupported, objects_complete = _intersection_rows(page.get("unsupported_objects"))
+    failures = [item for item in unsupported if include_block or item.get("reason") != "block_excluded"]
+    unknown = [pair for pair in pairs if not isinstance(pair.get("overlap"), dict)
+               or pair["overlap"].get("status") not in ("positive_volume", "zero_volume")]
+    if not pairs_complete or not objects_complete:
+        error = error_payload("Native intersection query returned missing or invalid pair or unsupported-object rows.",
+                              error_code="intersection_review_failed" if review else "invalid_intersection_response")
+    elif failures or unknown:
+        error = error_payload("간섭 미판정. 검사하지 못한 객체나 쌍의 원인을 확인하세요.",
+                              error_code="intersection_count_incomplete")
+    else:
+        return None
+    if unknown and not review:
+        unknown = [{"objects": [pair.get("a"), pair.get("b")], "reason": pair.get("overlap")} for pair in unknown]
+    error["unsupported_objects"] = failures if objects_complete or failures else None
+    error["failed_pairs"] = unknown if pairs_complete or unknown else None
+    return incomplete_intersection(error, page)
+
+
+def intersection_next_cursor(page, seen):
+    cursor = page.get("next_cursor")
+    if page.get("pagination_complete") is True:
+        if cursor not in (None, ""):
+            raise ValueError("A completed intersection query returned a continuation cursor.")
+        if "remaining_candidate_pairs" in page and page["remaining_candidate_pairs"] != 0:
+            raise ValueError("A completed intersection query reported nonzero remaining_candidate_pairs.")
+        if "truncated" in page and page["truncated"] is not False:
+            raise ValueError("A completed intersection query did not confirm truncated=false.")
+        return None
+    if (page.get("pagination_complete") is not False or not page["pairs"]
+            or not isinstance(cursor, str) or not cursor or cursor in seen):
+        raise ValueError("Native intersection pagination did not advance.")
+    return cursor
 
 
 def intersections(send, *, ids, include_block=False):
@@ -174,53 +244,31 @@ def intersections(send, *, ids, include_block=False):
             raise ValueError("include_block must be boolean.")
         path = bound_model_path()
     except (TypeError, ValueError, AttributeError) as exc:
-        return json.dumps(error_payload(str(exc), error_code="invalid_arguments"))
+        return wrapped_json_error(json.dumps(error_payload(str(exc), error_code="invalid_arguments")))
     cursor, seen, count, evaluated = "", set(), 0, 0
     try:
         while True:
+            page = None  # This request can fail before returning any current-page evidence.
             payload = dict(type="get_object_intersections", object_ids=ids, max_pairs=64,
                            include_blocks=include_block, cursor=cursor)
             raw = dispatch(send, payload, path, capability_name="intersection_queries")
             page = json.loads(raw)
-            if not isinstance(page, dict):
-                raise ValueError("Native intersection query returned a non-object response.")
-            if page.get("status") == "error":
-                return raw
-            pairs, unsupported = page.get("pairs"), page.get("unsupported_objects")
-            if page.get("status") != "success" or not isinstance(pairs, list) or not isinstance(unsupported, list):
-                raise ValueError("Native intersection query omitted its pair or unsupported-object evidence.")
-            # An explicitly excluded block is outside the requested scope, not a failed solid.
-            failures = [item for item in unsupported
-                        if include_block or item.get("reason") != "block_excluded"]
-            unknown = [pair for pair in pairs
-                       if pair.get("overlap", {}).get("status") not in {"positive_volume", "zero_volume"}]
-            if failures or unknown:
-                return json.dumps({**error_payload(
-                    "The total overlap count could not be established. Inspect the unsupported objects or failed pairs.",
-                    error_code="intersection_count_incomplete"),
-                    "unsupported_objects": failures,
-                    "failed_pairs": [{"objects": [pair.get("a"), pair.get("b")],
-                                      "reason": pair.get("overlap")} for pair in unknown]}, ensure_ascii=False)
+            error = intersection_page_error(page, include_block)
+            if error:
+                return wrapped_json_result(error)
+            pairs = page["pairs"]
             count += sum(pair["overlap"]["status"] == "positive_volume" for pair in pairs)
             evaluated += len(pairs)
             if evaluated > 20000:
                 raise ValueError("Native intersection query exceeded its 20000-candidate bound.")
-            next_cursor = page.get("next_cursor")
-            if page.get("pagination_complete") is True:
-                if next_cursor:
-                    raise ValueError("A completed intersection query returned a continuation cursor.")
-                next_step = (
-                    "To review these overlaps, call intersect_02-resolve tool with the same object_ids and include_block. "
-                    "Inspect its comparison and numbered objects, then pass its review_id with choice=1 or 2 to trim that numbered object, or 'skip'."
-                    if count else
-                    "No positive-volume overlap was found in this scope; no resolution call is needed. This does not establish other design or clearance conditions.")
-                return json.dumps({"intersections": {"number": count}, "next_step_guide": next_step}, ensure_ascii=False)
-            if not pairs or not isinstance(next_cursor, str) or not next_cursor or next_cursor in seen:
-                raise ValueError("Native intersection pagination did not advance.")
+            next_cursor = intersection_next_cursor(page, seen)
+            if next_cursor is None:
+                return wrapped_json_result({"intersections": {"number": count}})
             seen.add(next_cursor)
             cursor = next_cursor
     except (TypeError, ValueError, AttributeError, KeyError) as exc:
-        return json.dumps(error_payload(str(exc), error_code="invalid_intersection_response"))
+        error = error_payload(str(exc), error_code="invalid_intersection_response")
+        return wrapped_json_result(incomplete_intersection(error, page))
 
 
 def dispatch(send, payload, expected_model_path, required_version=1, capability_name="object_observation"):

@@ -1,10 +1,10 @@
 """Live Rhino observations and local retrieval diagnostics."""
-from almond_mcp.tool_response import error_payload, mcp_error_result
+from almond_mcp.tool_response import error_payload
 from almond_mcp.query_output import query_output
 from almond_mcp.managed_paths import bound_model_path
-from almond_mcp.output_contracts import public_output_schema
-from almond_mcp.instruction_text import tool_instruction
+from almond_mcp.tool_declarations import public_tool
 from almond_mcp.features.context import object_queries
+from almond_mcp.features.context.object_inputs import ObjectFilters, ObjectResultMode, ObjectScope
 from almond_mcp.features.context.capture_artifacts import save_png
 
 import base64
@@ -18,30 +18,18 @@ from PIL import Image as PillowImage
 from pydantic import StrictBool, StrictInt
 
 
-def _observation_result(serialized: str) -> str | ToolResult:
-    """Keep the wrapped-string schema while marking explicit observation errors."""
-    value = json.loads(serialized)
-    if isinstance(value, dict) and value.get("status") == "error":
-        return ToolResult(content=[TextContent(type="text", text=serialized)],
-                          structured_content={"result": serialized}, is_error=True)
-    return serialized
-
-
 def register(mcp, context):
     """Register observation tools using the server's current connection and state."""
 
 
-    @mcp.tool(name='inspect_03-get_document_context', annotations={'readOnlyHint': True, 'destructiveHint': False}, output_schema=public_output_schema('get_rhino_context', wrapped=True))
-    @tool_instruction(__file__, 'get_rhino_context')
+    @public_tool(mcp, annotations={'readOnlyHint': True, 'destructiveHint': False})
     def get_rhino_context(sections: list[str] | None = None, include_ids: StrictBool = False,
                           include_editor_details: StrictBool = False) -> str | ToolResult:
         from almond_mcp.features.context.context_query import query
-        return _observation_result(query(context._send_and_receive, sections, include_ids, include_editor_details))
+        return query(context._send_and_receive, sections, include_ids, include_editor_details)
 
 
-    @mcp.tool(name='inspect_01-analyze_nested_blocks', annotations={'readOnlyHint': True, 'destructiveHint': False}, output_schema=public_output_schema('analyze_block_reculviely', wrapped=True))
-    @mcp_error_result
-    @tool_instruction(__file__, 'analyze_block_reculviely')
+    @public_tool(mcp, annotations={'readOnlyHint': True, 'destructiveHint': False}, errors=True)
     @query_output
     def analyze_block_reculviely(mode: str, options: dict, expected_model_path: str = "", include_ids: StrictBool = False) -> str:
         try:
@@ -93,38 +81,34 @@ def register(mcp, context):
             ))
 
 
-    @mcp.tool(name='inspect_02-get_objects', annotations={'readOnlyHint': True, 'destructiveHint': False}, output_schema=public_output_schema('get_objects', wrapped=True))
-    @tool_instruction(__file__, 'get_objects')
-    def get_objects(scope: str = "current", object_ids: list[str] | None = None,
-                          filters: dict | None = None, include_geometry: StrictBool = False,
+    @public_tool(mcp, annotations={'readOnlyHint': True, 'destructiveHint': False})
+    def get_objects(scope: ObjectScope = "current", object_ids: list[str] | None = None,
+                          filters: ObjectFilters | None = None, include_geometry: StrictBool = False,
                           offset: StrictInt = 0, limit: StrictInt = 50,
                           expected_model_path: str = "", include_ids: StrictBool = False,
-                          result_mode: str = "objects", fields: list[str] | None = None,
+                          result_mode: ObjectResultMode = "objects", fields: list[str] | None = None,
                           face_offset: StrictInt = 0, face_limit: StrictInt = 128,
                           expected_geometry_crcs: dict[str, StrictInt] | None = None,
                           group_ids: list[str] | None = None, selected: StrictBool = False,
                           inside_window: StrictBool = False, recursive: StrictBool = False,
                           depth: StrictInt = 1, expected_snapshot: str = "") -> str | ToolResult:
-        return _observation_result(object_queries.query(context._send_and_receive, scope=scope,
-                                    ids=[] if object_ids is None else object_ids,
+        return object_queries.query(context._send_and_receive, scope=scope,
+                                    ids=object_ids,
                                     filters={} if filters is None else filters,
                                     include_geometry=include_geometry, offset=offset, limit=limit,
                                     expected_model_path=expected_model_path, result_mode=result_mode,
                                     fields=fields, face_offset=face_offset, face_limit=face_limit,
                                     expected_geometry_crcs=expected_geometry_crcs, include_ids=include_ids,
                                     group_ids=group_ids, selected=selected, inside_window=inside_window,
-                                    recursive=recursive, depth=depth, expected_snapshot=expected_snapshot))
+                                    recursive=recursive, depth=depth, expected_snapshot=expected_snapshot)
 
 
-    @mcp.tool(name='intersect_01-find', annotations={'readOnlyHint': True, 'destructiveHint': False}, output_schema=public_output_schema('get_object_intersections', wrapped=True))
-    @tool_instruction(__file__, 'get_object_intersections')
+    @public_tool(mcp, annotations={'readOnlyHint': True, 'destructiveHint': False})
     def get_object_intersections(object_ids: list[str], include_block: StrictBool = False) -> str | ToolResult:
-        return _observation_result(object_queries.intersections(
-            context._send_and_receive, ids=object_ids, include_block=include_block))
+        return object_queries.intersections(context._send_and_receive, ids=object_ids, include_block=include_block)
 
 
-    @mcp.tool(name='capture_02-inspection', annotations={'readOnlyHint': False, 'destructiveHint': False}, output_schema=public_output_schema('capture_rhino_inspection', wrapped=False))
-    @tool_instruction(__file__, 'capture_rhino_inspection')
+    @public_tool(mcp, annotations={'readOnlyHint': False, 'destructiveHint': False})
     def capture_rhino_inspection(views: list[dict], width: StrictInt = 640, height: StrictInt = 480,
                                  columns: StrictInt | None = None, expected_model_path: str = "",
                                  model_view_id: str = "", object_ids: list[str] | None = None) -> ToolResult:
@@ -149,8 +133,7 @@ def register(mcp, context):
                           is_error=metadata.get("status") != "success")
 
 
-    @mcp.tool(name='capture_04-defined_view', annotations={'readOnlyHint': False, 'destructiveHint': False}, output_schema=public_output_schema('get_defined_viewcapture', wrapped=False))
-    @tool_instruction(__file__, 'get_defined_viewcapture')
+    @public_tool(mcp, annotations={'readOnlyHint': False, 'destructiveHint': False})
     def get_defined_viewcapture(target_kind: str, target: str, scale_percent: StrictInt = 75,
                                 include_usage: StrictBool = False, display_mode: str = "",
                                 labels: StrictBool = False, depth: StrictInt = 1,
@@ -164,8 +147,7 @@ def register(mcp, context):
                                requested_size=(width, height) if width is not None and height is not None else None)
 
 
-    @mcp.tool(name='capture_03-current_view', annotations={'readOnlyHint': False, 'destructiveHint': False}, output_schema=public_output_schema('get_current_viewcapture', wrapped=False))
-    @tool_instruction(__file__, 'get_current_viewcapture')
+    @public_tool(mcp, annotations={'readOnlyHint': False, 'destructiveHint': False})
     def get_current_viewcapture(target_ids: list[str] | None = None, target_kind: str = "object",
                                 isolate: StrictBool = False, scale_percent: StrictInt = 75,
                                 include_usage: StrictBool = False, display_mode: str = "",
@@ -215,7 +197,7 @@ def register(mcp, context):
             error.update({key: response[key] for key in ("view_change", "mutation_applied", "requires_reconciliation", "warnings") if key in response})
             return _viewport_result(error)
         image_file = save_png(raw, kind)
-        metadata = {"image_file": image_file}
+        metadata = {"status": "success", "image_file": image_file}
         metadata.update({key: response[key] for key in ("view_change", "mutation_applied", "requires_reconciliation") if key in response})
         content = [ImageContent(type="image", data=encoded, mimeType="image/png"),
                    TextContent(type="text", text=json.dumps(metadata, ensure_ascii=False))]

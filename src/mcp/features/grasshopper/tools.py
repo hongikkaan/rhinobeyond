@@ -2,8 +2,7 @@
 from almond_mcp.tool_response import error_payload
 from almond_mcp.query_output import query_output, validate_field_groups
 from almond_mcp.features.grasshopper.output import GROUPS, project
-from almond_mcp.output_contracts import public_output_schema
-from almond_mcp.instruction_text import tool_instruction, read_instruction
+from almond_mcp.tool_declarations import public_tool
 from pydantic import StrictBool
 import json
 import os
@@ -82,7 +81,7 @@ def _capsule_input_error(port: dict, value) -> str | None:
             return f"{name} must be a flat list of strings."
     else:
         return (
-            read_instruction(__file__, 'response-727').format(name, port_type)
+            '{0} declares unsupported type {1!r} in its manifest; fix the capsule sidecar before running it.'.format(name, port_type)
         )
     return None
 
@@ -90,21 +89,19 @@ def _capsule_input_error(port: dict, value) -> str | None:
 def register(mcp, context):
     """Register the existing Grasshopper MCP surface without import-time effects."""
 
-    @mcp.tool(name='grasshopper_03-list_library', output_schema=public_output_schema('list_library', wrapped=True))
-    @tool_instruction(__file__, 'list_library')
+    @public_tool(mcp)
     @query_output
-    def list_library(include_ids: StrictBool = False, field_groups: list[str] | None = None) -> str:
+    def list_library(field_groups: list[str] | None = None) -> str:
         validate_field_groups(field_groups, GROUPS)
+        logic_names = context.indexer.list_ids()
         return json.dumps(project({
-            "library_dir": context.LIBRARY_DIR,
-            "total_entries": len(context.indexer.index),
-            "logic_names": context.indexer.list_ids(),
-            "logic_ids": context.indexer.list_ids(),
+            "library_dir": str(context.LIBRARY_DIR),
+            "total_entries": len(logic_names),
+            "logic_names": logic_names,
         }, field_groups))
 
 
-    @mcp.tool(name='grasshopper_01-get_logic', output_schema=public_output_schema('get_logic_by_id', wrapped=True))
-    @tool_instruction(__file__, 'get_logic_by_id')
+    @public_tool(mcp)
     @query_output
     def get_logic_by_id(logic_id: str, include_ids: StrictBool = False, field_groups: list[str] | None = None) -> str:
         validate_field_groups(field_groups, GROUPS)
@@ -112,7 +109,7 @@ def register(mcp, context):
         file_map = context.indexer.index.get(query_id)
 
         if not file_map:
-            return json.dumps(project({"error": read_instruction(__file__, 'response-713').format(logic_id)}, field_groups))
+            return json.dumps(project({"error": "Logic '{0}' not found. Use grasshopper_03-list_library tool() to see available IDs.".format(logic_id)}, field_groups))
 
         # Prioritize GHX > GH > JSON-only
         target_file = file_map.get('ghx') or file_map.get('gh')
@@ -121,7 +118,7 @@ def register(mcp, context):
         # If only a JSON sidecar exists, return it directly
         if target_json and not target_file:
             try:
-                with open(target_json, 'r') as f:
+                with open(target_json, 'r', encoding='utf-8-sig') as f:
                     data = json.load(f)
                 return json.dumps(project({"logic_id": logic_id, "source": target_json, "metadata": data}, field_groups))
             except Exception as e:
@@ -136,10 +133,9 @@ def register(mcp, context):
             return json.dumps(project({"error": f"Failed to parse '{target_file}': {str(e)}"}, field_groups))
 
 
-    @mcp.tool(name='grasshopper_02-list_capsules', output_schema=public_output_schema('list_capsules', wrapped=True))
-    @tool_instruction(__file__, 'list_capsules')
+    @public_tool(mcp)
     @query_output
-    def list_capsules(capability: str = "", audited_only: bool = False, include_ids: StrictBool = False, field_groups: list[str] | None = None) -> str:
+    def list_capsules(capability: str = "", audited_only: bool = False, field_groups: list[str] | None = None) -> str:
         validate_field_groups(field_groups, GROUPS)
         page = context.retrieval_store.search_capsules(
             capability=capability,
@@ -147,13 +143,12 @@ def register(mcp, context):
             limit=50,
         )
         return json.dumps(project({
-            "capsule_library_dir": context.CAPSULE_LIBRARY_DIR,
+            "capsule_library_dir": str(context.CAPSULE_LIBRARY_DIR),
             **page,
         }, field_groups))
 
 
-    @mcp.tool(name='grasshopper_04-run_definition', output_schema=public_output_schema('run_gh_definition', wrapped=True))
-    @tool_instruction(__file__, 'run_gh_definition')
+    @public_tool(mcp)
     def run_gh_definition(
         capsule_id: str,
         inputs: dict,
@@ -165,7 +160,7 @@ def register(mcp, context):
             listing = context.retrieval_store.search_capsules(limit=50)
             return json.dumps({
                 "status": "error",
-                "message": read_instruction(__file__, 'response-714').format(capsule_id),
+                "message": 'Unknown capsule_id: {0}. Use grasshopper_02-list_capsules tool() to discover capsules.'.format(capsule_id),
                 "available_capsules": [
                     capsule["capsule_id"] for capsule in listing["capsules"]
                 ],
@@ -235,16 +230,24 @@ def register(mcp, context):
             "timeout_s": timeout_s,
         }).encode("utf-8")
 
+        # A lost acknowledgement cannot establish whether baking occurred.
+        def unconfirmed(message):
+            return json.dumps({**error_payload(message), "mutation_state": "unknown", "requires_reconciliation": True})
+
         try:
             # Socket budget exceeds the solver budget so the bridge can report its
             # own timeout as structured JSON instead of a dead connection.
-            return context._send_and_receive(payload, timeout=float(timeout_s) + 15.0)
+            response = context._send_and_receive(payload, timeout=float(timeout_s) + 15.0)
+            result = json.loads(response)
+            if not isinstance(result, dict) or result.get("status") not in {"ok", "error"}:
+                raise ValueError("Invalid native response")
+            return response
         except socket.timeout:
-            return json.dumps(error_payload(f"Capsule '{capsule_id}' timed out (>{timeout_s}s solver budget)."))
+            return unconfirmed(f"No confirmation of capsule '{capsule_id}' completion after the solver budget ({timeout_s}s). Inspect Rhino before retrying.")
         except ConnectionRefusedError:
             return json.dumps(error_payload("Connection refused. Is the RhinoAlmondBridge plugin loaded in Rhino?"))
         except Exception as e:
-            return json.dumps(error_payload(f"Bridge error: {e}"))
+            return unconfirmed(f"Capsule '{capsule_id}' completion is unconfirmed: {e}. Inspect Rhino before retrying.")
 
     return {
         "list_library": list_library,

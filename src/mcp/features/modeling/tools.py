@@ -1,43 +1,40 @@
-"""Modeling policy, script execution, setup and material tools."""
-from almond_mcp.tool_response import error_payload, mcp_error_result
+"""Modeling policy, script execution and material tools."""
+from almond_mcp.tool_response import error_payload, script_result
 from almond_mcp.query_output import query_output, validate_field_groups
 from almond_mcp.features.modeling.output import GROUPS, project
-from almond_mcp.output_contracts import public_output_schema
-from almond_mcp.instruction_text import tool_instruction, read_instruction
+from almond_mcp.tool_declarations import public_tool
 from almond_mcp.managed_paths import bound_model_path
 from pydantic import StrictBool, StrictFloat, StrictInt
 import json
 import uuid
 from typing import Literal
 
-from almond_mcp.features.modeling import face_edit, modeling_policy, modeling_setup, plan_section
+from almond_mcp.features.modeling import face_edit, modeling_policy, modeling_setup
+from almond_mcp.features.modeling import plan_section as section_operations
 
 
 def register(mcp, context):
     """Register modeling tools against the current server execution context."""
 
-
-
-    @mcp.tool(name='drawing_06-generate_plan_section', output_schema=public_output_schema('plan_section', wrapped=True))
-    @mcp_error_result
-    @tool_instruction(__file__, 'plan_section')
-    def plan_section_tool(operation: Literal["Create", "Update", "Move"], clipping_ids: list[str],
+    @public_tool(mcp, errors=True)
+    def plan_section(operation: Literal["Create", "Update", "Move"], clipping_ids: list[str],
                           points: dict[str, list[StrictFloat | StrictInt]] | None = None,
                           hatch: StrictBool = True, small_details: StrictBool = False,
                           near_width: StrictFloat | StrictInt = 0.09, far_width: StrictFloat | StrictInt = 0.04,
                           near_dark: StrictFloat | StrictInt = 80.0, far_dark: StrictFloat | StrictInt = 45.0,
-                          include_attachments: StrictBool | None = None) -> str:
+                          include_attachments: StrictBool | None = None,
+                          section_width_source: Literal["source", "output_layer"] = "source") -> str:
         try:
-            payload = plan_section.request(operation, clipping_ids, points, hatch, small_details,
-                                           near_width, far_width, near_dark, far_dark,
-                                           bound_model_path(), include_attachments=include_attachments)
+            payload = section_operations.request(operation, clipping_ids, points, hatch, small_details,
+                                                 near_width, far_width, near_dark, far_dark,
+                                                 bound_model_path(), include_attachments=include_attachments,
+                                                 section_width_source=section_width_source)
         except (ValueError, TypeError, AttributeError, OverflowError) as exc:
             return json.dumps({**error_payload(str(exc), error_code="invalid_arguments"),
                                "mutation_state": "not_started"})
-        return json.dumps(plan_section.dispatch(payload, context._send_and_receive), ensure_ascii=False)
+        return json.dumps(section_operations.dispatch(payload, context._send_and_receive), ensure_ascii=False)
 
-    @mcp.tool(name='script_02-run_rhino', output_schema=public_output_schema('execute_rhino_script', wrapped=True))
-    @tool_instruction(__file__, 'execute_rhino_script')
+    @public_tool(mcp)
     def execute_rhino_script(script: str, language: str = "python",
                              timeout_seconds: StrictInt = 60) -> str:
         if not isinstance(script, str) or not script.strip():
@@ -61,9 +58,7 @@ def register(mcp, context):
                                   timeout_seconds), ensure_ascii=False)
 
 
-    @mcp.tool(name='model_02-edit_planar_face', output_schema=public_output_schema('edit_planar_face', wrapped=True))
-    @mcp_error_result
-    @tool_instruction(__file__, 'edit_planar_face')
+    @public_tool(mcp, errors=True)
     def edit_planar_face(object_id: str, face_index: StrictInt, expected_geometry_crc: StrictInt,
                          translation: list[StrictFloat | StrictInt], expected_model_path: str = "") -> str:
         try:
@@ -75,9 +70,7 @@ def register(mcp, context):
         return json.dumps(face_edit.dispatch(payload, context._send_and_receive), ensure_ascii=False)
 
 
-    @mcp.tool(name='model_03-edit_planar_faces', output_schema=public_output_schema('edit_planar_faces', wrapped=True))
-    @mcp_error_result
-    @tool_instruction(__file__, 'edit_planar_faces')
+    @public_tool(mcp, errors=True)
     def edit_planar_faces(edits: list[dict], expected_model_path: str = "") -> str:
         try:
             payload = face_edit.batch_request(edits, bound_model_path(expected_model_path))
@@ -87,8 +80,7 @@ def register(mcp, context):
         return json.dumps(face_edit.dispatch(payload, context._send_and_receive, batch=True), ensure_ascii=False)
 
 
-    @mcp.tool(name='script_04-save_document', annotations={'destructiveHint': False}, output_schema=public_output_schema('save_rhino_document', wrapped=True))
-    @tool_instruction(__file__, 'save_rhino_document')
+    @public_tool(mcp, annotations={'destructiveHint': False})
     def save_rhino_document() -> str:
         try:
             model_path = bound_model_path()
@@ -118,21 +110,9 @@ def register(mcp, context):
                                "saved": None, "requires_reconciliation": True})
 
 
-    @mcp.tool(name='model_05-setup', output_schema=public_output_schema('setup_modeling', wrapped=True))
-    @tool_instruction(__file__, 'setup_modeling')
-    def setup_modeling(overwrite: StrictBool) -> str:
-        try:
-            code = modeling_setup.setup_script(context.material_library, context.construction_library, overwrite)
-        except (KeyError, ValueError, IndexError, TypeError) as exc:
-            return json.dumps({"status": "error", "mutation_state": "not_started", "message": str(exc)})
-        result = modeling_setup.dispatch(code, context._send_and_receive, timeout=600.0, require_setup=True)
-        return json.dumps(modeling_setup.setup_result(result), ensure_ascii=False)
-
-
-    @mcp.tool(name='model_04-list_materials', output_schema=public_output_schema('list_materials', wrapped=True))
-    @tool_instruction(__file__, 'list_materials')
+    @public_tool(mcp)
     @query_output
-    def list_materials(category: str = "", query: str = "", include_ids: StrictBool = False, field_groups: list[str] | None = None) -> str:
+    def list_materials(category: str = "", query: str = "", field_groups: list[str] | None = None) -> str:
         validate_field_groups(field_groups, GROUPS)
         materials = context.material_library.list(category=category, query=query)
         return json.dumps(project({
@@ -142,16 +122,14 @@ def register(mcp, context):
         }, field_groups))
 
 
-    @mcp.tool(name='model_01-assign_material', output_schema=public_output_schema('assign_material', wrapped=True))
-    @tool_instruction(__file__, 'assign_material')
+    @public_tool(mcp)
     def assign_material(
         guids: list[str],
         material_id: str,
+        floor: str,
+        structural_role: str,
         apply_render_material: bool = True,
         attach_metadata: bool = False,
-        structural_role: str = "",
-        construction_system: str = "",
-        floor: str = "",
         construction_detail: str = "",
         construction_reference: dict | None = None,
     ) -> str:
@@ -171,11 +149,12 @@ def register(mcp, context):
             return json.dumps(error_payload("guids must not be empty."))
 
         warnings = []
-        extra_strings: dict[str, str] = {}
         for name, value in (("floor", floor), ("construction_detail", construction_detail),
-                            ("structural_role", structural_role), ("construction_system", construction_system)):
+                            ("structural_role", structural_role)):
             if not isinstance(value, str):
                 return json.dumps(error_payload(f"{name} must be a string."))
+        if not floor.strip() or not structural_role.strip():
+            return json.dumps(error_payload("floor and structural_role must both be nonempty."))
         if construction_reference is not None:
             if (not isinstance(construction_reference, dict)
                     or set(construction_reference) != {"kind", "id"}
@@ -183,85 +162,105 @@ def register(mcp, context):
                     or not isinstance(construction_reference.get("id"), str)
                     or not construction_reference["id"].strip()):
                 return json.dumps(error_payload("construction_reference requires kind=construction_system and a known id."))
-            if construction_system and construction_system != construction_reference["id"]:
-                return json.dumps(error_payload("construction_system and construction_reference identify different sources."))
             construction_system = construction_reference["id"]
-        if structural_role:
-            extra_strings[modeling_policy.key("structural_role")] = structural_role
-        if construction_system:
             system = context.construction_library.get(construction_system)
             if system is None:
                 known = ", ".join(sorted(context.construction_library.systems)) or "none loaded"
                 return json.dumps(error_payload(f"Unknown construction_system: {construction_system}. "
                                f"Known: {known}"))
-            construction_reference = {"kind": "construction_system", "id": construction_system}
-            construction_detail = construction_detail or system["name"]
-            extra_strings[modeling_policy.key("construction_reference")] = json.dumps(construction_reference, ensure_ascii=True, separators=(",", ":"))
             typical = system.get("render_material_ids", [])
             if typical and material_id not in typical:
                 warnings.append(
                     f"Material '{material_id}' is not a typical finish for "
-                    f"{construction_system} (typical: {', '.join(typical)}). "
-                    f"Applied anyway.")
+                    f"{construction_system} (typical: {', '.join(typical)}).")
 
-        if floor:
-            extra_strings[modeling_policy.key("floor")] = floor
-        if construction_detail:
-            extra_strings[modeling_policy.key("construction_detail")] = construction_detail
-        script = modeling_setup.material_script(material, guid_list, apply_render_material,
-                                  attach_metadata, extra_strings)
-        response = modeling_setup.dispatch(script, context._send_and_receive)
+        extra_strings = {"Floor": floor, "structural_role": structural_role}
+        if construction_detail.strip():
+            extra_strings["construction_detail"] = construction_detail
+        if construction_reference:
+            extra_strings["construction_reference"] = json.dumps(construction_reference, ensure_ascii=True, separators=(",", ":"))
+        try:
+            script = modeling_setup.material_script(material, guid_list, apply_render_material,
+                                                   attach_metadata, extra_strings)
+        except ValueError as exc:
+            return json.dumps(error_payload(str(exc)))
+        response = modeling_setup.dispatch(script, context._send_and_receive,
+                                           require_material_layer=apply_render_material)
         if response.get("status") != "success":
             return json.dumps(response)
         if response.get("result_error"):
-            return json.dumps({**response, "material_id": material_id,
-                               "message": read_instruction(__file__, 'response-754')})
+            return json.dumps({**script_result(response), "material_id": material_id,
+                               "message": 'Material assignment ran but its result could not be returned. Inspect Rhino before retrying.'})
         native = response.get("result")
         applied = native.get("applied_guids") if isinstance(native, dict) else None
         if (not isinstance(applied, list) or any(not isinstance(g, str) or g not in guid_list for g in applied)
                 or len(applied) != len(set(applied)) or native.get("material_id") != material_id):
             return json.dumps({"status": "error", "error_code": "material_result_unavailable", "mutation_state": "unknown",
-                               "message": read_instruction(__file__, 'response-755')})
+                               "message": 'Material assignment returned no valid applied-object result. Inspect Rhino before retrying.'})
+        if native.get("metadata_attached") is not bool(applied):
+            return json.dumps({"status": "error", "error_code": "material_metadata_unconfirmed", "mutation_state": "unknown",
+                               "message": "Could not confirm assignment metadata. Inspect the target objects before retrying."})
+        layer_path, layer_action, layer_changed = None, "not_applied", []
+        if apply_render_material:
+            layer_path = native.get("layer_path")
+            layer_action = native.get("layer_action")
+            layer_changed = native.get("layer_changed_guids")
+            expected_path = modeling_policy.material_layer(material)["path"]
+            changed = native.get("changed_guids")
+            actual = layer_path.casefold().split("::") if isinstance(layer_path, str) else []
+            expected = expected_path.casefold().split("::")
+            if (len(actual) != 3 or not actual[-1] or actual[:2] != expected[:2]
+                    or layer_action not in ("created", "reused")
+                    or (layer_action == "created" and actual != expected)
+                    or native.get("render_material_applied") is not True
+                    or not isinstance(layer_changed, list) or not isinstance(changed, list)
+                    or any(not isinstance(g, str) or g not in applied or g not in changed for g in layer_changed)
+                    or len(layer_changed) != len(set(layer_changed))):
+                return json.dumps({"status": "error", "error_code": "material_layer_result_unavailable",
+                                   "mutation_state": "unknown",
+                                   "message": "Could not confirm material layer assignment. Inspect Rhino before retrying."})
+        status = "success"
+        if not applied:
+            status = "executed"
+        elif len(applied) < len(guid_list):
+            status = "partial"
         result = {
-            "status": "success",
+            "status": status,
             "material_id": material_id,
             "rhino_material_name": material["name"],
             "ue_material_slot": material["ue_material_slot"],
             "applied_count": len(applied),
             "requested_count": len(guid_list),
             "applied_guids": applied,
-            "metadata_attached": native.get("metadata_attached", attach_metadata and (apply_render_material or bool(extra_strings))),
-            "material_metadata_attached": attach_metadata and apply_render_material,
+            "metadata_attached": bool(applied),
+            "material_metadata_attached": bool(applied) and attach_metadata and apply_render_material,
             "render_material_applied": apply_render_material,
-            "layer_path": native.get("layer_path"),
+            "layer_path": layer_path,
+            "layer_action": layer_action,
+            "layer_changed_guids": layer_changed,
         }
         changed = native.get("changed_guids")
         if (isinstance(changed, list) and all(isinstance(g, str) and g in applied for g in changed)
                 and len(changed) == len(set(changed))):
             result["changed_guids"] = changed
             result["changed_count"] = len(changed)
-        if structural_role:
-            result["structural_role"] = structural_role
-        if construction_system:
-            result["construction_system"] = construction_system
-        if floor:
-            result["floor"] = floor
-        if construction_detail:
-            result["construction_detail"] = construction_detail
-        if construction_reference:
-            result["construction_reference"] = construction_reference
+        if applied:
+            result.update(floor=floor, structural_role=structural_role)
+            if "construction_detail" in extra_strings:
+                result["construction_detail"] = construction_detail
+            if construction_reference:
+                result["construction_reference"] = construction_reference
         if warnings:
             result["warnings"] = warnings
         return json.dumps(result)
 
 
     return {
-        "plan_section": plan_section_tool,
+        "plan_section": plan_section,
         "execute_rhino_script": execute_rhino_script,
         "edit_planar_face": edit_planar_face,
         "edit_planar_faces": edit_planar_faces,
         "save_rhino_document": save_rhino_document,
-        "setup_modeling": setup_modeling,
         "list_materials": list_materials,
         "assign_material": assign_material,
     }

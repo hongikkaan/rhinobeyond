@@ -1,11 +1,8 @@
 """Public MCP names and their stable internal operation identifiers.
 
-Registration uses literal public names so schema discovery remains inert.
-Internal Python/native/DB contracts keep their existing identifiers; this map
-is only used where public calls enter execution policy or descriptions.
+The same map provides the registered name, inert schema name and response references.
+Internal Python and native operations retain their own identifiers.
 """
-import re
-
 PUBLIC_TOOL_NAMES = {
     "create_planning": "plan_02-create",
     "get_planning": "plan_05-get",
@@ -31,12 +28,12 @@ PUBLIC_TOOL_NAMES = {
     'capture_conditioning_pass': 'capture_01-conditioning_pass',
     'capture_rhino_inspection': 'capture_02-inspection',
     'get_current_viewcapture': 'capture_03-current_view',
+    'manipulate_view': 'capture_05-manipulate_view',
     'get_defined_viewcapture': 'capture_04-defined_view',
     'assign_material': 'model_01-assign_material',
     'edit_planar_face': 'model_02-edit_planar_face',
     'edit_planar_faces': 'model_03-edit_planar_faces',
     'list_materials': 'model_04-list_materials',
-    'setup_modeling': 'model_05-setup',
     'execute_project_python': 'script_01-run_project_python',
     'execute_rhino_script': 'script_02-run_rhino',
     'get_rhino_execution': 'script_03-get_execution',
@@ -83,11 +80,11 @@ PUBLIC_TOOL_NAMES = {
     'get_construction_guidance': 'research_01-get_construction_guidance',
     'get_typology_narrative': 'research_02-get_typology_narrative',
     'search_detail_sources': 'research_03-search_details',
-    'check_egress': 'analysis_01-check_egress',
-    'export_structural_report': 'analysis_02-export_structural_report',
-    'list_design_codes': 'analysis_03-list_design_codes',
-    'validate_structure': 'analysis_04-validate_structure',
-    'visualize_structure': 'analysis_05-visualize_structure',
+    'check_egress': 'analysis_05-check_egress',
+    'export_structural_report': 'analysis_04-export_structural_report',
+    'list_design_codes': 'analysis_01-list_design_codes',
+    'validate_structure': 'analysis_02-validate_structure',
+    'visualize_structure': 'analysis_03-visualize_structure',
 }
 INTERNAL_TOOL_NAMES = {public: internal for internal, public in PUBLIC_TOOL_NAMES.items()}
 
@@ -99,12 +96,3 @@ def internal_tool_name(name: str) -> str:
 
 def public_tool_name(name: str) -> str:
     return PUBLIC_TOOL_NAMES.get(name, name)
-
-
-_REFERENCE = re.compile(r"(?<![A-Za-z0-9_-])(" + "|".join(
-    sorted(map(re.escape, PUBLIC_TOOL_NAMES), key=len, reverse=True)) + r")(?![A-Za-z0-9_-])")
-
-
-def tool_references(text: str) -> str:
-    """Render authored tool references, never apply this to arbitrary user data."""
-    return _REFERENCE.sub(lambda match: public_tool_name(match[0]) + " tool", text)

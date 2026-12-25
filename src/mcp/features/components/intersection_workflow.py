@@ -11,7 +11,9 @@ from PIL import Image
 
 from almond_mcp.features.components.intersection_queries import handle
 from almond_mcp.features.context.capture_artifacts import save_png
-from almond_mcp.features.context.object_queries import dispatch, object_ids
+from almond_mcp.features.context.object_queries import (
+    dispatch, incomplete_intersection, intersection_next_cursor, intersection_page_error, object_ids, validate_filters,
+)
 from almond_mcp.managed_paths import bound_model_path
 from almond_mcp.tool_response import error_payload
 
@@ -53,27 +55,36 @@ class Workflow:
         self.blocked = False
         self.lock = Lock()
 
-    def execute(self, ids=None, include_block=False, review_id="", choice=None):
+    def execute(self, ids=None, include_block=False, review_id="", choice=None, user_text=None, user_dictionary=None):
         if not self.lock.acquire(blocking=False):
             return result(error_payload("Finish the pending review call first.", error_code="intersection_review_busy"))
         try:
-            return self._execute(ids, include_block, review_id, choice)
+            return self._execute(ids, include_block, review_id, choice, user_text, user_dictionary)
         except (ValueError, TypeError, KeyError, AttributeError) as exc:
             return result(error_payload(str(exc), error_code="invalid_intersection_review"))
         finally:
             self.lock.release()
 
-    def _execute(self, ids, include_block, review_id, choice):
+    def _execute(self, ids, include_block, review_id, choice, user_text, user_dictionary):
         path = bound_model_path()
         if type(include_block) is not bool or not isinstance(review_id, str):
             raise ValueError("include_block must be boolean and review_id must be a string.")
         if choice is not None and not (type(choice) is int and choice in (1, 2) or choice == "skip"):
             raise ValueError("choice must be 1, 2 or 'skip'. A number trims only that object's overlap.")
+        if user_text is not None:
+            if ids is None:
+                raise ValueError("Specify user_text only when starting a review with object_ids.")
+            validate_filters({"user_text": user_text})
+        if user_dictionary is not None:
+            if ids is None:
+                raise ValueError("Specify user_dictionary only when starting a review with object_ids.")
+            user_dictionary = validate_filters({"user_dictionary": user_dictionary})["user_dictionary"]
+            json.dumps(user_dictionary, allow_nan=False)
         if ids is not None:
             if choice is not None or review_id:
                 raise ValueError("Start with object_ids, or answer a review with review_id and choice; do not mix them.")
             normalized = object_ids(ids, 512, required=True)
-            self.scope = (path, normalized, include_block)
+            self.scope = (path, normalized, include_block, user_text, user_dictionary)
             self.pending, self.skipped, self.number, self.blocked = None, set(), 0, False
         if self.scope is None or self.scope[0] != path:
             raise ValueError("Start a review with current object_ids in this bound document.")
@@ -88,7 +99,7 @@ class Workflow:
             self.pending = None
             if choice == "skip":
                 self.skipped.add(pending["key"])
-                previous = {"status": "skipped", "number": pending["number"], "geometry_changed": False}
+                previous = {"status": "skipped", "number": pending["number"], "edited": False}
             else:
                 trim, keep = pending["handles"][choice - 1], pending["handles"][2 - choice]
                 if trim["path"] or keep["path"]:
@@ -105,6 +116,7 @@ class Workflow:
                 ):
                     response.update(status="error", error_code="intersection_resolution_unconfirmed",
                                     requires_reconciliation=True, mutation_state="unknown",
+                                    geometry_change_possible=True,
                                     message="The edit result is unconfirmed; inspect the target before any retry.")
                 if response.get("status") != "success":
                     self.blocked = bool(response.get("requires_reconciliation") or response.get("mutation_state") == "unknown")
@@ -133,6 +145,10 @@ class Workflow:
             observed = json.loads(self.send(b'{"type":"get_rhino_context","sections":[],"selection_limit":0}'))
             if observed.get("status") != "success" or observed.get("capabilities", {}).get("intersection_review") != 1:
                 return error_payload("Load the matching Bridge with intersection_review=1.", error_code="unsupported_intersection_review")
+            for key in ("user_text", "user_dictionary"):
+                capability = f"intersection_{key}"
+                if key in payload and observed["capabilities"].get(capability) != 1:
+                    return error_payload(f"Load a Bridge with {capability}=1.", error_code="unsupported_intersection_review")
             payload["expected_model_path"] = self.scope[0]
             dispatched = True
             value = json.loads(self.send(json.dumps(payload).encode("utf-8")))
@@ -154,7 +170,7 @@ class Workflow:
                     "geometry_change_possible": dispatched and mutates_geometry}
 
     def _advance(self):
-        path, ids, include_block = self.scope
+        path, ids, include_block, user_text, user_dictionary = self.scope
         cursor, seen = "", set()
         # Native code stops immediately on a positive pair, with bounded pages for preceding zeros.
         for _ in range(20001):
@@ -164,27 +180,35 @@ class Workflow:
                     "stop_at_first_positive": True}, path,
                     capability_name="intersection_review"))
             except Exception as exc:
-                return error_payload(str(exc), error_code="intersection_review_query_failed")
-            if page.get("status") == "error":
-                return page
-            pairs, unsupported = page.get("pairs"), page.get("unsupported_objects")
-            if page.get("status") != "success" or not isinstance(pairs, list) or not isinstance(unsupported, list):
-                raise ValueError("Intersection query omitted its evidence.")
-            failures = [v for v in unsupported if include_block or v.get("reason") != "block_excluded"]
-            if failures:
-                return {**error_payload("Some objects cannot be checked; narrow or correct the scope.", error_code="intersection_count_incomplete"),
-                        "unsupported_objects": failures}
+                return incomplete_intersection(error_payload(str(exc), error_code="intersection_review_query_failed"))
+            try:
+                error = intersection_page_error(page, include_block, review=True)
+                if error:
+                    return error
+                next_cursor = intersection_next_cursor(page, seen)
+            except (TypeError, ValueError, AttributeError, KeyError) as exc:
+                return incomplete_intersection(error_payload(str(exc), error_code="intersection_review_failed"), page)
+            pairs = page["pairs"]
             for pair in pairs:
                 status = pair.get("overlap", {}).get("status")
-                if status not in ("positive_volume", "zero_volume"):
-                    return {**error_payload("A candidate could not be calculated.", error_code="intersection_count_incomplete"), "failed_pairs": [pair]}
                 if status == "zero_volume":
                     continue
-                handles = [handle(pair[side]["handle"]) for side in ("a", "b")]
+                try:
+                    handles = [handle(pair[side]["handle"]) for side in ("a", "b")]
+                except (TypeError, ValueError, AttributeError, KeyError) as exc:
+                    error = error_payload(str(exc), error_code="intersection_review_failed")
+                    return incomplete_intersection({**error, "failed_pairs": [pair], "unsupported_objects": []}, page)
                 key = tuple(sorted(json.dumps(v, sort_keys=True) for v in handles))
                 if key in self.skipped:
                     continue
-                review = self._native({"type": "intersection_review", "a": handles[0], "b": handles[1]})
+                request = {"type": "intersection_review", "a": handles[0], "b": handles[1]}
+                if user_text:
+                    request["user_text"] = user_text
+                if user_dictionary:
+                    request["user_dictionary"] = user_dictionary
+                review = self._native(request)
+                if review.get("status") == "success" and review.get("filtered_out") is True:
+                    continue
                 if review.get("status") != "success":
                     self.blocked = bool(review.get("requires_reconciliation"))
                     return review
@@ -202,18 +226,13 @@ class Workflow:
                 self.number += 1
                 identity = uuid4().hex
                 self.pending = {"review_id": identity, "number": self.number, "handles": handles, "key": key}
-                review.update(state="awaiting_choice", review_id=identity, number=self.number,
-                              next_step="Inspect this image and objects[].number, then call intersect_02-resolve tool with review_id=<this review_id> and choice=1 or 2 to trim only that numbered object and keep the other. Use choice='skip' to leave both unchanged; do not resend object_ids when answering this review.")
+                review.update(state="awaiting_choice", review_id=identity, number=self.number)
                 return review
-            next_cursor = page.get("next_cursor")
-            if page.get("pagination_complete") is True:
-                if next_cursor:
-                    raise ValueError("A completed query returned a cursor.")
+            if next_cursor is None:
                 self.pending = None
                 return {"status": "success", "state": "completed", "skipped_pairs": len(self.skipped),
-                        "message": "검토할 겹침이 더 없습니다. skip한 쌍은 수정하지 않았습니다."}
-            if not pairs or not isinstance(next_cursor, str) or not next_cursor or next_cursor in seen:
-                raise ValueError("Intersection pagination did not advance.")
+                        "message": "현재 범위와 조건에서 검토할 겹침이 더 없습니다. skip한 쌍은 수정하지 않았습니다."}
             seen.add(next_cursor)
             cursor = next_cursor
-        raise ValueError("Intersection review exceeded the candidate bound.")
+        return incomplete_intersection(error_payload("Intersection review exceeded the candidate bound.",
+                                                     error_code="intersection_review_failed"), page)

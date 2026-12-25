@@ -20,14 +20,9 @@ namespace RhinoAlmondBridge
         const int MaxBytes = 262144;
         static readonly HashSet<string> ObjectFields = new HashSet<string>(new[] {
             "id", "name", "layer_path", "object_type", "geometry_kind", "geometry_crc",
-            "visible", "selected", "hidden", "locked", "bounds", "groups", "user_dictionary",
+            "visible", "selected", "hidden", "locked", "bounds", "groups", "user_dictionary", "user_text",
             "geometry_valid", "solid", "manifold", "volume", "faces", "face_count"
         }, StringComparer.Ordinal);
-        static readonly Type SharedDictionaryType = typeof(Rhino.DocObjects.Custom.UserDictionary).Assembly
-            .GetType("Rhino.DocObjects.Custom.SharedUserDictionary", throwOnError: true);
-        // CommonObject.UserDictionary would attach a new dictionary even on a read.
-        public static ArchivableDictionary ExistingDictionary(Rhino.Runtime.CommonObject owner) =>
-            (owner.UserData.Find(SharedDictionaryType) as Rhino.DocObjects.Custom.UserDictionary)?.Dictionary;
         public static RhinoObject[] ModelObjects(RhinoDoc doc)
         {
             var objects = doc.Objects.GetObjectList(new ObjectEnumeratorSettings {
@@ -38,8 +33,6 @@ namespace RhinoAlmondBridge
             if (objects.Length > 100000) throw new ArgumentException("Document exceeds the 100000-object scan budget.");
             return objects;
         }
-
-        public static RhinoObject[] VisibleObjects(RhinoDoc doc) => ModelObjects(doc).Where(o => o.Visible).ToArray();
 
         public static void ValidateDocument(RhinoDoc doc, JObject request)
         {
@@ -185,6 +178,8 @@ namespace RhinoAlmondBridge
             var viewport = insideWindow ? doc.Views.ActiveView?.ActiveViewport : null;
             if (insideWindow && (viewport == null || doc.ActiveSpace != ActiveSpace.ModelSpace))
                 return Error("model_viewport_required", "inside_window requires an active model viewport or model Detail.");
+            var observedGroups = new ObservedGroups(doc, editing);
+            List<ObservationEntities.Entity> requestedGroups = null;
             IEnumerable<RhinoObject> source;
             switch (scope)
             {
@@ -203,31 +198,46 @@ namespace RhinoAlmondBridge
                     source = ids.Select(id => byId[id]); break;
                 case "groups":
                     var modelIds = new HashSet<Guid>(all.Select(o => o.Id));
-                    source = RequestedGroups(doc, groupIds, editing).SelectMany(g => g.Members)
+                    requestedGroups = observedGroups.Requested(groupIds);
+                    source = requestedGroups.SelectMany(g => g.Members)
                         .Where(o => modelIds.Contains(o.Id)).GroupBy(o => o.Id).Select(g => g.First()); break;
                 default: throw new ArgumentException("scope must be current or document.");
             }
             if (groupIds.Length != 0 && scope != "groups")
             {
-                var groupMembers = new HashSet<Guid>(RequestedGroups(doc, groupIds, editing).SelectMany(g => g.Members).Select(o => o.Id));
+                requestedGroups = observedGroups.Requested(groupIds);
+                var groupMembers = new HashSet<Guid>(requestedGroups.SelectMany(g => g.Members).Select(o => o.Id));
                 source = source.Where(o => groupMembers.Contains(o.Id));
             }
             var candidates = source.ToArray();
-            var matched = candidates.Where(o => Matches(doc, o, filters)).OrderBy(o => o.Id).ToArray();
+            Func<RhinoObject, uint> readCrc = ReadCrc;
+            if (expected.Count != 0 || (mode != "summary" && (fields == null || fields.Contains("geometry_crc") || wantsFaces)))
+            {
+                // The expected CRC, snapshot and result rows observe the same document state.
+                var crcs = new Dictionary<RhinoObject, uint>(ReferenceEqualityComparer.Instance);
+                readCrc = obj => {
+                    if (crcs.TryGetValue(obj, out uint cached)) { return cached; }
+                    uint value = ReadCrc(obj);
+                    crcs.Add(obj, value);
+                    return value;
+                };
+            }
             foreach (var obj in candidates)
-                if (expected.TryGetValue(obj.Id, out var crc) && obj.Geometry.DataCRC(0) != crc)
+                if (expected.TryGetValue(obj.Id, out var crc) && readCrc(obj) != crc)
                     return Error("stale_geometry", "An object's geometry changed; observe its faces from the beginning: " + obj.Id);
-            var set = new HashSet<Guid>(matched.Select(o => o.Id));
-            string snapshot = SnapshotToken(doc, request, all, editor);
+            string snapshot = SnapshotToken(doc, request, all, editor, readCrc);
             string wantedSnapshot = (string)request["expected_snapshot"] ?? "";
             if (wantedSnapshot.Length != 0 && !String.Equals(wantedSnapshot, snapshot, StringComparison.Ordinal))
                 return Error("observation_changed", "The model, editor, selection, view or query changed; restart at offset=0.");
             if (request["recursive"] != null && offset > 0 && wantedSnapshot.Length == 0)
                 throw new ArgumentException("Subsequent pages require expected_snapshot from the first page.");
+            var namedFilters = NamedFilters(doc, filters, observedGroups);
+            var matched = candidates.Where(o => namedFilters.All(match => match(o)) && Matches(doc, o, filters)).OrderBy(o => o.Id).ToArray();
+            var set = new HashSet<Guid>(matched.Select(o => o.Id));
             if (mode == "hierarchy")
             {
-                var hierarchy = Hierarchy(doc, scope, groupIds, candidates, matched, visible,
-                    fields, expandGroups, expandBlocks, depth, offset, limit, editing);
+                var hierarchy = Hierarchy(doc, scope, requestedGroups, candidates, matched, visible,
+                    fields, expandGroups, expandBlocks, depth, offset, limit, observedGroups, readCrc);
                 return QueryEvidence(hierarchy, editor, snapshot, current, selected, insideWindow);
             }
             var rows = new JArray();
@@ -248,8 +258,12 @@ namespace RhinoAlmondBridge
                     ["object_count"] = g.Count(), ["visible_count"] = g.Count(o => visible.Contains(o.Id))
                 });
             }
-            else page = matched.Skip(offset).Take(limit).Select(obj =>
-                Describe(doc, obj, set, visible, geometry, budget, fields, faceOffset, faceLimit, editing));
+            else
+            {
+                var describeGroup = GroupMembership(observedGroups, set, visible);
+                page = matched.Skip(offset).Take(limit).Select(obj =>
+                    Describe(doc, obj, visible, geometry, budget, fields, faceOffset, faceLimit, describeGroup, readCrc));
+            }
             foreach (var row in page)
             {
                 rowBytes += Encoding.UTF8.GetByteCount(row.ToString(Formatting.None));
@@ -300,20 +314,30 @@ namespace RhinoAlmondBridge
             return result;
         }
 
-        internal static string SnapshotToken(RhinoDoc doc, JObject request, RhinoObject[] objects, JObject editor)
+        internal static string SnapshotToken(RhinoDoc doc, JObject request, RhinoObject[] objects, JObject editor,
+            Func<RhinoObject, uint> readCrc = null)
         {
+            readCrc ??= ReadCrc;
             var options = (JObject)request.DeepClone();
             foreach (string key in new[] { "offset", "limit", "face_offset", "face_limit", "expected_snapshot" }) options.Remove(key);
             var state = new JObject { ["document"] = doc.RuntimeSerialNumber, ["query"] = options, ["editing"] = editor,
                 ["units"] = doc.ModelUnitSystem.ToString(), ["tolerance"] = doc.ModelAbsoluteTolerance,
-                ["objects"] = new JArray(objects.OrderBy(o => o.Id).Select(ObjectStamp)),
+                ["objects"] = new JArray(objects.OrderBy(o => o.Id).Select(o => ObjectStamp(o, readCrc))),
                 ["groups"] = new JArray(doc.Groups.Where(g => g != null && !g.IsDeleted).OrderBy(g => g.Id)
                     .Select(g => new JArray(g.Id.ToString(), g.Index, g.Name))),
                 ["layers"] = new JArray(doc.Layers.Where(l => l != null && !l.IsDeleted)
                     .Select(l => new JArray(l.Id.ToString(), l.FullPath, l.IsVisible, l.IsLocked))),
                 ["definitions"] = new JArray(doc.InstanceDefinitions.Where(d => d != null && !d.IsDeleted)
                     .OrderBy(d => d.Id).Select(d => new JObject { ["id"] = d.Id.ToString(), ["name"] = d.Name,
-                        ["members"] = new JArray(d.GetObjects().OrderBy(o => o.Id).Select(ObjectStamp)) })) };
+                        ["members"] = new JArray(d.GetObjects().OrderBy(o => o.Id).Select(o => ObjectStamp(o, ReadCrc))) })) };
+            if (request["filters"]?["material"] != null)
+            {
+                state["front_materials"] = new JArray(objects.OrderBy(o => o.Id).Select(o => FrontMaterialId(o).ToString()));
+                state["material_table"] = new JArray(doc.Materials.Where(m => m != null && !m.IsDeleted)
+                    .OrderBy(m => m.Id).Select(m => new JArray(m.Id.ToString(), m.Name, m.RenderMaterialInstanceId.ToString())));
+                state["render_materials"] = new JArray(doc.RenderMaterials.OrderBy(m => m.Id)
+                    .Select(m => new JArray(m.Id.ToString(), m.Name)));
+            }
             if ((bool?)request["inside_window"] == true)
             {
                 var view = doc.Views.ActiveView.ActiveViewport;
@@ -327,7 +351,9 @@ namespace RhinoAlmondBridge
                 return Convert.ToHexString(sha.ComputeHash(Encoding.UTF8.GetBytes(state.ToString(Formatting.None)))).ToLowerInvariant();
         }
 
-        static JArray ObjectStamp(RhinoObject obj) => new JArray(obj.Id.ToString(), obj.Geometry.DataCRC(0),
+        static uint ReadCrc(RhinoObject obj) => obj.Geometry.DataCRC(0);
+
+        static JArray ObjectStamp(RhinoObject obj, Func<RhinoObject, uint> readCrc) => new JArray(obj.Id.ToString(), readCrc(obj),
             obj.Attributes.ToJSON(new Rhino.FileIO.SerializationOptions()), obj.Visible, obj.IsLocked, obj.IsSelected(false));
 
         static bool Boolean(JObject request, string key)
@@ -339,8 +365,9 @@ namespace RhinoAlmondBridge
 
         static void ValidateFilters(JObject filters)
         {
-            if (filters.Properties().Any(p => p.Name != "layer_paths" && p.Name != "object_types" && p.Name != "name_contains" && p.Name != "user_dictionary"))
-                throw new ArgumentException("Filters support layer_paths, object_types, name_contains and user_dictionary only.");
+            foreach (var p in filters.Properties())
+                if (!IsNamedFilter(p.Name) && p.Name != "layer_paths" && p.Name != "object_types" && p.Name != "name_contains" && p.Name != "user_dictionary" && p.Name != "user_text")
+                    throw new ArgumentException("Unsupported filters." + p.Name + ".");
             if (filters["layer_paths"] != null && (!(filters["layer_paths"] is JArray layers) || layers.Count == 0 || layers.Count > 64 ||
                 layers.Any(v => v.Type != JTokenType.String || String.IsNullOrEmpty((string)v))))
                 throw new ArgumentException("layer_paths must contain 1..64 exact full layer paths.");
@@ -349,52 +376,19 @@ namespace RhinoAlmondBridge
             if (filters["object_types"] != null && (!(filters["object_types"] is JArray types) || types.Count == 0 || types.Count > 32 ||
                 types.Any(v => v.Type != JTokenType.String || !Enum.GetNames(typeof(ObjectType)).Contains((string)v, StringComparer.OrdinalIgnoreCase))))
                 throw new ArgumentException("object_types must contain 1..32 Rhino object_type names from an observation.");
-            if (filters["user_dictionary"] == null) return;
-            if (!(filters["user_dictionary"] is JArray conditions) || conditions.Count > 16) throw new ArgumentException("user_dictionary must contain at most 16 conditions.");
-            foreach (var item in conditions)
-            {
-                var c = item as JObject;
-                if (c == null || c.Properties().Any(p => p.Name != "source" && p.Name != "key" && p.Name != "any_of") ||
-                    ((string)c["source"] != "attributes" && (string)c["source"] != "geometry") ||
-                    c["key"]?.Type != JTokenType.String || String.IsNullOrEmpty((string)c["key"]) ||
-                    !(c["any_of"] is JArray values) || values.Count < 1 || values.Count > 64 || values.Any(v => !Scalar(v)))
-                    throw new ArgumentException("Each dictionary condition requires source=attributes|geometry, key and 1..64 scalar any_of values.");
-            }
+            ValidateMetadataFilter(filters["user_text"], "user_text", ValidateUserText);
+            ValidateUserDictionary(filters["user_dictionary"]);
         }
 
-        static bool Scalar(JToken token) => token.Type == JTokenType.String || token.Type == JTokenType.Boolean ||
-            token.Type == JTokenType.Integer || token.Type == JTokenType.Float;
         static bool Matches(RhinoDoc doc, RhinoObject obj, JObject filters)
         {
             if (filters["layer_paths"] is JArray layers && !layers.Values<string>().Contains(doc.Layers.FindIndex(obj.Attributes.LayerIndex)?.FullPath, StringComparer.OrdinalIgnoreCase)) return false;
             if (filters["object_types"] is JArray types && !types.Values<string>().Contains(obj.ObjectType.ToString(), StringComparer.OrdinalIgnoreCase)) return false;
             if (filters["name_contains"] != null && (obj.Name ?? "").IndexOf((string)filters["name_contains"], StringComparison.OrdinalIgnoreCase) < 0) return false;
-            foreach (var c in filters["user_dictionary"] as JArray ?? new JArray())
-            {
-                var dictionary = ExistingDictionary((string)c["source"] == "attributes" ? (Rhino.Runtime.CommonObject)obj.Attributes : obj.Geometry);
-                string key = (string)c["key"];
-                if (dictionary == null || !dictionary.ContainsKey(key)) return false;
-                var raw = dictionary[key];
-                object[] values;
-                if (!(raw is string) && raw is IEnumerable sequence && !(raw is ArchivableDictionary))
-                {
-                    values = sequence.Cast<object>().Take(4097).ToArray();
-                    if (values.Length > 4096) throw new ArgumentException("Dictionary filter value exceeds 4096 items; narrow the object set.");
-                }
-                else values = new[] { raw };
-                if (!values.Select(ScalarValue).Where(v => v != null).Any(v => ((JArray)c["any_of"]).Any(expected => JToken.DeepEquals(v, expected)))) return false;
-            }
-            return true;
+            return MatchesObjectMetadata(obj, filters["user_text"], filters["user_dictionary"]);
         }
 
         sealed class ValueBudget { public int Nodes = 8192, Characters = 131072; }
-        static JToken ScalarValue(object value)
-        {
-            if (value is string || value is bool || value is byte || value is short || value is int || value is long ||
-                value is sbyte || value is ushort || value is uint || value is ulong || value is float || value is double || value is decimal)
-                return JToken.FromObject(value);
-            return null;
-        }
         static JToken SafeValue(object value, int depth, ValueBudget budget)
         {
             if (--budget.Nodes < 0) return new JObject { ["value_omitted"] = true, ["reason"] = "metadata_budget" };
@@ -411,7 +405,7 @@ namespace RhinoAlmondBridge
             {
                 if ((budget.Nodes -= 3) < 0)
                     return new JObject { ["value_omitted"] = true, ["reason"] = "metadata_budget" };
-                return new JObject { ["type"] = "Point3d", ["coordinates"] = Point(point) };
+                return new JObject { ["type"] = "Point3d", ["coordinates"] = GeometryJson.Point(point) };
             }
             if (value is Plane plane)
             {
@@ -419,7 +413,7 @@ namespace RhinoAlmondBridge
                     return new JObject { ["value_omitted"] = true, ["reason"] = "metadata_budget" };
                 return new JObject {
                     ["type"] = "Plane",
-                    ["origin"] = Point(plane.Origin),
+                    ["origin"] = GeometryJson.Point(plane.Origin),
                     ["xaxis"] = new JArray(plane.XAxis.X, plane.XAxis.Y, plane.XAxis.Z),
                     ["yaxis"] = new JArray(plane.YAxis.X, plane.YAxis.Y, plane.YAxis.Z)
                 };
@@ -444,18 +438,22 @@ namespace RhinoAlmondBridge
             }
             return new JObject { ["values"] = data, ["total_keys"] = dictionary.Count, ["truncated"] = dictionary.Count > data.Count };
         }
-        static JArray Point(Point3d p) => new JArray(p.X, p.Y, p.Z);
-        internal static JObject IntersectionMetadata(RhinoObject obj)
+        static JObject UserText(System.Collections.Specialized.NameValueCollection strings, ValueBudget budget)
         {
-            var budget = new ValueBudget { Nodes = 2048, Characters = 16000 };
-            var strings = obj.Attributes.GetUserStrings();
             var values = new JObject();
             if (strings != null)
                 foreach (string key in strings.AllKeys.Take(64))
                 {
-                    if (key == null || (budget.Characters -= key.Length) < 0) break;
+                    if (budget.Nodes <= 0 || key == null || (budget.Characters -= key.Length) < 0) break;
                     values[key] = SafeValue(strings[key], 0, budget);
                 }
+            return new JObject { ["values"] = values, ["total_keys"] = strings?.Count ?? 0,
+                ["truncated"] = (strings?.Count ?? 0) > values.Count };
+        }
+        internal static JObject IntersectionMetadata(RhinoObject obj)
+        {
+            var budget = new ValueBudget { Nodes = 2048, Characters = 16000 };
+            var userText = UserText(obj.Attributes.GetUserStrings(), budget);
             return new JObject {
                 ["attributes"] = new JObject {
                     ["name"] = SafeValue(obj.Attributes.Name, 0, budget), ["layer_index"] = obj.Attributes.LayerIndex,
@@ -464,8 +462,7 @@ namespace RhinoAlmondBridge
                     ["color_source"] = obj.Attributes.ColorSource.ToString(),
                     ["object_color"] = obj.Attributes.ObjectColor.ToArgb(),
                     ["mode"] = obj.Attributes.Mode.ToString(),
-                    ["user_strings"] = new JObject { ["values"] = values,
-                        ["total_keys"] = strings?.Count ?? 0, ["truncated"] = (strings?.Count ?? 0) > values.Count },
+                    ["user_strings"] = userText,
                     ["projection"] = "Selected document attributes; custom geometry user data is not serialized."
                 },
                 ["user_dictionary"] = new JObject {
@@ -474,10 +471,10 @@ namespace RhinoAlmondBridge
                 }
             };
         }
-        static JObject Bounds(BoundingBox b) => b.IsValid ? new JObject { ["min"] = Point(b.Min), ["max"] = Point(b.Max) } : null;
-        static JObject Describe(RhinoDoc doc, RhinoObject obj, HashSet<Guid> matched, HashSet<Guid> visible,
+        static JObject Bounds(BoundingBox b) => b.IsValid ? new JObject { ["min"] = GeometryJson.Point(b.Min), ["max"] = GeometryJson.Point(b.Max) } : null;
+        static JObject Describe(RhinoDoc doc, RhinoObject obj, HashSet<Guid> visible,
             bool includeGeometry, ValueBudget budget, HashSet<string> fields, int faceOffset, int faceLimit,
-            EditingContext.ObjectScope editing = null)
+            Func<Group, JObject> describeGroup, Func<RhinoObject, uint> readCrc, BoundingBox? bounds = null)
         {
             bool Want(string field, bool detail = false) => fields == null ? !detail || includeGeometry : fields.Contains(field);
             var geometry = obj.Geometry;
@@ -487,24 +484,23 @@ namespace RhinoAlmondBridge
             if (Want("layer_path")) row["layer_path"] = doc.Layers.FindIndex(obj.Attributes.LayerIndex)?.FullPath;
             if (Want("object_type")) row["object_type"] = obj.ObjectType.ToString();
             if (Want("geometry_kind")) row["geometry_kind"] = geometry.GetType().Name;
-            if (Want("geometry_crc")) row["geometry_crc"] = geometry.DataCRC(0);
+            if (Want("geometry_crc")) row["geometry_crc"] = readCrc(obj);
             if (Want("visible")) row["visible"] = visible.Contains(obj.Id);
             if (Want("selected")) row["selected"] = obj.IsSelected(false) != 0;
             if (Want("hidden")) row["hidden"] = obj.IsHidden;
             if (Want("locked")) row["locked"] = obj.IsLocked;
-            if (Want("bounds")) row["bounds"] = Bounds(geometry.GetBoundingBox(true));
+            if (Want("bounds")) row["bounds"] = Bounds(bounds ?? geometry.GetBoundingBox(true));
             if (Want("groups"))
             {
-                editing = editing ?? EditingContext.ObserveObjects(doc);
                 var groups = new JArray();
                 foreach (int index in (obj.Attributes.GetGroupList() ?? Array.Empty<int>()).Take(64))
                 {
-                    var group = doc.Groups[index];
-                    groups.Add(GroupMembership(doc, group, matched, visible, editing));
+                    groups.Add(describeGroup(doc.Groups[index]));
                 }
                 row["groups"] = groups;
                 row["groups_truncated"] = obj.Attributes.GroupCount > 64;
             }
+            if (fields?.Contains("user_text") == true) row["user_text"] = UserText(obj.Attributes.GetUserStrings(), budget);
             if (Want("user_dictionary")) row["user_dictionary"] = new JObject {
                 ["attributes"] = Dictionary(ExistingDictionary(obj.Attributes), budget), ["geometry"] = Dictionary(ExistingDictionary(geometry), budget) };
             if (Want("geometry_valid", true)) row["geometry_valid"] = geometry.IsValid;
@@ -524,14 +520,14 @@ namespace RhinoAlmondBridge
                         bool adjacentPlanar = planar && face.AdjacentEdges().SelectMany(i => brep.Edges[i].AdjacentFaces()).Distinct()
                             .All(i => brep.Faces[i].IsPlanar(doc.ModelAbsoluteTolerance));
                         faces.Add(new JObject { ["face_index"] = face.FaceIndex, ["planar"] = planar,
-                            ["plane_origin"] = planar ? Point(plane.Origin) : null,
+                            ["plane_origin"] = planar ? GeometryJson.Point(plane.Origin) : null,
                             ["normal"] = planar ? new JArray(normal.X, normal.Y, normal.Z) : null,
                             ["bounds"] = Bounds(face.GetBoundingBox(true)),
                             ["face_edit_supported"] = editable && adjacentPlanar });
                     }
                     // A face page always carries its source identity and version, even under field selection.
                     row["id"] = obj.Id.ToString();
-                    row["geometry_crc"] = geometry.DataCRC(0);
+                    row["geometry_crc"] ??= readCrc(obj);
                     row["face_count"] = brep.Faces.Count;
                     row["faces_truncated"] = faceOffset != 0 || faces.Count < brep.Faces.Count;
                     row["face_page"] = new JObject { ["offset"] = faceOffset, ["limit"] = faceLimit,

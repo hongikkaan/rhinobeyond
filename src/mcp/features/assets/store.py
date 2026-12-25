@@ -1,10 +1,17 @@
 """Feature-owned asset index queries using AlmondStore's shared connection."""
 from __future__ import annotations
 
+from enum import Enum, auto
 import re
+import sqlite3
 from typing import Any
 
 from almond_mcp.store_common import RETIRED_LIBRARY_ID, _utc_now, _json, _decode
+
+
+class AssetResult(Enum):
+    COMPACT = auto()
+    MANIFEST = auto()
 
 
 class AssetsStore:
@@ -179,25 +186,15 @@ class AssetsStore:
                 "DELETE FROM asset_rtree WHERE asset_rowid = ?",
                 (stale["id"],),
             )
-            referenced = connection.execute(
-                "SELECT 1 FROM instances WHERE asset_id = ? LIMIT 1",
-                (stale["asset_id"],),
-            ).fetchone()
-            if referenced:
-                # Scene history still points at this asset: keep the row
-                # for lookups but take it out of its library and search.
+            try:
+                connection.execute("DELETE FROM assets WHERE id = ?", (stale["id"],))
+            except sqlite3.IntegrityError as exc:
+                if exc.sqlite_errorcode != sqlite3.SQLITE_CONSTRAINT_FOREIGNKEY:
+                    raise
+                # Keep referenced assets out of search without breaking DB relationships.
                 connection.execute(
-                    """
-                    UPDATE assets SET library_id = ?, file_available = 0,
-                        updated_at = ?
-                    WHERE id = ?
-                    """,
+                    "UPDATE assets SET library_id = ?, file_available = 0, updated_at = ? WHERE id = ?",
                     (RETIRED_LIBRARY_ID, now, stale["id"]),
-                )
-            else:
-                connection.execute(
-                    "DELETE FROM assets WHERE id = ?",
-                    (stale["id"],),
                 )
         return len(seen)
 
@@ -236,6 +233,7 @@ class AssetsStore:
         exact_dimensions_only: bool = False,
         limit: int = 10,
         offset: int = 0,
+        record_format: AssetResult = AssetResult.COMPACT,
     ) -> dict[str, Any]:
         limit = max(1, min(int(limit), 50))
         offset = max(0, int(offset))
@@ -288,10 +286,9 @@ class AssetsStore:
                 query_sql,
                 [*parameters, limit, offset],
             ).fetchall()
-        assets = [
-            self.compact_asset(_decode(row["metadata_json"], {}))
-            for row in rows
-        ]
+        assets = [_decode(row["metadata_json"], {}) for row in rows]
+        if record_format is AssetResult.COMPACT:
+            assets = [self.compact_asset(asset) for asset in assets]
         next_offset = offset + len(assets)
         return {
             "total": total,

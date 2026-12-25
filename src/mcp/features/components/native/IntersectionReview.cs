@@ -21,7 +21,7 @@ namespace RhinoAlmondBridge
             uint serial = 0;
             HashSet<Guid> hidden = null;
             IntersectionAnalysis.Scope sa = null, sb = null;
-            JObject answer = null;
+            JObject answer = null, incomplete = null;
             try
             {
                 ObjectObservation.ValidateDocument(doc, request);
@@ -36,13 +36,26 @@ namespace RhinoAlmondBridge
                 if (view.ActiveViewport.DisplayMode.DisplayAttributes.RealtimeDisplayId != Guid.Empty)
                     throw new ArgumentException("Use a raster display mode for synchronized comparison captures.");
                 var a = IntersectionAnalysis.ResolveHandle(doc, request["a"] as JObject, out sa);
-                var b = IntersectionAnalysis.ResolveHandle(doc, request["b"] as JObject, out sb);
+                var b = IntersectionAnalysis.ResolveHandle(doc, request["b"] as JObject, out sb, (a, sa));
                 if (a.Key == b.Key) throw new ArgumentException("Choose distinct occurrences.");
+                ObjectObservation.ValidateUserText(request["user_text"]);
+                ObjectObservation.ValidateUserDictionary(request["user_dictionary"]);
+                var first = Describe(doc, a, 1, request, out bool firstMatches);
+                var second = Describe(doc, b, 2, request, out bool secondMatches);
+                if (!firstMatches && !secondMatches)
+                    return new JObject { ["status"] = "success", ["filtered_out"] = true };
                 using (var observed = IntersectionAnalysis.Observe(doc, a, b))
                 {
-                    if ((string)observed.Report["overlap"]?["status"] != "positive_volume")
+                    string status = (string)observed.Report["overlap"]?["status"];
+                    if (status != "positive_volume")
+                    {
+                        if (status == "unknown")
+                            incomplete = new JObject { ["assessment"] = "incomplete",
+                                ["failed_pairs"] = new JArray(observed.Report.DeepClone()), ["unsupported_objects"] = new JArray(),
+                                ["tolerance_model_units"] = doc.ModelAbsoluteTolerance, ["document_units"] = doc.ModelUnitSystem.ToString() };
                         throw new ArgumentException("The current pair has no confirmed positive overlap; query again.");
-                    answer = new JObject { ["status"] = "success", ["objects"] = new JArray(Describe(doc, a, 1), Describe(doc, b, 2)),
+                    }
+                    answer = new JObject { ["status"] = "success", ["objects"] = new JArray(first, second),
                         ["overlap"] = observed.Report["overlap"].DeepClone(),
                         ["regions"] = observed.Report["regions"]?.DeepClone(),
                         ["warnings"] = new JArray("Block occurrences are shown as their whole top-level instances; numbered markers identify the intersecting member positions.",
@@ -93,6 +106,7 @@ namespace RhinoAlmondBridge
             {
                 answer = new JObject { ["status"] = "error", ["error_code"] = "intersection_review_failed", ["message"] = ex.Message,
                     ["requires_reconciliation"] = started };
+                if (incomplete != null) answer.Merge(incomplete);
             }
             finally
             {
@@ -139,7 +153,7 @@ namespace RhinoAlmondBridge
             using (var decoded = System.Drawing.Image.FromStream(stream)) return new Bitmap(decoded);
         }
 
-        static JObject Describe(RhinoDoc doc, IntersectionAnalysis.Member member, int number)
+        static JObject Describe(RhinoDoc doc, IntersectionAnalysis.Member member, int number, JObject request, out bool matches)
         {
             var obj = doc.Objects.FindId(member.RootId);
             var blocks = new JArray();
@@ -149,6 +163,7 @@ namespace RhinoAlmondBridge
                 blocks.Add(new JObject { ["instance_id"] = obj.Id.ToString("D"), ["name"] = instance.InstanceDefinition.Name });
                 obj = instance.InstanceDefinition.GetObjects().Single(o => o.Id == id);
             }
+            matches = ObjectObservation.MatchesObjectMetadata(obj, request["user_text"], request["user_dictionary"]);
             var detail = ObjectObservation.IntersectionMetadata(obj);
             detail["number"] = number;
             detail["guid"] = member.RootId.ToString("D");

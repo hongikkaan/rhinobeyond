@@ -1,10 +1,8 @@
 """MCP tools and bridge helpers for structural validation and overlays."""
 from almond_mcp.tool_response import error_payload
 from almond_mcp.query_output import query_output, validate_field_groups
-from almond_mcp.features.structure.output import GROUPS, project
-from almond_mcp.output_contracts import public_output_schema
-from almond_mcp.instruction_text import tool_instruction, read_instruction
-from pydantic import StrictBool
+from almond_mcp.features.structure.output import GROUPS, project, validation_result
+from almond_mcp.tool_declarations import public_tool
 import json
 import math
 import socket
@@ -18,11 +16,9 @@ KARAMBA_ONLY_TYPES = ("shell", "gridshell", "membrane")
 
 def register(mcp, context):
     """Register structural tools with overlay state for one application."""
-    view_engine = None
     native_report = {}
 
-    @mcp.tool(name='analysis_04-validate_structure', output_schema=public_output_schema('validate_structure', wrapped=True))
-    @tool_instruction(__file__, 'validate_structure')
+    @public_tool(mcp)
     def validate_structure(
         guids: list[str],
         structure_type: str = "beam",
@@ -72,7 +68,7 @@ def register(mcp, context):
         if err:
             return json.dumps(error_payload(err))
         try:
-            native_structure.combinations(design_basis, uls_combination, design_code)
+            code = native_structure.design_profile(design_basis, design_code, uls=uls_combination)
             if (connections or "rigid").lower() not in native_structure.CONNECTIONS:
                 raise ValueError("connections must be 'rigid' or 'simple'.")
             if (stability or "auto").lower() not in ("auto", "off"):
@@ -87,8 +83,8 @@ def register(mcp, context):
                 return json.dumps(error_payload(err))
         if engine == "native" or (engine == "auto" and structure_type.lower() not in KARAMBA_ONLY_TYPES):
             result, note = _native_validation(guids, structure_type, load_kn, material, fixed_supports,
-                                              self_weight, span_m, required=engine == "native", asset_spec=spec,
-                                              floor_spec=floor, design=(design_basis, uls_combination, design_code),
+                                              self_weight, span_m, engine=engine, asset_spec=spec,
+                                              floor_spec=floor, design=(design_basis, uls_combination, code),
                                               connections=connections, stability=stability, detail=detail,
                                               fabrication=fabrication, history=native_inputs)
             if isinstance(result, str):          # hard error (explicit native request, or no bridge)
@@ -152,7 +148,7 @@ def register(mcp, context):
                 context.retrieval_store.record_validation_run(requested, result, guids, analysis=analysis)
         except Exception:
             pass
-        return json.dumps(result)
+        return json.dumps(validation_result(result))
 
 
     def _asset_load_spec():
@@ -186,33 +182,43 @@ def register(mcp, context):
         return {"imposed": imposed, "dead": dead}, None
 
 
-    def _native_validation(guids, structure_type, load_kn, material, fixed_supports, self_weight, span_m, required,
-                           asset_spec=None, floor_spec=None, design=("en1990", None, "eurocode"), connections="rigid",
+    def _model_unavailable(engine, message):
+        if engine == "native":
+            return json.dumps(error_payload(message)), None
+        return None, message + " Fell back to the Karamba route."
+
+    def _read_structure_model(guids, engine, *, timeout_message=None):
+        """Export the line model or return the native route's error or fallback note."""
+        try:
+            model = json.loads(context._send_and_receive(
+                json.dumps({"type": "structure_model", "guids": guids}).encode('utf-8'), timeout=60.0))
+        except ConnectionRefusedError:
+            return json.dumps(error_payload("Connection refused. Is the RhinoAlmondBridge plugin loaded in Rhino?")), None
+        except Exception as e:
+            if timeout_message is not None and isinstance(e, socket.timeout):
+                return _model_unavailable(engine, timeout_message)
+            return _model_unavailable(engine, f"The bridge could not export a structural model ({e}).")
+        if not isinstance(model, dict) or model.get("status") != "ok" or "members" not in model:
+            return _model_unavailable(engine, "This bridge version cannot export structural models (update almondbridge).")
+        if model.get("shells"):
+            return _model_unavailable(engine, f"The model contains {model['shells']} shell element(s), which the native frame solver does not analyse.")
+        return model, None
+
+
+    def _native_validation(guids, structure_type, load_kn, material, fixed_supports, self_weight, span_m, engine, *,
+                           design, asset_spec=None, floor_spec=None, connections="rigid",
                            stability="auto", detail=False, fabrication="cold_formed", history=None):
         """Native frame check on the bridge's exported line model.
 
         Returns (result_dict, None) when it ran, (None, note) to fall back to the Karamba
         route with a note, or (json_error_string, None) when it must stop (explicit native
         request that cannot run, or no bridge)."""
-        def unavailable(msg):
-            if required:
-                return json.dumps(error_payload(msg)), None
-            return None, msg + " Fell back to the Karamba route."
-        try:
-            reply = json.loads(context._send_and_receive(
-                json.dumps({"type": "structure_model", "guids": guids}).encode('utf-8'), timeout=60.0))
-        except socket.timeout:
-            return unavailable("Exporting the structural model timed out.")
-        except ConnectionRefusedError:
-            return json.dumps(error_payload("Connection refused. Is the RhinoAlmondBridge plugin loaded in Rhino?")), None
-        except Exception as e:
-            return unavailable(f"The bridge could not export a structural model ({e}).")
-        if not isinstance(reply, dict) or reply.get("status") != "ok" or "members" not in reply:
-            return unavailable("This bridge version cannot export structural models (update almondbridge).")
-        if reply.get("shells"):
-            return unavailable(f"The model contains {reply['shells']} shell element(s), which the native frame solver does not analyse.")
+        reply, note = _read_structure_model(
+            guids, engine, timeout_message="Exporting the structural model timed out.")
+        if not isinstance(reply, dict):
+            return reply, note
         if not reply["members"]:
-            return unavailable("No line members found for the given GUIDs.")
+            return _model_unavailable(engine, "No line members found for the given GUIDs.")
         if history is not None:
             history.update(model=reply, floor_load_spec=floor_spec, asset_load_spec=None)
             if asset_spec is not None:
@@ -222,14 +228,14 @@ def register(mcp, context):
                     basis=table.basis, loads={p["asset_id"]: table.lookup(p["asset_id"],
                         (catalogue.get(p["asset_id"]) or {}).get("category", "")) for p in asset_spec["placements"]})
         try:
-            code = native_structure.design_profile(design[0], design[2])
+            design_basis, uls, code = design
             if history is not None:
                 history.update(design_profile=code.summary(),
-                               uls_expression=code.uls(design[1] or None)[0] if code.factored else "unfactored")
+                               uls_expression=code.uls(uls or None)[0] if code.factored else "unfactored")
             result = native_structure.validate(reply, structure_type.lower(), load_kn, material,
                                                fixed_supports=fixed_supports, self_weight=self_weight, span_m=span_m,
                                                asset_loads=asset_spec, floor_loads=floor_spec,
-                                               design_basis=design[0], uls=design[1], connections=connections,
+                                               design_basis=design_basis, uls=uls, connections=connections,
                                                stability=stability, design_code=code, detail=detail,
                                                fabrication=fabrication)
         except ValueError as e:
@@ -237,16 +243,14 @@ def register(mcp, context):
         return result, None
 
 
-    @mcp.tool(name='analysis_03-list_design_codes', output_schema=public_output_schema('list_design_codes', wrapped=True))
-    @tool_instruction(__file__, 'list_design_codes')
+    @public_tool(mcp)
     @query_output
-    def list_design_codes(include_ids: StrictBool = False, field_groups: list[str] | None = None) -> str:
+    def list_design_codes(field_groups: list[str] | None = None) -> str:
         validate_field_groups(field_groups, GROUPS)
         return json.dumps(project(design_codes.listing(), field_groups))
 
 
-    @mcp.tool(name='analysis_05-visualize_structure', output_schema=public_output_schema('visualize_structure', wrapped=True))
-    @tool_instruction(__file__, 'visualize_structure')
+    @public_tool(mcp)
     def visualize_structure(
         guids: list[str] | None = None,
         load_kn: float = 10.0,
@@ -277,7 +281,7 @@ def register(mcp, context):
         fabrication: str = "cold_formed",
         view: str = "deflection",
     ) -> str:
-        nonlocal view_engine, native_report
+        nonlocal native_report
         if not clear and not guids:
             return json.dumps(error_payload("Provide the curve (and support point) GUIDs to analyse."))
         if color_by not in ("displacement", "utilization"):
@@ -285,9 +289,11 @@ def register(mcp, context):
         engine = (engine or "auto").lower()
         if engine not in ("auto", "native", "karamba"):
             return json.dumps(error_payload("engine must be 'auto', 'native' or 'karamba'."))
+        code = design_code
         if deflection_limit_ratio is None:
             try:
-                deflection_limit_ratio = native_structure.design_profile(design_basis, design_code).deflection_limit_ratio
+                code = native_structure.design_profile(design_basis, code)
+                deflection_limit_ratio = code.deflection_limit_ratio
             except ValueError as e:
                 return json.dumps(error_payload(str(e)))
         request = {
@@ -323,7 +329,7 @@ def register(mcp, context):
             if err:
                 return json.dumps(error_payload(err))
             try:
-                native_structure.combinations(design_basis, uls_combination, design_code)
+                code = native_structure.design_profile(design_basis, code, uls=uls_combination)
                 if (connections or "rigid").lower() not in native_structure.CONNECTIONS:
                     raise ValueError("connections must be 'rigid' or 'simple'.")
                 if (stability or "auto").lower() not in ("auto", "off"):
@@ -340,7 +346,7 @@ def register(mcp, context):
             spec, err = _asset_load_spec()
             if err:
                 return json.dumps(error_payload(err))
-        if not clear and not reanalyze and view_engine is not None:
+        if not clear and not reanalyze:
             # An established overlay is display-only regardless of who last
             # replaced it or which engine produced it. HandleDraw errors when
             # it was cleared elsewhere; structure_view would start a new solve.
@@ -358,31 +364,28 @@ def register(mcp, context):
                         _enrich_native_view(parsed, cached["report"])
                     else:
                         native_report = {}
-                    _native_verdict(parsed)
+                    _view_verdict(parsed)
                     return json.dumps(parsed)
                 native_report = {}
             except (ValueError, TypeError):
                 pass
             return out
         if not clear and engine != "karamba":
-            reply, note = _native_view(request, guids, required=engine == "native", asset_spec=spec, floor_spec=floor,
-                                       design=(design_basis, uls_combination, design_code), connections=connections,
+            draw_engine = "native" if (view or "").lower() == "buckling" else engine
+            reply, note = _native_view(request, guids, engine=draw_engine, asset_spec=spec, floor_spec=floor,
+                                       design=(design_basis, uls_combination, code), connections=connections,
                                        stability=stability, view=view, fabrication=fabrication)
             if reply is not None:
                 return reply
         out = _bridge_call(request, 90.0)
-        if clear:
-            view_engine = None
-            native_report = {}
-        elif reanalyze:
-            view_engine = "api"
-            native_report = {}
+        native_report = {}
         try:
             parsed = json.loads(out)
             if isinstance(parsed, dict):
                 parsed.pop("overlay_id", None)
                 if note:
                     parsed.setdefault("warnings", []).append(note)
+                _view_verdict(parsed)
                 out = json.dumps(parsed)
         except (ValueError, TypeError):
             pass
@@ -400,28 +403,16 @@ def register(mcp, context):
             return json.dumps(error_payload(f"Bridge error: {e}"))
 
 
-    def _native_view(request: dict, guids, required: bool, asset_spec=None, floor_spec=None, design=("en1990", None, "eurocode"),
+    def _native_view(request: dict, guids, engine: str, asset_spec=None, floor_spec=None, design=("en1990", None, "eurocode"),
                      connections="rigid", stability="auto", view="deflection", fabrication="cold_formed"):
         """Solve natively and draw through the bridge's structure_draw overlay.
 
         Returns (reply_json, None) when it ran or must stop, (None, note) to fall back to Karamba."""
 
-        nonlocal view_engine, native_report
-        def unavailable(msg):
-            if required:
-                return json.dumps(error_payload(msg)), None
-            return None, msg + " Fell back to the Karamba route."
-        try:
-            model = json.loads(context._send_and_receive(
-                json.dumps({"type": "structure_model", "guids": guids}).encode('utf-8'), timeout=60.0))
-        except ConnectionRefusedError:
-            return json.dumps(error_payload("Connection refused. Is the RhinoAlmondBridge plugin loaded in Rhino?")), None
-        except Exception as e:
-            return unavailable(f"The bridge could not export a structural model ({e}).")
-        if not isinstance(model, dict) or model.get("status") != "ok" or "members" not in model:
-            return unavailable("This bridge version cannot export structural models (update almondbridge).")
-        if model.get("shells"):
-            return unavailable(f"The model contains {model['shells']} shell element(s), which the native frame solver does not analyse.")
+        nonlocal native_report
+        model, note = _read_structure_model(guids, engine)
+        if not isinstance(model, dict):
+            return model, note
         if not model["members"]:
             return json.dumps(error_payload("No curve members found for the given GUIDs.")), None
         try:
@@ -433,7 +424,7 @@ def register(mcp, context):
                 stability=stability, view=view, design_code=design[2], fabrication=fabrication)
         except native_structure.InstabilityError as e:
             return json.dumps({"status": "fail", "analysis_method": "native", "message": str(e),
-                               "stability": e.report, "hint": read_instruction(__file__, 'response-1031')}), None
+                               "stability": e.report, "hint": "view='buckling' draws the buckling mode."}), None
         except native_structure.fs.MechanismError as e:
             return json.dumps({"status": "fail", "analysis_method": "native", "message": str(e),
                                "mechanism_nodes": len(e.nodes)}), None
@@ -449,7 +440,6 @@ def register(mcp, context):
         except Exception:
             return out, None
         if isinstance(parsed, dict) and parsed.get("status") in ("pass", "fail", "indicative"):
-            view_engine = "native"
             overlay_id = parsed.pop("overlay_id", None)
             enrichment = {"warnings": result["warnings"]}
             if report is not None:
@@ -470,8 +460,8 @@ def register(mcp, context):
             enrichment["nodes"] = len({tuple(p) for e in result["elements"] for p in (e["start_m"], e["end_m"])})
             native_report = {"overlay_id": overlay_id, "report": enrichment} if overlay_id else {}
             _enrich_native_view(parsed, enrichment)
-            _native_verdict(parsed)
-        elif not required:
+            _view_verdict(parsed)
+        elif engine != "native":
             # a bridge without structure_draw: fall back to the Karamba overlay
             return None, "This bridge version cannot draw native results (update almondbridge)."
         return json.dumps(parsed), None
@@ -489,8 +479,11 @@ def register(mcp, context):
                 parsed.setdefault(key, value)
 
 
-    def _native_verdict(parsed):
-        indicative = parsed.pop("_indicative", False) or parsed.get("status") == "indicative"
+    def _view_verdict(parsed):
+        status = parsed.get("status")
+        if status not in {"pass", "fail", "indicative"}:
+            return
+        indicative = parsed.pop("_indicative", False) or status == "indicative"
         if indicative and parsed.get("status") == "pass":
             parsed["status"] = "indicative"
         if parsed.get("buckling"):
@@ -500,11 +493,14 @@ def register(mcp, context):
             if not stable:
                 parsed["status"] = "fail"
             parsed.pop("max_displacement_mm", None)
+        if parsed.get("analysis_method") == "native" and "max_displacement_mm" not in parsed:
+            for element in parsed.get("elements", []):
+                element.pop("max_displacement_mm", None)
         parsed["passed"] = None if parsed["status"] == "indicative" else parsed["status"] == "pass"
 
 
     def _render_validation_report(runs: list[dict]) -> str:
-        """Markdown report of persisted analysis_04-validate_structure tool runs, newest first."""
+        """Markdown report of persisted analysis_02-validate_structure tool runs, newest first."""
         from datetime import datetime, timezone
 
         lines = [
@@ -515,7 +511,7 @@ def register(mcp, context):
             "",
             "## How a run works",
             "",
-            "`analysis_04-validate_structure tool` extracts the referenced Rhino geometry through the bridge.",
+            "`analysis_02-validate_structure tool` extracts the referenced Rhino geometry through the bridge.",
             "With `engine='auto'`, line/frame models use **native** — Almond's frame FEA.",
             "Its confidence depends on the material and supported checks. Shell models or",
             "unavailable native model export use the Karamba route. Explicit `engine='native'`",
@@ -572,29 +568,28 @@ def register(mcp, context):
             "",
             "## Reading the numbers",
             "",
-            read_instruction(__file__, 'response-981'),
-            read_instruction(__file__, 'response-982'),
+            '- **native** and **api** runs use finite element analysis. Their reactions_kn',
+            '  should balance the modeled load for the reported load combination,',
             "  including enabled self-weight, floor and asset loads (equilibrium).",
-            read_instruction(__file__, 'response-983'),
-            read_instruction(__file__, 'response-984'),
-            read_instruction(__file__, 'response-985'),
-            read_instruction(__file__, 'response-986'),
-            read_instruction(__file__, 'response-987'),
-            read_instruction(__file__, 'response-988'),
+            '- Known gaps in karambaCommon 3.1.60519 (issue #6): api-mode',
+            '  max_deflection and per-element utilization may read 0.0 due to',
+            '  signature drift — trust reactions and stability diagnostics;',
+            '  cross-check deflection against the rule_based estimate.',
+            '- rule_based results are labeled LOW CONFIDENCE for a reason: treat',
+            '  them as sanity checks, not engineering.',
             "",
         ]
         return "\n".join(lines)
 
 
-    @mcp.tool(name='analysis_02-export_structural_report', output_schema=public_output_schema('export_structural_report', wrapped=True))
-    @tool_instruction(__file__, 'export_structural_report')
+    @public_tool(mcp)
     def export_structural_report(path: str = "", limit: int = 50) -> str:
         from datetime import datetime, timezone
 
         try:
             runs = context.retrieval_store.list_validation_runs(limit=limit)
             if not runs:
-                return json.dumps(error_payload(read_instruction(__file__, 'response-1026')))
+                return json.dumps(error_payload('No validation runs recorded yet - call analysis_02-validate_structure tool first.'))
             target = Path(path) if path else (
                 paths.user_data_dir() / "reports" /
                 f"structural-validation-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}.md"

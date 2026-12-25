@@ -22,11 +22,11 @@ _-RunPythonScript "C:\TOOL\Rhino\mcp\almond-mcp\src\mcp\features\modeling\PlanSe
 | Move | 기존 도면의 원점만 XYZ로 옮긴다. 재계산하지 않으며 객체 GUID와 수동 형상·시각 속성 편집을 유지한다. |
 | PDF | clipping의 Paper·Scale로 재계산한 벡터 PDF를 만든다. 수동 편집한 출력의 그대로 인쇄 기능은 아니다. 활성 모델과 배치점을 바꾸지 않는다. |
 
-해치는 `Drawing::Hatch`에 생성하며 해당 레이어의 화면색·인쇄색은 90% 검정, 인쇄 두께는 No Print다. 단면 곡선의 인쇄색과 인쇄 두께는 출력 레이어를 따르고, 입면 곡선은 거리별 객체 인쇄 속성을 유지한다. 기존 `Drawing::Hatch` 레이어도 이 설정으로 갱신한다. 모든 Document 출력은 ModelSpace에 생성하고 ViewportId를 비우며, 생성 후 원래 Layout·Detail을 활성 상태로 복원한다.
+`D::PlanSection` 아래 Section(주황), Elevation(연두), Hatch(진회색)에 출력한다. 단면 인쇄는 검은색이며 기본은 원본의 유효 선폭이다. `section_width_source=output_layer`는 단면 선폭만 출력 레이어에서 가져온다. 입면의 거리별 인쇄색과 선폭은 유지한다. 해치 인쇄색과 선폭은 레이어를 따르고, 패턴은 원본 SectionStyle에서 가져온다(객체 지정 우선). 모든 Document 출력은 ModelSpace에 생성하고 ViewportId를 비우며, 생성 후 원래 Layout·Detail을 활성 상태로 복원한다.
 
 대상은 현재 문서의 모든 레이어에 있는 clipping이며 Worksession 참조 clipping도 포함한다. 이름·GUID·레이어를 함께 표시하고 원본 레이어를 옮기지 않는다. 도면은 WorldXY와 평행하며 지정 배치점의 Z를 유지한다. 기본 원점과 PDF는 Z=0이다. 저장되지 않은 원본 모델을 자동 저장하지 않는다. 도면 변경은 실행 단위 Undo이며 외부 PDF/3dm 파일은 Undo로 지워지지 않는다. 상세 속성·형상 계약은 [SPEC.md](SPEC.md)에 있다.
 
-원본의 SectionStyle과 표시 속성을 해석하고, 기여 원본의 Name이 모두 같을 때만 출력 Name으로 보존한다. 기여자 중 무명이 있거나 이름이 충돌하면 출력 Name은 빈 값이다. 같은 값으로 합의된 일반 user text·지원되는 UserDictionary 값만 복사하며 충돌 항목과 원본 경로는 `report.metadata_conflicts`에서 확인한다. 생성 출력의 UserDictionary `Floor`는 clipping 이름으로 정하고 원본의 단일·다층 Floor는 건드리지 않는다. Move는 기존 도면의 이름·Floor·기타 수동 속성을 변경하지 않는다.
+원본의 SectionStyle과 표시 속성을 해석하고, 기여 원본의 Name이 모두 같을 때만 출력 Name으로 보존한다. 기여자 중 무명이 있거나 이름이 충돌하면 출력 Name은 빈 값이다. 같은 값으로 합의된 일반 user text·지원되는 UserDictionary 값만 복사하며 충돌 항목과 원본 경로는 `report.metadata_conflicts`에서 확인한다. Create·Update는 clipping 이름을 출력의 `Floor` 또는 다른 키로 기록하지 않고, 원본의 단일·다층 Floor는 건드리지 않는다. Move는 기존 도면의 이름·Floor·기타 수동 속성을 변경하지 않는다.
 
 ## 에이전트에서 사용
 
@@ -51,7 +51,7 @@ _-RunPythonScript "C:\TOOL\Rhino\mcp\almond-mcp\src\mcp\features\modeling\PlanSe
 
 로컬 clipping의 `draft_plane`은 UserDictionary의 RhinoCommon `Plane`, 출력의 `ps:placement`는 UserDictionary의 `Point3d`로 저장한다. 기존 user text JSON도 호환을 위해 함께 기록한다. 두 값이 모두 있으면 좌표·(Plane의 경우) 축을 검증하며 불일치는 오류다. typed 값이 없는 구 도면은 기존 JSON으로 읽을 수 있다. 비수평 clipping은 실제 CPlane의 방향을 확인하고 설정 지침에 따라 축을 지정해야 하며, 스크립트가 CPlane을 자동 회전시키지 않는다.
 
-전용 응답의 `status`는 전체 완료 `success`, 일부 완료 `partial`, 취소 `cancelled` 또는 `error`다. `result.status`에는 알고리즘의 completed/partial/cancelled/failed가 보존되고 `results`에는 GUID별 완료·건너뜀·실패·취소, 생성·이동된 object_ids, 배치 평면과 보고서가 들어간다. `algorithm_sha256`는 실제 RHP에 포함된 알고리즘의 해시다. 부분 완료는 이미 완료한 도면을 되돌리지 않는다. 시간 초과·결과 불명은 rollback을 뜻하지 않으며 native 완료 상태와 기존 도면을 확인하기 전 재실행하지 않는다. 실행기 Undo 안에서 기존 `run_selected`가 같은 record를 재사용한다. Rhino에서 스크립트를 직접 실행할 때는 활성 모델의 형상을 사용한다. 첨부 형상을 포함해 생성한 도면을 다시 계산할 때는 `drawing_06-generate_plan_section` tool에서 Update를 사용한다.
+전용 응답의 `status`는 전체 완료 `success`, 일부 완료 `partial`, 사용자 취소 `cancelled`, 120초 취소 요청 후 중단·정리 확인 `timeout`, 또는 `error`다. `cuts`에는 클리핑별 상태, 관찰한 객체 GUID, 배치 평면과 보고서가 들어간다. 바깥 Undo가 실패하면 이미 시도한 컷은 `unconfirmed`, 남은 컷은 `not_started`로 표시한다. `unconfirmed_clipping_ids`가 있으면 해당 도면의 완료 상태를 확인한 뒤 다음 작업을 결정한다. 부분 완료 시 이미 완료한 도면은 남는다. 실행기 Undo 안에서 기존 `run_selected`가 같은 record를 재사용한다. Rhino에서 스크립트를 직접 실행할 때는 활성 모델의 형상을 사용한다. 첨부 형상을 포함해 생성한 도면을 다시 계산할 때는 `drawing_06-generate_plan_section` tool에서 Update를 사용한다.
 
 거리별 입면선 0.09→0.04mm·darkness 80→45% 기본값은 내부 style 구분과 최종 객체 인쇄 속성에 모두 적용된다. 단면선·해치는 기존 레이어 인쇄 속성을 따른다.
 
@@ -59,11 +59,10 @@ _-RunPythonScript "C:\TOOL\Rhino\mcp\almond-mcp\src\mcp\features\modeling\PlanSe
 
 ## 개발 검사
 
-리포 루트에서 개발 환경을 구성한 뒤 실행한다. 실제 Rhino나 모델을 열지 않는다.
+리포 루트에서 [오프라인 실행기](../../../../rhp/tests/README.md)를 호출한다. PlanSection Update에서 기존 JSON과 typed 배치가 일치하면 저장 높이를 유지하고, 충돌하면 바꾸기 전에 오류를 반환하는지 확인한다.
 
 ```powershell
-./src/mcp/use_offline_environment.ps1 -Development
-& ./data/development/.venv/Scripts/python.exe -B -X utf8 -m unittest discover -s src/mcp/features/modeling/PlanSection/tests -p 'test_*.py'
+./src/rhp/run_tests.ps1 -Development
 ```
 
 기존 `TEST.3dm`과 native 검사 도구도 함께 보관하지만, 실제 사용 검증은 사용자가 지정한 연결 문서에서 별도로 수행한다. 모의 API 검사 통과를 실제 단면·UI·PDF 품질 검증으로 간주하지 않는다. 직접 Rhino에서 실행하는 Python 파일과 전용 도구의 embedded 알고리즘은 배포 경로가 다르다. 전용 도구 경로는 `PlanSection.py` 변경 시 Bridge RHP 재빌드와 runtime manifest 갱신이 필요하며, 실제 Rhino 로드 확인은 별도 검증이다. typed Point3d·Plane 조회를 지원하는 `features/context/native/ObjectObservation.cs` 변경도 Bridge 재빌드·로드 검증이 필요하다.

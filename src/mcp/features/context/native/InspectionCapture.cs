@@ -46,12 +46,14 @@ namespace RhinoAlmondBridge
                 // Reuse the ordinary object query's 4096-object bound, sending the set once.
                 // An explicitly empty shared set is never the legacy visible-document fallback.
                 var sharedIds = sharedScope ? ObjectObservation.ReadIds(request["object_ids"], 4096, true) : Array.Empty<Guid>();
-                foreach (var token in views)
+                var idsByTile = new Guid[views.Count][];
+                for (int index = 0; index < views.Count; index++)
                 {
-                    var tile = token as JObject;
+                    var tile = views[index] as JObject;
                     if (tile == null || tile.Properties().Any(p => !new[] { "object_ids", "direction", "display_mode", "label", "frame_objects" }.Contains(p.Name)))
                         throw new ArgumentException("Each tile accepts object_ids, direction, display_mode, label and frame_objects.");
                     var tileIds = ObjectObservation.ReadIds(tile["object_ids"], 512, false);
+                    idsByTile[index] = tileIds;
                     if (sharedScope && tileIds.Length != 0)
                         throw new ArgumentException("Use either shared object_ids or per-tile object_ids, not both.");
                     string direction = Text(tile, "direction", "current", 32);
@@ -85,9 +87,26 @@ namespace RhinoAlmondBridge
                 var editor = EditingContext.ObserveObjects(doc).State;
                 if (!EditingContext.CanObserve(editor))
                     return Error("editing_context_unverified", "Detached inspection requires a verified model or supported group/block editor context.");
-                var baseline = ObjectObservation.VisibleObjects(doc);
+                var modelObjects = ObjectObservation.ModelObjects(doc);
+                var explicitScopes = sharedScope ? new[] { sharedIds } : idsByTile;
+                if (explicitScopes.Any(ids => ids.Length > 0))
+                {
+                    var blockIds = modelObjects.OfType<InstanceObject>().Select(o => o.Id).ToHashSet();
+                    var invalidInputs = new List<string>();
+                    for (int index = 0; index < explicitScopes.Length; index++)
+                    {
+                        var unsupported = explicitScopes[index].Where(blockIds.Contains).ToArray();
+                        if (unsupported.Length == 0) continue;
+                        string path = sharedScope ? "object_ids" : $"views[{index}].object_ids";
+                        invalidInputs.Add(path + ": " + String.Join(", ", unsupported));
+                    }
+                    if (invalidInputs.Count > 0)
+                        return Error("unsupported_block_filter", "Remove these explicitly selected top-level block instances from the capture inputs: " +
+                            String.Join("; ", invalidInputs));
+                }
+                var baseline = modelObjects.Where(o => o.Visible).ToArray();
                 var baselineIds = new HashSet<Guid>(baseline.Select(o => o.Id));
-                string beforeContent = ObjectObservation.SnapshotToken(doc, new JObject(), ObjectObservation.ModelObjects(doc), editor);
+                string beforeContent = ObjectObservation.SnapshotToken(doc, new JObject(), modelObjects, editor);
                 var beforeView = ViewState(source.ActiveViewport);
                 var beforeActiveMain = ViewState(activeView.MainViewport);
                 var beforeActiveViewport = ViewState(activeView.ActiveViewport);
@@ -111,7 +130,7 @@ namespace RhinoAlmondBridge
                         tiles.Add(tile);
                         try
                         {
-                            var requested = sharedScope ? sharedIds : ObjectObservation.ReadIds(tileRequest["object_ids"], 512, false);
+                            var requested = sharedScope ? sharedIds : idsByTile[index];
                             bool explicitFilter = requested.Length != 0;
                             var filter = new HashSet<Guid>(requested);
                             var objects = explicitFilter ? baseline.Where(o => filter.Contains(o.Id)).ToArray() : baseline;
@@ -142,12 +161,10 @@ namespace RhinoAlmondBridge
                                 throw new CaptureException("scope_unavailable", "Some requested IDs are hidden, missing, or not top-level model objects; the tile was not rendered.");
                             if (objects.Length == 0)
                                 throw new CaptureException("empty_scope", "The chosen scope has no document-visible model objects.");
-                            if (explicitFilter && objects.Any(o => o is InstanceObject))
-                                throw new CaptureException("unsupported_block_filter", "Explicit block occurrence filtering is unsupported; no definition/member expansion was performed.");
                             string modeName = (string)tileRequest["display_mode"] ?? "";
-                            var mode = modeName.Length == 0 ? source.ActiveViewport.DisplayMode : DocumentObservation.ResolveDisplayMode(modeName);
+                            var mode = modeName.Length == 0 ? source.ActiveViewport.DisplayMode : DisplayModeMenu.Resolve(modeName);
                             if (mode == null)
-                                throw new CaptureException("display_mode_not_found", "The display mode is missing or ambiguous; provide an installed mode GUID.");
+                                throw new CaptureException("display_mode_not_found", "The display mode is missing from the View Display Mode Menu or ambiguous. Use a GUID from display_modes.");
                             if (mode.DisplayAttributes.RealtimeDisplayId != Guid.Empty)
                                 throw new CaptureException("unsupported_display_mode", "Realtime display modes are unsupported by detached inspection capture.");
                             var bounds = BoundingBox.Empty;
@@ -166,17 +183,25 @@ namespace RhinoAlmondBridge
                         DrawCaption(graphics, rectangle, tile);
                     }
                     ObjectObservation.ValidateDocument(doc, request);
-                    if (RhinoDoc.ActiveDoc == null || RhinoDoc.ActiveDoc.RuntimeSerialNumber != doc.RuntimeSerialNumber ||
+                    bool stateChanged = RhinoDoc.ActiveDoc == null || RhinoDoc.ActiveDoc.RuntimeSerialNumber != doc.RuntimeSerialNumber ||
                         doc.Views.ActiveView?.RuntimeSerialNumber != activeView.RuntimeSerialNumber ||
                         doc.ActiveSpace != beforeSpace ||
                         !JToken.DeepEquals(beforeActiveMain, ViewState(activeView.MainViewport)) ||
                         !JToken.DeepEquals(beforeActiveViewport, ViewState(activeView.ActiveViewport)) ||
                         !JToken.DeepEquals(beforeView, ViewState(source.ActiveViewport)) ||
-                        !beforeSelection.SetEquals(Selected(doc)) || doc.Modified != beforeModified ||
-                        !baselineIds.SetEquals(ObjectObservation.VisibleObjects(doc).Select(o => o.Id)) ||
-                        !JToken.DeepEquals(editor, EditingContext.ObserveObjects(doc).State) ||
-                        beforeContent != ObjectObservation.SnapshotToken(doc, new JObject(), ObjectObservation.ModelObjects(doc), editor))
+                        !beforeSelection.SetEquals(Selected(doc)) || doc.Modified != beforeModified;
+                    if (!stateChanged)
+                    {
+                        // Check visibility and content against the same fresh object table.
+                        var afterObjects = ObjectObservation.ModelObjects(doc);
+                        stateChanged = !baselineIds.SetEquals(afterObjects.Where(o => o.Visible).Select(o => o.Id)) ||
+                            !JToken.DeepEquals(editor, EditingContext.ObserveObjects(doc).State) ||
+                            beforeContent != ObjectObservation.SnapshotToken(doc, new JObject(), afterObjects, editor);
+                    }
+                    if (stateChanged)
+                    {
                         return Error("observation_state_changed", "Document, camera, selection or visibility changed during capture; no image was returned.", tiles);
+                    }
                     if (captured == 0)
                         return Error("all_tiles_failed", "No requested inspection tile could be captured.", tiles);
                     using (var stream = new MemoryStream())
@@ -355,14 +380,13 @@ namespace RhinoAlmondBridge
         {
             var frustum = viewport.GetFrustum(out double left, out double right, out double bottom, out double top,
                 out _, out _) ? new JArray(left, right, bottom, top) : null;
-            return new JObject { ["id"] = viewport.Id.ToString(), ["camera"] = Point(viewport.CameraLocation),
+            return new JObject { ["id"] = viewport.Id.ToString(), ["camera"] = GeometryJson.Point(viewport.CameraLocation),
                 ["frustum_bounds"] = frustum,
-                ["target"] = Point(viewport.CameraTarget), ["up"] = Point((Point3d)viewport.CameraUp),
-                ["direction"] = Point((Point3d)viewport.CameraDirection), ["lens"] = viewport.Camera35mmLensLength,
+                ["target"] = GeometryJson.Point(viewport.CameraTarget), ["up"] = GeometryJson.Point((Point3d)viewport.CameraUp),
+                ["direction"] = GeometryJson.Point((Point3d)viewport.CameraDirection), ["lens"] = viewport.Camera35mmLensLength,
                 ["projection"] = viewport.IsParallelProjection ? "parallel" : viewport.IsTwoPointPerspectiveProjection ? "two_point" : "perspective",
                 ["display_mode_id"] = viewport.DisplayMode.Id.ToString(), ["size"] = new JArray(viewport.Size.Width, viewport.Size.Height) };
         }
-        static JArray Point(Point3d p) => new JArray(p.X, p.Y, p.Z);
         static HashSet<Guid> Selected(RhinoDoc doc) => new HashSet<Guid>(doc.Objects.GetSelectedObjects(false, false).Select(o => o.Id));
         static string Text(JObject value, string key, string fallback, int maximum)
         {

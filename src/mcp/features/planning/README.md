@@ -23,7 +23,7 @@
 | loop_no | integer 또는 null | Plan·Step의 회차. 생략하면 현재, 0은 실행 전 |
 | revision | integer 또는 null | 선택 회차의 저장 리비전. 생략하면 최신 |
 
-공통 출력은 `id`, `type`, `name`, `status`다. `status`는 해당 항목의 업무 상태이며 조회 오류는 `error`다. Plan·Step에는 상세 선택과 무관하게 `plan_id`, `loop_no`, `revision`, `read_only`도 포함한다.
+공통 출력은 `type`, `name`, `status`와 대상별 `phase_id`, `plan_id` 또는 `step_id`다. Step은 소속 `plan_id`도 반환한다. Plan·Step에는 `loop_no`, `revision`, `read_only`가 포함된다. `status`는 업무 상태이며 조회 오류는 `error`다.
 
 `include_details=true`일 때 추가하는 본문은 다음과 같다.
 
@@ -31,13 +31,13 @@
 - `plan`: goal, scope, phase, scene_ids, holon_ids, depends_on, previous_id, parent_plan, child_plan, artifact_dir, loop_artifact_dir, artifact_refs, feedback, created_at, updated_at, steps.
 - `step`: step_type, input_refs, output_refs, takeaways, design_rationale.
 
-Plan의 steps는 Step ID·역할·이름·상태·회차의 요약이다. 특정 Step 조회는 해당 Step의 긴 입출력 기록만 읽는다. Plan의 시각은 KST `YYYY-MM-DD-HH:mm`으로 반환한다.
+Plan의 steps는 Step ID·역할·이름·상태의 요약이다. 특정 Step 조회는 해당 Step의 긴 입출력 기록을 읽는다. Plan의 시각은 KST `YYYY-MM-DD-HH:mm`으로 반환한다.
 
-과거 기록은 `read_only=true`다. 과거 요약의 상세를 보려면 같은 target·ID·loop_no·revision을 유지하고 include_details=true로 조회한다. 현재 기록이 필요하면 loop_no와 revision을 생략한다. `next_step_guide`는 이 구분과 현재 상세에서 필요한 작업 선택을 안내한다.
+과거 기록은 `read_only=true`다. 과거 요약의 상세를 보려면 같은 target·ID·loop_no·revision을 유지하고 include_details=true로 조회한다. 현재 기록이 필요하면 loop_no와 revision을 생략한다.
 
 ## Phase의 파일 연결
 
-`plan_02-create` tool의 `request.target="phase"`에서 `file_name`은 `context_04-get_project_info` tool의 `project.files`에 등록된 파일명 하나 또는 배열을 받는다. `plan_12-update` tool도 같은 방식으로 파일명을 선택하며, 생략/null은 유지, 빈 문자열이나 빈 배열은 연결 해제다. Phase 상세와 목록 scope 그룹의 `file_name`은 항상 배열이다.
+`plan_02-create` tool의 `request.target="phase"`에서 `file_name`은 `context_04-get_project_info` tool의 `project.files`에 등록된 파일명의 배열을 받는다. `plan_12-update` tool도 같은 방식으로 파일명을 선택하며, 생략/null은 유지하고 빈 배열은 연결을 해제한다. Phase 상세와 목록 scope 그룹도 배열을 반환한다.
 
 파일 연결은 순서가 있는 `generation_phase_files`에 저장한다. 기존 단일 연결을 이관하며 Plan·Step 이력은 바꾸지 않는다. 내부 호환 키에는 첫 파일을 남기고, 이전 저장소가 단일 연결을 변경하면 트리거로 연결을 맞춘다. 여러 파일 중 하나라도 유효하지 않거나 이름이 모호하면 해당 요청의 파일 등록과 Phase 변경을 모두 되돌린다. 같은 이름의 여러 등록 파일을 임의로 선택하지 않는다. Scene의 단일 파일 입력 계약은 유지한다.
 
@@ -55,6 +55,7 @@ Output
     status: pending | running | paused | completed | failed | blocked
     plan_count: integer
     depends_on: string[]
+    previous_id: string | null
     description?: string             description 선택
     file_name?: string[]             scope 선택
     created_at?: string              audit 선택, 저장 시각
@@ -62,7 +63,6 @@ Output
   total: integer
   limit: integer
   truncated: boolean
-  next_step_guide?: string          Phase 상세 조회 또는 plan_08-list tool 필터 안내
 
 plan_08-list tool request (target="plan")
   phase_id?: string          기본 "", 생략 시 모든 Phase
@@ -81,7 +81,6 @@ Output
   total: integer
   limit: integer
   truncated: boolean
-  next_step_guide?: string          plan_id를 통합 상세에 넣는 안내
 
 plan_08-list tool request (target="step")
   plan_id: string            필수
@@ -99,11 +98,9 @@ Output
     step_type: string
     name: string
     status: pending | running | paused | completed | failed | blocked
-    loop_no: integer
   total: integer
   limit: integer
   truncated: boolean
-  next_step_guide?: string    같은 스냅샷의 Step 상세 조회 안내
 
 plan_07-list_revisions tool Input
   plan_id: string            필수
@@ -135,29 +132,31 @@ Step 목록은 한 Plan 스냅샷에서만 읽으며 없는 Plan·Loop·revision
 plan_02-create tool request (target="phase")
   name: string              필수, 비어 있지 않은 이름
   description?: string      기본 ""
-  file_name?: string | string[]    기본 "", Rhino 파일명
+  file_name?: string[]      Rhino 파일명 배열
   status?: string           기본 pending
   depends_on?: string[] | null  Phase ID만
+  previous_id?: string | null
 
 plan_12-update tool request (target="phase")
   phase_id: string          필수
   name?: string | null
   description?: string | null
-  file_name?: string | string[] | null
+  file_name?: string[] | null
   status?: string | null
   depends_on?: object | null
     add?: string[]          Phase ID만, 기본 []
     remove?: string[]       Phase ID만, 기본 []
+  previous_id?: string | null
 
 plan_02-create tool request (target="plan")
   title: string             필수, 비어 있지 않은 제목
   goal: string              필수, 비어 있지 않은 목표
   scope?: string            기본 house, 등록된 템플릿 scope
   phase_id?: string         기본 "", Phase 없는 Plan 허용
-  scene_id?: string         기본 "", 단일 Scene 호환 입력
   scene_ids?: string[] | null
   holon_ids?: string[] | null
   depends_on?: string[] | null  Plan ID만
+  previous_id?: string | null
   parent_plan?: string[] | null  기본 []
   child_plan?: string[] | null   기본 []
 
@@ -177,6 +176,7 @@ plan_12-update tool request (target="plan")
   child_plan?: string[] | null   생략/null이면 유지, []이면 비움
   expected_revision?: integer | null  선택적 오래된 상태 검사
   loop_no?: integer | null   현재 Loop 검사, 실행 후 expected_revision과 함께 필요
+  previous_id?: string | null
 
 plan_12-update tool request (target="step")
   plan_id: string           필수
@@ -197,18 +197,16 @@ Output — plan_02-create tool (target="phase")
   status: "success"
   phase:
     phase_id: string
-    status: pending | running | paused | completed | failed | blocked
 
 Output — plan_02-create tool (target="plan")
   status: "success"
   plan:
     plan_id: string
-    status: pending | running | paused | completed | failed | blocked
     loop_no: integer
     revision: integer
 
 Output — plan_12-update tool
-  status: success | partial_success | no_change | error
+  status: updated | no_change | partial_success | error
   changed: boolean
   phase?:                  target="phase"
     phase_id: string
@@ -234,7 +232,7 @@ Output — plan_12-update tool
 
 항목은 앞뒤 공백을 제외해 비교하고 새 값은 정규화해 추가한다. 기존 항목 순서는 보존하고 새 항목은 add 순서로 뒤에 붙인다. 같은 값이 add/remove 양쪽에 있으면 양쪽 모두 건너뛰며 다른 정상 항목은 적용한다. 같은 작업 내 반복 입력은 첫 항목을 처리하고 이후 항목을 중복으로 보고한다. 비어 있는 문자열, 잘못된 종류의 의존 ID, 이미 있는 값의 추가, 없는 값의 제거는 해당 항목만 건너뛴다.
 
-건너뛴 항목이 없으면 success이며, 유효한 변경과 건너뛴 항목이 함께 있으면 partial_success다. 문제 항목은 있으나 실제 변경이 없으면 no_change다. 빈 요청 등 문제 없는 무변경은 success와 changed=false다. 실제 변경이 없으면 revision·시각을 유지한다. partial_success/no_change의 issues는 축약하거나 숨기지 않는다.
+모두 반영해 저장 값이 바뀌면 `updated`다. 변경과 건너뛴 항목이 함께 있으면 `partial_success`다. 값이 그대로면 `no_change`와 `changed=false`를 반환하고 revision·시각을 유지한다. 같은 값을 다시 요청하면 `issues=[]`이고, 건너뛴 항목이 있으면 해당 항목을 모두 표시한다. Phase·Plan·Step의 업무 상태는 각 대상의 `status`에서 확인한다.
 
 잘못된 일반 필드, 존재하지 않는 수정 대상, 예상 revision 불일치는 요청 전체 미적용이다. 자료형·입력 구조 오류도 전체 거절한다. 예를 들어 add=["기록", 42], add=null, 알 수 없는 patch 키, 기존 배열 형식은 MCP 입력 검증에서 거절된다. 이 오류는 MCP isError=true이고, 저장소의 일반 필드 오류는 기존처럼 본문 status=error를 반환한다. 배열 항목별 부분 성공은 입력 형식이 올바른 문자열의 내용 문제에 적용된다.
 
@@ -242,19 +240,19 @@ Output — plan_12-update tool
 {"request":{"target":"step","plan_id":"plan_example","step_id":"step_4cfa2ee3887946c4967dfb844cfe8022","takeaways":"북쪽 출입을 유지한다.","design_rationale":"기존 보행 축을 살린다.","input_refs":{"add":["source/survey.md"]},"output_refs":{"add":[".almond/produced/261116_review/01/entrance.pdf"]},"loop_no":1,"expected_revision":7}}
 ```
 
-`scene_id`와 `scene_ids`를 함께 넣으면 단일 값이 배열 첫 항목과 같아야 한다. Plan의 Component와 Scene은 실제 저장된 대상을 참조한다. `depends_on`은 Phase에는 `phase_`, Plan에는 `plan_` ID만 받지만 미생성 참조·자기 참조·순환을 허용하고 실행/완료를 강제하지 않는다.
+Plan의 Holon과 Scene은 실제 저장된 대상을 참조한다. `depends_on`에는 Phase의 `phase_` ID 또는 Plan의 `plan_` ID를 사용한다. 미생성 참조·자기 참조·순환을 허용하며 실행과 완료 순서는 자유롭다.
 
 `parent_plan`·`child_plan`은 이 Plan에만 기록하는 단방향 참조 목록이며 상대 Plan을 자동 수정하거나 참조 대상의 존재를 검증하지 않는다.
 
-제목·상태·참조·판단 기록이 실제로 바뀌면 Plan revision을 기록하고 같은 값이면 시각/revision을 유지한다. Step 상태가 바뀌어도 Plan 상태는 자동 변경하지 않는다. Plan 완료는 사용자가 판단한다. Step의 상태, 입출력 참조, 두 판단 필드는 각각 선택 수정하며 한 요청은 실제 변경이 있을 때 revision을 한 번만 증가시킨다. 기록만 수정할 때 status를 생략할 수 있고 Step 상태와 Plan의 paused/completed 상태가 유지된다. 조회 응답의 next_step_guide는 후속 조회·작업 선택을 안내하지만, 조회나 plan_10-set_working tool 선택 자체가 상태 변경 또는 실행을 뜻하지 않는다. `expected_revision`은 선택 입력으로, 저장된 최신 revision과 다르면 수정을 거절한다.
+제목·상태·참조·판단 기록이 실제로 바뀌면 Plan revision을 기록하고 같은 값이면 시각/revision을 유지한다. Step과 Plan의 상태는 독립적이다. Plan 완료는 사용자가 판단한다. Step의 상태, 입출력 참조, 두 판단 필드는 각각 선택 수정하며 실제 변경이 있는 요청은 revision을 한 번 증가시킨다. 기록만 수정할 때 status를 생략할 수 있다. `expected_revision`은 선택 입력으로, 저장된 최신 revision과 다르면 수정을 거절한다.
 
-`inspect_05-resolve_targets` tool는 Plan의 Component 대상을 해석한다. 선택적 step_id는 소속 Step을 확인할 뿐 대상을 바꾸지 않는다. `inspect_04-get_selection_references` tool도 Plan 대상을 기준으로 선택 객체와 관련된 Plan/Step을 찾는다. 두 도구의 상세 선택은 각 tools/list 설명을 따른다. `plan_10-set_working` tool의 선택·산출물 폴더 계약은 [runtime 설명](../../runtime/mcp_server-explain.md)을 따른다.
+`inspect_05-resolve_targets` tool는 Plan의 Component 대상을 해석한다. 선택적 step_id는 소속 Step을 확인할 뿐 대상을 바꾸지 않는다. `inspect_04-get_selection_references` tool도 Plan 대상을 기준으로 선택 객체와 관련된 Plan/Step을 찾는다. 두 도구의 상세 선택은 각 tools/list 설명을 따른다. `plan_10-set_working` tool의 선택·산출물 폴더 계약은 [runtime 설명](../../runtime/mcp_server.py)을 따른다.
 
 `plan_10-set_working` tool은 plan_id·step_id·loop_no·plan_artifact_dir·artifact_dir와 선택 시점의 Plan revision을 반환한다. 첫 산출물 경로 설정으로 revision이 증가할 수 있으므로, 선택적 expected_revision 검사를 쓸 때에는 선택 응답의 revision과 loop_no를 함께 사용한다. 번호 계산이나 직접 증가는 필요 없다. 폴더를 재사용하는 선택만으로는 revision이 증가하지 않는다.
 
 ## Step 완료
 
-`plan_12-update` tool에서 현재 Step의 `status="completed"`를 지정하면 함께 입력한 Step 필드와 같은 DB 트랜잭션에 저장한다. 실제 변경은 revision을 한 번 증가시킨다. 새로 완료 상태가 된 경우, DB 저장을 확인한 뒤 기존 로컬 Temp 트리를 정리한다. 최상위 Temp 레이어는 유지한다. 이미 완료된 Step을 재호출하거나 일반 필드만 수정해도 정리를 반복하지 않는다. 성공 응답에는 정리 내용을 표시하지 않는다.
+`plan_12-update` tool에서 현재 Step의 `status="completed"`를 지정하면 함께 입력한 Step 필드와 같은 DB 트랜잭션에 저장한다. 완료 여부를 확인할 때 읽은 Loop와 revision을 저장 직전에 다시 대조한다. 그 사이 다른 수정이 저장됐다면 충돌을 반환하고 Rhino 정리를 시작하지 않는다. 실제 변경은 revision을 한 번 증가시킨다. 새로 완료 상태가 된 경우, DB 저장을 확인한 뒤 기존 로컬 Temp 트리를 정리한다. 최상위 Temp 레이어는 유지한다. 이미 완료된 Step을 재호출하거나 일반 필드만 수정해도 정리를 반복하지 않는다. 성공 응답에는 정리 내용을 표시하지 않는다.
 
 블록 인스턴스는 배치 레이어로 정리 대상을 판단한다. 로컬 블록 정의에서는 구성원의 레이어로 판단하며, temp에 속한 구성원만 제거한다. 정의의 남은 구성원은 순서·형상·속성을 대조한다. temp 밖 인스턴스는 참조 대상·변환·속성을 대조한다. 최상위 인스턴스는 GUID도 비교한다. Rhino가 블록 정의를 수정하며 다시 지정한 중첩 구성원 GUID는 허용한다. 정리는 Worksession 참조, PlanSection의 관리 데이터 및 외부 파일을 보존한다. 현재 레이어가 삭제할 하위 레이어이면 최상위 temp 또는 사용 가능한 기존 로컬 최상위 레이어로 전환한다. 사용할 레이어가 없으면 Rhino가 기본 레이어를 추가한다. 실패 응답의 `cleanup_state`는 `not_started`, `rolled_back`, `unknown` 중 하나다. 정리를 시작한 뒤 블록 구성원이나 인스턴스의 상태를 대조할 수 없으면 `unknown`을 반환한다. `plan`과 `step`은 확인한 DB 상태를 담는다. DB 저장이 실패하면 Rhino 정리 요청을 보내지 않는다. 저장 후 Rhino 정리가 실패하면 완료한 Step과 별도로 정리 상태를 보고하며, `requires_reconciliation=true`가 반환되면 Rhino의 temp 상태를 확인한다.
 
@@ -280,6 +278,8 @@ Output — plan_12-update tool
 | `semantic_exploration` | 공간과 주변 맥락의 해석·보고 | inspect_context → inspect_surroundings → interpret_spatial_context → report_findings |
 
 `drawing`은 도면 생성·표현·출력 흐름이고 `plan_editing`은 기존 평면의 공간·선·치수 관계를 편집하는 흐름이다. 일반 공간 발전·모델 수정 템플릿에는 구축 상세를 자동 요구하는 Step이 없다. 검수의 report_findings는 판단·기록 단계이며 모델 수정 단계가 아니다.
+
+새 `inspection` Plan의 Step 이름은 검수 대상과 주변 관계의 판정 기준, 필요한 형상·치수 확인, 결함의 위치·근거와 미확인 구간의 구분을 안내한다. 수정한 곳은 문제가 드러난 조건에서 다시 확인한다. 예를 들어 정면에서 가려진 벽체·슬래브 접합은 필요한 단면이나 간격을 확인할 때까지 미확인으로 기록한다.
 
 Construction detail은 저장된 ON/OFF 필드가 없다. 해당 Task의 사용자 요청과 작업 기록·지침으로 판단하며 기본 OFF다. `construction_detail` scope를 선택했다고 사용자 요청이 생긴 것으로 간주하지 않는다. `review_system`에서는 실제 시스템 Layer면 해당 자료와 주변 조건을 확인하고, 유형 Layer면 시스템 미정으로 보고 대안을 논의한다. `resolve_detail`에서 필요한 선택을 정한 뒤 모델링한다. 일반 자료 조회 자체를 금지하는 정책은 아니다.
 
@@ -312,17 +312,5 @@ Plan과 Phase의 `previous_id`는 같은 종류의 직전 작업 하나를 기�
 ### drawing_development
 
 2D 도면을 설계 원본으로 공간 구성을 탐색하고 발전시킨다. 평면에 한정하지 않되 설계 질문에 필요한 평면·단면·입면만 사용한다. 3D 모델, 모든 종류의 도면, 상세 설계, Layout·출력을 일괄 요구하지 않는다. 지정 변경 중심의 `plan_editing`, 도면 생성·표현·출력 중심의 `drawing`과 구분한다.
-
-| Step | 판단과 작업 |
-|---|---|
-| inspect_context | 목표·프로그램·요구·보존 조건, 도면 출처·단위·축척·범위를 확인하고 설계 원본과 참조를 구분한다. |
-| inspect_surroundings | 진입·인접 공간·외부·기존 구조·레벨의 관계를 읽는다. |
-| explore_opportunities | 경계·동선·머무름·시선·채광·높이의 개선 가능성과 설계 질문을 탐색하고 사실과 가정을 구분한다. |
-| develop_options | 공간적 차이가 보이는 2D 대안을 같은 조건으로 비교하고 추천 이유를 정리한다. 선택 권한이 사용자에게 남아 있으면 묻고, 위임됐다면 근거를 남긴다. |
-| develop_design_drawings | 선택되거나 위임된 방향을 필요한 도면으로 발전시키고 현재 설계 단계에 필요한 공간·개구·레벨·치수를 구체화한다. |
-| resolve_spatial_conflicts | 진입·사용 여유·공간 연결·기존 구조와 제안의 충돌을 해결한다. 선 교차 자체는 공간 충돌의 증거가 아니다. |
-| coordinate_drawings | 필요한 도면 간 축선·치수·개구·레벨·계단·공간 관계와 변경 영향을 정합한다. 한 도면으로 충분하면 도면을 억지로 추가하지 않고 확인 범위를 기록한다. |
-| validate_design_relationships | 목표·보존 조건과 전체 공간 관계를 검토하고 도면상 검증·가정·추가 확인이 필요한 구조·높이·법규를 구분해 제시한다. |
-| cleanup_intermediate_artifacts | 임시·중복 표현을 정리하고 최종안·대안·참조·주석을 구별한다. 원본·판단 근거를 보존하고 정리 후 결과를 다시 확인한다. |
 
 피드백은 같은 Plan의 영향을 받은 앞 단계 판단으로 연결하며, 별도 고정 승인 Step은 추가하지 않는다. 기존 Plan의 저장된 Step과 사용자 scope 매핑은 변경하지 않는다. Python MCP 세션은 정상 종료·새 시작 후 새 템플릿을 읽으며, 실행 중인 세션에 자동 hot reload하지 않는다.
