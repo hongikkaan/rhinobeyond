@@ -2,6 +2,7 @@
 from almond_mcp.tool_response import error_payload, mcp_error_result
 from almond_mcp.query_output import query_output, validate_field_groups
 from almond_mcp.features.modeling.output import GROUPS, project
+from almond_mcp.output_contracts import public_output_schema
 from almond_mcp.instruction_text import tool_instruction, read_instruction
 from almond_mcp.managed_paths import bound_model_path
 from pydantic import StrictBool, StrictFloat, StrictInt
@@ -14,47 +15,28 @@ from almond_mcp.features.modeling import face_edit, modeling_policy, modeling_se
 
 def register(mcp, context):
     """Register modeling tools against the current server execution context."""
-    _material_script = modeling_setup.material_script
-
-    @mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False})
-    @tool_instruction(__file__, 'get_modeling_policy')
-    def get_modeling_policy() -> dict:
-        return {"status": "success", "policy": modeling_policy.POLICY}
 
 
-    @mcp.tool(name="plan_section")
+
+    @mcp.tool(name='drawing_06-generate_plan_section', output_schema=public_output_schema('plan_section', wrapped=True))
     @mcp_error_result
     @tool_instruction(__file__, 'plan_section')
-    def plan_section_tool(operation: Literal["Create", "Update"], clipping_ids: list[str],
+    def plan_section_tool(operation: Literal["Create", "Update", "Move"], clipping_ids: list[str],
                           points: dict[str, list[StrictFloat | StrictInt]] | None = None,
-                          hatch: StrictBool = True, elevation: StrictBool = True, small_details: StrictBool = True,
+                          hatch: StrictBool = True, small_details: StrictBool = False,
                           near_width: StrictFloat | StrictInt = 0.09, far_width: StrictFloat | StrictInt = 0.04,
                           near_dark: StrictFloat | StrictInt = 80.0, far_dark: StrictFloat | StrictInt = 45.0,
-                          expected_model_path: str = "") -> str:
+                          include_attachments: StrictBool | None = None) -> str:
         try:
-            payload = plan_section.request(operation, clipping_ids, points, hatch, elevation, small_details,
+            payload = plan_section.request(operation, clipping_ids, points, hatch, small_details,
                                            near_width, far_width, near_dark, far_dark,
-                                           bound_model_path(expected_model_path))
+                                           bound_model_path(), include_attachments=include_attachments)
         except (ValueError, TypeError, AttributeError, OverflowError) as exc:
             return json.dumps({**error_payload(str(exc), error_code="invalid_arguments"),
                                "mutation_state": "not_started"})
         return json.dumps(plan_section.dispatch(payload, context._send_and_receive), ensure_ascii=False)
 
-    @mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False})
-    @mcp_error_result
-    @tool_instruction(__file__, 'get_plan_section_result')
-    def get_plan_section_result(result_id: str, offset: StrictInt = 0, expected_model_path: str = "") -> str:
-        try:
-            if len(result_id) != 32 or any(c not in '0123456789abcdef' for c in result_id) or type(offset) is not int or not 0 <= offset <= 2147483647:
-                raise ValueError("Supply a receipt ID and nonnegative offset from the preceding page.")
-            payload = dict(type="get_plan_section_result", result_id=result_id, offset=offset,
-                           expected_model_path=bound_model_path(expected_model_path))
-            return context._send_and_receive(json.dumps(payload).encode('utf-8'))
-        except Exception as exc:
-            return json.dumps(error_payload(str(exc), error_code="plan_section_result_read_failed"))
-
-
-    @mcp.tool()
+    @mcp.tool(name='script_02-run_rhino', output_schema=public_output_schema('execute_rhino_script', wrapped=True))
     @tool_instruction(__file__, 'execute_rhino_script')
     def execute_rhino_script(script: str, language: str = "python",
                              timeout_seconds: StrictInt = 60) -> str:
@@ -79,7 +61,7 @@ def register(mcp, context):
                                   timeout_seconds), ensure_ascii=False)
 
 
-    @mcp.tool()
+    @mcp.tool(name='model_02-edit_planar_face', output_schema=public_output_schema('edit_planar_face', wrapped=True))
     @mcp_error_result
     @tool_instruction(__file__, 'edit_planar_face')
     def edit_planar_face(object_id: str, face_index: StrictInt, expected_geometry_crc: StrictInt,
@@ -93,7 +75,7 @@ def register(mcp, context):
         return json.dumps(face_edit.dispatch(payload, context._send_and_receive), ensure_ascii=False)
 
 
-    @mcp.tool()
+    @mcp.tool(name='model_03-edit_planar_faces', output_schema=public_output_schema('edit_planar_faces', wrapped=True))
     @mcp_error_result
     @tool_instruction(__file__, 'edit_planar_faces')
     def edit_planar_faces(edits: list[dict], expected_model_path: str = "") -> str:
@@ -105,7 +87,7 @@ def register(mcp, context):
         return json.dumps(face_edit.dispatch(payload, context._send_and_receive, batch=True), ensure_ascii=False)
 
 
-    @mcp.tool(annotations={"destructiveHint": False})
+    @mcp.tool(name='script_04-save_document', annotations={'destructiveHint': False}, output_schema=public_output_schema('save_rhino_document', wrapped=True))
     @tool_instruction(__file__, 'save_rhino_document')
     def save_rhino_document() -> str:
         try:
@@ -136,7 +118,7 @@ def register(mcp, context):
                                "saved": None, "requires_reconciliation": True})
 
 
-    @mcp.tool()
+    @mcp.tool(name='model_05-setup', output_schema=public_output_schema('setup_modeling', wrapped=True))
     @tool_instruction(__file__, 'setup_modeling')
     def setup_modeling(overwrite: StrictBool) -> str:
         try:
@@ -147,7 +129,7 @@ def register(mcp, context):
         return json.dumps(modeling_setup.setup_result(result), ensure_ascii=False)
 
 
-    @mcp.tool()
+    @mcp.tool(name='model_04-list_materials', output_schema=public_output_schema('list_materials', wrapped=True))
     @tool_instruction(__file__, 'list_materials')
     @query_output
     def list_materials(category: str = "", query: str = "", include_ids: StrictBool = False, field_groups: list[str] | None = None) -> str:
@@ -160,7 +142,7 @@ def register(mcp, context):
         }, field_groups))
 
 
-    @mcp.tool()
+    @mcp.tool(name='model_01-assign_material', output_schema=public_output_schema('assign_material', wrapped=True))
     @tool_instruction(__file__, 'assign_material')
     def assign_material(
         guids: list[str],
@@ -226,7 +208,7 @@ def register(mcp, context):
             extra_strings[modeling_policy.key("floor")] = floor
         if construction_detail:
             extra_strings[modeling_policy.key("construction_detail")] = construction_detail
-        script = context._material_script(material, guid_list, apply_render_material,
+        script = modeling_setup.material_script(material, guid_list, apply_render_material,
                                   attach_metadata, extra_strings)
         response = modeling_setup.dispatch(script, context._send_and_receive)
         if response.get("status") != "success":
@@ -274,9 +256,7 @@ def register(mcp, context):
 
 
     return {
-        "get_modeling_policy": get_modeling_policy,
         "plan_section": plan_section_tool,
-        "get_plan_section_result": get_plan_section_result,
         "execute_rhino_script": execute_rhino_script,
         "edit_planar_face": edit_planar_face,
         "edit_planar_faces": edit_planar_faces,
@@ -284,5 +264,4 @@ def register(mcp, context):
         "setup_modeling": setup_modeling,
         "list_materials": list_materials,
         "assign_material": assign_material,
-        "_material_script": _material_script,
     }

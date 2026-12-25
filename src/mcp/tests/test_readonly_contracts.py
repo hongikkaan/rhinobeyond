@@ -4,24 +4,77 @@ from almond_mcp import modeling_guidance
 from almond_mcp.instruction_text import read_tool_instruction, tool_instruction
 from almond_mcp.managed_paths import project_path
 from almond_mcp.query_output import select_fields, validate_field_groups
+from almond_mcp.output_contracts import public_output_schema
+from schema_assertions import assert_described_payload
 
 
-def test_guide_returns_basic_and_optional_scripting_not_tool_explanations():
-    basic = modeling_guidance.read_guide()
-    assert "get_rhino_context" in basic["tools"]
+def test_policy_selection_returns_only_requested_content():
+    basic = modeling_guidance.read_policy()
+    schema = public_output_schema("get_policy", wrapped=False)
+    for name in ("", *basic["available_policies"]):
+        assert_described_payload(modeling_guidance.read_policy(name), schema)
+    assert "context_01-get_policy" in basic["tools"]
+    assert not {"get_modeling_guide", "get_looping_policy", "get_modeling_policy", "get_retrieval_status"}.intersection(basic["tools"])
     assert basic["text"] == modeling_guidance.BASIC_GUIDE.read_text(encoding="utf-8").strip()
-    assert "tool_name" not in basic and "scripting_skill" not in basic
-    scripting = modeling_guidance.read_guide(include_scripting=True)
+    policy_dir = modeling_guidance.PACKAGE / "features/guidance/policies"
+    activities = {"spatial_modeling", "observation", "drawing", "feedback_reporting"}
+    assert set(basic["available_policies"]) == {"basic", "metadata", "rhino_scripting", "rhinocode", *activities}
+    assert modeling_guidance.read_policy("basic") == basic
+    referenced_files = set()
+    for name in activities:
+        activity = modeling_guidance.read_policy(name)
+        assert len(activity["source_refs"]) == 1
+        relative = activity["source_refs"][0]["path"]
+        assert relative.startswith("src/mcp/features/guidance/policies/")
+        path = modeling_guidance.PACKAGE / relative.removeprefix("src/mcp/")
+        assert path.parent == policy_dir
+        referenced_files.add(path)
+        assert activity == {
+            "status": "success",
+            "selected_policy": name,
+            "available_policies": basic["available_policies"],
+            "guide_version": basic["guide_version"],
+            "text": path.read_text(encoding="utf-8-sig").strip(),
+            "source_refs": [{"path": f"src/mcp/features/guidance/policies/{path.name}",
+                             "sha256": modeling_guidance.content_digest(path)}],
+        }
+    assert referenced_files == set(policy_dir.glob("*.md"))
+    scripting = modeling_guidance.read_policy("rhino_scripting")
     assert scripting["guide_version"] == basic["guide_version"]
-    assert scripting["text"] == basic["text"]
+    assert "text" not in scripting and "policy" not in scripting
     assert scripting["scripting_skill"]["name"] == "rhino3d-scripts"
     assert all(source["text"] and source["sha256"] for source in scripting["scripting_skill"]["sources"])
-    assert len(scripting["source_refs"]) > len(basic["source_refs"])
-    assert all(not path.name.endswith("-explain.md") for path in modeling_guidance.source_files())
-    with pytest.raises(ValueError, match="must be a boolean"):
-        modeling_guidance.read_guide("get_rhino_context")
-    with pytest.raises(TypeError):
-        modeling_guidance.read_guide(tool="get_rhino_context")
+    metadata = modeling_guidance.read_policy("metadata")
+    assert "public_object_keys" in metadata["policy"]
+    metadata["policy"].clear()
+    assert modeling_guidance.read_policy("metadata")["policy"]
+    assert "script_02-run_rhino" in modeling_guidance.read_policy("rhinocode")["text"]
+    with pytest.raises(ValueError, match="policy must"):
+        modeling_guidance.read_policy("inspect_03-get_document_context")
+    with pytest.raises(ValueError):
+        modeling_guidance.read_policy(True)
+
+
+def test_activity_policy_content_changes_guide_version(monkeypatch):
+    policy = "observation"
+    original = modeling_guidance.read_policy(policy)
+    path = modeling_guidance.PACKAGE / "features/guidance/policies/observation.md"
+    read_content = modeling_guidance._read_content
+
+    def changed_content(source):
+        content = read_content(source)
+        return content + b"\n\nObservation test.\n" if source == path else content
+
+    with monkeypatch.context() as patch:
+        patch.setattr(modeling_guidance, "_read_content", changed_content)
+        modeling_guidance._snapshot.cache_clear()
+        try:
+            updated = modeling_guidance.read_policy(policy)
+        finally:
+            modeling_guidance._snapshot.cache_clear()
+    assert updated["text"].endswith("Observation test.")
+    assert updated["source_refs"][0]["sha256"] != original["source_refs"][0]["sha256"]
+    assert updated["guide_version"] != original["guide_version"]
 
 
 def test_tool_description_loader_preserves_full_prose_and_schema_metadata(tmp_path):

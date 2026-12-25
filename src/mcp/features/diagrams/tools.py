@@ -2,17 +2,18 @@
 from almond_mcp.tool_response import error_payload
 from almond_mcp.query_output import query_output, validate_field_groups
 from almond_mcp.features.diagrams.output import GROUPS, project
+from almond_mcp.features.assets.mutation import send_mutation
+from almond_mcp.output_contracts import public_output_schema
 from almond_mcp.instruction_text import tool_instruction
 
 from pydantic import StrictBool
 import json
-import socket
 
 
 def register(mcp, context):
     """Register diagram tools against the calling server's live context."""
 
-    @mcp.tool()
+    @mcp.tool(name='diagram_02-list', output_schema=public_output_schema('list_diagram_assets', wrapped=True))
     @tool_instruction(__file__, 'list_diagram_assets')
     @query_output
     def list_diagram_assets(category: str = "", limit: int = 20, offset: int = 0, include_ids: StrictBool = False, field_groups: list[str] | None = None) -> str:
@@ -30,7 +31,7 @@ def register(mcp, context):
         }, field_groups))
 
 
-    @mcp.tool()
+    @mcp.tool(name='diagram_04-search', output_schema=public_output_schema('search_diagram_assets', wrapped=True))
     @tool_instruction(__file__, 'search_diagram_assets')
     @query_output
     def search_diagram_assets(
@@ -54,7 +55,7 @@ def register(mcp, context):
         ), field_groups))
 
 
-    @mcp.tool()
+    @mcp.tool(name='diagram_01-get', output_schema=public_output_schema('get_diagram_asset', wrapped=True))
     @tool_instruction(__file__, 'get_diagram_asset')
     @query_output
     def get_diagram_asset(asset_id: str, include_ids: StrictBool = False, field_groups: list[str] | None = None) -> str:
@@ -65,7 +66,7 @@ def register(mcp, context):
         return json.dumps(project({"status": "success", "asset": asset}, field_groups))
 
 
-    @mcp.tool()
+    @mcp.tool(name='diagram_03-place', output_schema=public_output_schema('place_diagram_asset', wrapped=True))
     @tool_instruction(__file__, 'place_diagram_asset')
     def place_diagram_asset(
         asset_id: str,
@@ -75,10 +76,11 @@ def register(mcp, context):
         rotation_degrees: float = 0,
         scale: float = 1,
     ) -> str:
-        asset = context.diagram_asset_indexer.get(asset_id)
+        asset = context.retrieval_store.get_asset(asset_id, library_id="diagram_assets")
         if not asset:
             return json.dumps(error_payload(f"Unknown diagram asset_id: {asset_id}"))
-        if not asset.get("file_available"):
+        asset = context.diagram_asset_indexer.resolve_record(asset)
+        if not asset or not asset.get("file_available"):
             return json.dumps(error_payload(f"Diagram asset file is missing for {asset_id}."))
 
         payload = json.dumps({
@@ -100,12 +102,7 @@ def register(mcp, context):
             },
         }).encode("utf-8")
 
-        try:
-            return context._send_and_receive(payload, timeout=90.0)
-        except socket.timeout:
-            return json.dumps(error_payload("Rhino diagram import timed out."))
-        except Exception as exc:
-            return json.dumps(error_payload(f"Diagram asset placement failed: {exc}"))
+        return json.dumps(send_mutation(context._send_and_receive, payload, timeout=90.0, action="Diagram asset placement"))
 
     return {
         "list_diagram_assets": list_diagram_assets,

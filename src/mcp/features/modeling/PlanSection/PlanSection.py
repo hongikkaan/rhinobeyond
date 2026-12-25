@@ -19,6 +19,7 @@ SECTION_LAYER = 'Drawing::Section'
 HATCH_LAYER = 'Drawing::Hatch'
 ELEVATION_LAYER = 'Drawing::Elevation'
 OWNER = 'PlanSection/2'
+ATTACHMENT_SCOPE_KEY = 'ps:include_attachments'
 try:
     STRING_TYPES = (basestring,)
 except NameError:
@@ -55,10 +56,14 @@ def draft_plane(text):
     return p
 
 
+def plane_data(p):
+    return dict(origin=[p.OriginX, p.OriginY, p.OriginZ],
+                xaxis=[p.XAxis.X, p.XAxis.Y, p.XAxis.Z],
+                yaxis=[p.YAxis.X, p.YAxis.Y, p.YAxis.Z])
+
+
 def plane_json(p):
-    return json.dumps(dict(origin=[p.OriginX, p.OriginY, p.OriginZ],
-                           xaxis=[p.XAxis.X, p.XAxis.Y, p.XAxis.Z],
-                           yaxis=[p.YAxis.X, p.YAxis.Y, p.YAxis.Z]))
+    return json.dumps(plane_data(p))
 
 
 def plane_components(plane, origin_only=False):
@@ -472,14 +477,17 @@ def model_objects(doc, clip, issues, model_cache=None):
             if 'bounds' not in entry: entry['bounds'] = geo.GetBoundingBox(True)
             record['bounds'] = entry['bounds']
         record['attributes'] = obj.Attributes.Duplicate()
+        record['layer'] = doc.Layers[record['attributes'].LayerIndex].FullPath
         record['resolved'] = resolved_attributes(doc, obj.Attributes, parents)
         record['source_metadata'] = source_metadata(record['attributes'])
 
     try:
         identity = G.Transform.Identity
         matrix = transform_values(identity) if model_cache is not None else None
+        attached_model = clip.get('attached_model')
         for obj in objects(doc):
-            if obj.IsReference: continue
+            if obj.IsReference and (attached_model is None or not attached_model(obj.ReferenceModelSerialNumber)):
+                continue
             # Unlisted instances can contain explicitly included nested members.
             walk(obj, identity, matrix, [], False, [], [])
         return records
@@ -706,9 +714,22 @@ def region_boundaries(region, tol, angle_tol, cleanup_tol=None):
         else:
             cleaned.append(curve)
     curves = cleaned
-    if not curves or any(not c.IsValid or not c.IsClosed for c in curves):
-        raise ValueError('Cannot extract closed boundaries from section union')
-    return curves
+    if curves and all(c.IsValid and c.IsClosed for c in curves):
+        return curves
+
+    # A valid planar face may have complete trim loops even when its 3D edges
+    # fail to join. A single face has no internal seams to mistake for outlines.
+    if region.IsValid and region.Faces.Count == 1:
+        ok, plane = region.Faces[0].TryGetPlane(tol)
+        if ok:
+            loops = [loop.To3dCurve() for loop in region.Loops
+                     if loop.LoopType in (G.BrepLoopType.Outer, G.BrepLoopType.Inner)]
+            if loops and all(c is not None and c.IsValid and c.IsClosed and c.IsInPlane(plane, tol)
+                             and not G.Intersect.Intersection.CurveSelf(c, tol) for c in loops):
+                return loops
+            for curve in loops:
+                if curve is not None: curve.Dispose()
+    raise ValueError('Cannot extract closed boundaries from section union')
 
 
 def create_hatches(boundary, index, angle, scale, tol, region=None):
@@ -1165,16 +1186,19 @@ def cleanup_elevations(doc, items, plane=G.Plane.WorldXY, small_details=True):
 
 def generate(doc, cp, hatch=True, elevation=True, target=None,
              near_width=.09, far_width=.04, near_dark=80., far_dark=45., progress=None, place=True,
-             small_details=True, profile=None, model_cache=None):
+             small_details=True, profile=None, model_cache=None, attached_model=None):
     validate_options(near_width, far_width, near_dark, far_dark)
     clip = read_clip(doc, cp, target)
     clip['elevation'] = elevation
+    clip['attached_model'] = attached_model
+    include_attachments = attached_model is not None
+    scope_marker = 'true' if include_attachments else 'false'
     issues = {}
     if progress: progress('parse')
     records = model_objects(doc, clip, issues, model_cache)
     items = []
     try:
-        fallbacks = sorted(set((doc.Layers[r['attributes'].LayerIndex].FullPath,
+        fallbacks = sorted(set((r['layer'],
                                 r['resolved'].GetUserString('ps:hatch_fallback')) for r in records
                                if r['resolved'].GetUserString('ps:hatch_fallback')))
         if fallbacks:
@@ -1205,13 +1229,18 @@ def generate(doc, cp, hatch=True, elevation=True, target=None,
                 conflicts[key] = dict(role=item['role'], field=conflict['field'],
                                       sources=conflict['sources'], reason=conflict['reason'])
             item['attributes'].SetUserString('ps:clip', str(cp.Id))
+            if item['attributes'].SetUserString(ATTACHMENT_SCOPE_KEY, scope_marker) is False:
+                raise ValueError('Cannot record drawing attachment scope')
         report = dict(sources=len(records), skipped=issues, cleanup=cleanup,
                       section=sum(i['role']=='section' for i in items),
                       hatch=sum(i['role']=='hatch' for i in items),
                       elevation=sum(i['role']=='elevation' for i in items),
                       metadata_conflict_count=len(conflicts),
                       metadata_conflicts=[conflicts[key] for key in sorted(conflicts)][:64])
-        drawing = dict(objects=items, report=report)
+        extraction = dict(layers=sorted(set(r['layer'] for r in records)),
+                          source_object_count=len(records), include_hidden=True,
+                          include_locked=True, include_attachments=include_attachments)
+        drawing = dict(objects=items, report=report, extraction=extraction, target=clip['target'])
         items = []  # The caller now owns the final drawing geometry.
         return drawing
     finally:
@@ -1253,9 +1282,16 @@ def saved_placement(cp, existing):
     return read_saved_plane(cp.Attributes, 'draft_plane')
 
 
+def saved_include_attachments(existing):
+    scopes = {obj.Attributes.GetUserString(ATTACHMENT_SCOPE_KEY) or 'false' for obj in existing}
+    if len(scopes) != 1 or not scopes.issubset({'true', 'false'}):
+        raise ValueError('Drawing has inconsistent attachment scope; choose include_attachments explicitly')
+    return 'true' in scopes
+
+
 def output_attributes(original, role=None):
     attrs = original.Duplicate()
-    selected = ['ps:source_layer', 'ps:placement']
+    selected = ['ps:source_layer', 'ps:placement', ATTACHMENT_SCOPE_KEY]
     inherited = attrs.GetUserString('ps:inherited_keys')
     if inherited:
         selected.extend(json.loads(inherited))
@@ -1275,8 +1311,58 @@ def output_attributes(original, role=None):
     return attrs
 
 
-def save_drawing_registry(doc, cp, value):
-    index = local_output_layer(doc, 'Drawing')
+class DrawingMutationError(ValueError):
+    def __init__(self, message, recovery):
+        ValueError.__init__(self, message)
+        self.recovery = recovery
+
+
+class DrawingRecovery:
+    """Best-effort recovery evidence for this operation only, inside the caller's Undo."""
+    def __init__(self):
+        self.layers = {}
+        self.attempts = []
+
+    def snapshot_layer(self, doc, path, index):
+        if path not in self.layers:
+            before = doc.Layers[index] if index >= 0 else None
+            if before is not None:
+                before.EnsurePrivateCopy()
+            self.layers[path] = before
+
+    def attempt(self, action, target, callback):
+        entry = dict(action=action, target=str(target), status='restored')
+        self.attempts.append(entry)
+        try:
+            if callback() is False:
+                raise ValueError('Rhino rejected recovery')
+        except Exception as error:
+            entry.update(status='failed', error=str(error))
+
+    def restore_layers(self, doc):
+        # Restore children first, including paths whose AddPath threw after a partial add.
+        for path in sorted(self.layers, key=lambda p: p.count('::'), reverse=True):
+            before = self.layers[path]
+            def restore(path=path, before=before):
+                index = doc.Layers.FindByFullPath(path, -1)
+                if before is None:
+                    return True if index < 0 else doc.Layers.Delete(index, True)
+                return False if index < 0 else doc.Layers.Modify(before, index, True)
+            self.attempt('layer', path, restore)
+
+    def failure(self, error):
+        incomplete = any(a['status'] == 'failed' for a in self.attempts)
+        evidence = dict(mutation_state='partial' if incomplete else 'unknown',
+                        requires_reconciliation=True,
+                        tracked_changes_restored=not incomplete, attempts=self.attempts)
+        # A native exception can occur after a change but before its GUID/receipt returns.
+        # Successful compensation of known changes is not proof of atomic rollback.
+        return DrawingMutationError('{0}; recovery {1}; inspect drawing state or use Undo'.format(
+            error, 'incomplete' if incomplete else 'completed for tracked changes'), evidence)
+
+
+def save_drawing_registry(doc, cp, value, recovery=None):
+    index = local_output_layer(doc, 'Drawing', recovery)
     layer = doc.Layers[index]
     layer.EnsurePrivateCopy()  # Keep the pre-edit layer available to native Undo.
     key = 'ps:clip:'+str(cp.Id)
@@ -1291,7 +1377,8 @@ def output_layer(role):
     return {'elevation': ELEVATION_LAYER, 'hatch': HATCH_LAYER}.get(role, SECTION_LAYER)
 
 
-def local_output_layer(doc, path):
+def local_output_layer(doc, path, recovery=None):
+    checked = []
     for end in range(1, len(path.split('::'))+1):
         name = '::'.join(path.split('::')[:end])
         index = doc.Layers.FindByFullPath(name, -1)
@@ -1299,6 +1386,10 @@ def local_output_layer(doc, path):
             layer = doc.Layers[index]
             if layer.IsReference or layer.IsLocked or not layer.IsVisible:
                 raise ValueError('Output layer must be local, visible and unlocked: '+name)
+        checked.append((name, index))
+    if recovery is not None:
+        for name, index in checked:
+            recovery.snapshot_layer(doc, name, index)
     index = doc.Layers.AddPath(path)
     if index < 0: raise ValueError('Cannot create output layer: '+path)
     return index
@@ -1336,20 +1427,20 @@ def bake(doc, cp, drawing, target=None):
     if not model_views:
         raise ValueError('An existing model viewport is required for drawing output')
     old = drawing_objects(doc, cp)
-    layers = {role: local_output_layer(doc, output_layer(role))
-              for role in set(i['role'] for i in drawing['objects'])}
-    if 'hatch' in layers:
-        index = layers['hatch']
-        layer = doc.Layers[index]
-        layer.EnsurePrivateCopy()
-        configure_hatch_layer(layer)
-        if not doc.Layers.Modify(layer, index, True):
-            raise ValueError('Cannot configure hatch output layer')
     added, removed = [], []
     original = cp.Attributes.Duplicate()
-    original_registry = None
-    registry_changed = False
+    recovery = DrawingRecovery()
+    added_patterns = []
     try:
+        layers = {role: local_output_layer(doc, output_layer(role), recovery)
+                  for role in set(i['role'] for i in drawing['objects'])}
+        if 'hatch' in layers:
+            index = layers['hatch']
+            layer = doc.Layers[index]
+            layer.EnsurePrivateCopy()
+            configure_hatch_layer(layer)
+            if not doc.Layers.Modify(layer, index, True):
+                raise ValueError('Cannot configure hatch output layer')
         with model_output_view(doc, model_views[0]):
             for item in drawing['objects']:
                 attrs = output_attributes(item['attributes'], item['role'])
@@ -1364,6 +1455,7 @@ def bake(doc, cp, drawing, target=None):
                     solid = doc.HatchPatterns.FindName('Solid')
                     index = solid.Index if solid else doc.HatchPatterns.Add(D.HatchPattern.Defaults.Solid)
                     if index < 0: raise ValueError('Cannot add Solid hatch pattern')
+                    if not solid: added_patterns.append(index)
                     if style is not None and style.HatchIndex == -1:
                         style.HatchIndex = index
                         attrs.SetCustomSectionStyle(style)
@@ -1386,46 +1478,31 @@ def bake(doc, cp, drawing, target=None):
             write_saved_plane(attrs, 'draft_plane', target)
             if not doc.Objects.ModifyAttributes(cp.Id, attrs, True):
                 raise ValueError('Failed to save draft_plane')
-        original_registry = save_drawing_registry(doc, cp, json.dumps([str(i) for i in added]))
-        registry_changed = True
+        save_drawing_registry(doc, cp, json.dumps([str(i) for i in added]), recovery)
         for obj in old:
             serial = obj.RuntimeSerialNumber
-            if not doc.Objects.Delete(obj, True, True):
-                raise ValueError('Cannot remove previous drawing object '+str(obj.Id))
+            # Track the target before entering native code: exceptions may follow a mutation.
             removed.append(serial)
+            if not doc.Objects.Delete(obj, True, True):
+                removed.pop()
+                raise ValueError('Cannot remove previous drawing object '+str(obj.Id))
         return added
     except Exception as error:
-        rollback_errors = []
         for serial in reversed(removed):
-            try:
-                if doc.Objects.Undelete(serial) is False:
-                    rollback_errors.append('cannot undelete previous output '+str(serial))
-            except Exception as failure:
-                rollback_errors.append(str(failure))
+            recovery.attempt('undelete_output', serial, lambda serial=serial: doc.Objects.Undelete(serial))
         for guid in reversed(added):
-            try:
+            def remove(guid=guid):
                 created = doc.Objects.FindId(guid)
-                deleted = (doc.Objects.Delete(created, True, True) if created is not None
-                           else doc.Objects.Delete(guid, True))
-                if deleted is False:
-                    rollback_errors.append('cannot remove new output '+str(guid))
-            except Exception as failure:
-                rollback_errors.append(str(failure))
-        if registry_changed:
-            try:
-                save_drawing_registry(doc, cp, original_registry)
-            except Exception as failure:
-                rollback_errors.append(str(failure))
+                return (doc.Objects.Delete(created, True, True) if created is not None
+                        else doc.Objects.Delete(guid, True))
+            recovery.attempt('remove_output', guid, remove)
         if target is not None and not cp.IsReference:
-            try:
-                if doc.Objects.ModifyAttributes(cp.Id, original, True) is False:
-                    rollback_errors.append('cannot restore clipping metadata '+str(cp.Id))
-            except Exception as failure:
-                rollback_errors.append(str(failure))
-        if rollback_errors:
-            raise ValueError('Output failed ({0}) and rollback was incomplete; use Undo: {1}'.format(
-                error, '; '.join(rollback_errors)))
-        raise
+            recovery.attempt('clipping_attributes', cp.Id,
+                             lambda: doc.Objects.ModifyAttributes(cp.Id, original, True))
+        for index in reversed(added_patterns):
+            recovery.attempt('hatch_pattern', index, lambda index=index: doc.HatchPatterns.Delete(index, True))
+        recovery.restore_layers(doc)
+        raise recovery.failure(error)
 
 
 def placement_plane(cut, point):
@@ -1498,6 +1575,7 @@ def reposition_drawing(doc, cp, target=None):
     transform = G.Transform.Translation(target.Origin-origin)
     original_cp = cp.Attributes.Duplicate()
     prepared, changed = [], []
+    recovery = DrawingRecovery()
     try:
         for obj in existing:
             before, after = obj.Geometry.Duplicate(), obj.Geometry.Duplicate()
@@ -1505,8 +1583,8 @@ def reposition_drawing(doc, cp, target=None):
             if not after.Transform(transform) or not after.IsValid:
                 raise ValueError('Invalid drawing geometry after move')
         for guid, before, attrs_before, after in prepared:
-            if not doc.Objects.Replace(guid, after, True): raise ValueError('Cannot move drawing object '+str(guid))
             changed.append((guid, before, attrs_before))
+            if not doc.Objects.Replace(guid, after, True): raise ValueError('Cannot move drawing object '+str(guid))
             # Rhino 8 can ignore user-text edits copied before Replace.
             # Move changes only placement. Keep existing Name, Floor, and manual metadata.
             attrs = doc.Objects.FindId(guid).Attributes.Duplicate()
@@ -1516,16 +1594,19 @@ def reposition_drawing(doc, cp, target=None):
             attrs = original_cp.Duplicate()
             write_saved_plane(attrs, 'draft_plane', target)
             if not doc.Objects.ModifyAttributes(cp.Id, attrs, True): raise ValueError('Cannot save draft_plane')
-        save_drawing_registry(doc, cp, json.dumps([str(o.Id) for o in existing]))
-        return True
-    except Exception:
-        restored = []
+        ids = [str(entry[0]) for entry in prepared]
+        save_drawing_registry(doc, cp, json.dumps(ids), recovery)
+        return target, ids
+    except Exception as error:
         for guid, geo, attrs in reversed(changed):
-            replaced = doc.Objects.Replace(guid, geo, True)
-            restored.append(doc.Objects.ModifyAttributes(guid, attrs, True) and replaced)
-        if not cp.IsReference: restored.append(doc.Objects.ModifyAttributes(cp.Id, original_cp, True))
-        if not all(restored): raise ValueError('Move failed and rollback was incomplete; use Undo')
-        raise
+            recovery.attempt('geometry', guid, lambda guid=guid, geo=geo: doc.Objects.Replace(guid, geo, True))
+            recovery.attempt('attributes', guid,
+                             lambda guid=guid, attrs=attrs: doc.Objects.ModifyAttributes(guid, attrs, True))
+        if not cp.IsReference:
+            recovery.attempt('clipping_attributes', cp.Id,
+                             lambda: doc.Objects.ModifyAttributes(cp.Id, original_cp, True))
+        recovery.restore_layers(doc)
+        raise recovery.failure(error)
     finally:
         for guid, before, attrs_before, after in prepared:
             before.Dispose(); after.Dispose()
@@ -1861,8 +1942,19 @@ def process_clipping(doc, cp, options, folder, progress, is_cancelled, model_cac
         for key in ('near_width','far_width','near_dark','far_dark')]
     drawing = None
     try:
+        observe_attachments = options.get('observe_attachments')
+        attached_model = None
+        if observe_attachments is not None and cp.IsReference:
+            # RhinoApp.Wait can process native events after the adapter's preflight.
+            attached_model = observe_attachments()
+            if not attached_model(cp.ReferenceModelSerialNumber):
+                raise ValueError('The reference clipping is no longer attached to the current Worksession')
         if mode == 'Placement':
-            if not reposition_drawing(doc, cp, target): return 'cancelled'
+            moved = reposition_drawing(doc, cp, target)
+            if not moved: return 'cancelled'
+            if result is not None:
+                position, ids = moved
+                result.update(draw_plane=plane_data(position), object_ids=ids)
             print('Moved: '+(cp.Name or str(cp.Id)))
             return 'completed'
         cut = cp.ClippingPlaneGeometry.Plane
@@ -1870,15 +1962,23 @@ def process_clipping(doc, cp, options, folder, progress, is_cancelled, model_cac
             paper, scale = pdf_settings(cp)
             print('{0}: Paper={1}*{2} mm; Scale=1:{3}'.format(cp.Name, paper[0], paper[1], scale))
         placement = G.Plane.WorldXY if mode == 'PDF' else (cut if pick else target)
+        include_attachments = options.get('include_attachments')
         if mode == 'Update':
             existing = drawing_objects(doc, cp)
             if not existing:
                 print('SKIPPED {0}: no existing local drawing; use Create first.'.format(cp.Name or cp.Id))
                 return 'skipped'
             placement = saved_placement(cp, existing)
+            if include_attachments is None:
+                include_attachments = saved_include_attachments(existing)
+        if include_attachments and attached_model is None:
+            if observe_attachments is None:
+                raise ValueError('Use drawing_06-generate_plan_section tool to verify the current Worksession attachments')
+            attached_model = observe_attachments()
         drawing = generate(doc, cp, options['hatch'], options['elevation'], placement,
                            near_width, far_width, near_dark, far_dark, progress, place=not pick,
-                           small_details=options['small_details'], model_cache=model_cache)
+                           small_details=options['small_details'], model_cache=model_cache,
+                           attached_model=attached_model if include_attachments else None)
         if pick and drawing['objects']:
             R.RhinoApp.Wait()
             if is_cancelled(): return 'cancelled'
@@ -1899,8 +1999,13 @@ def process_clipping(doc, cp, options, folder, progress, is_cancelled, model_cac
                 if not doc.Objects.ModifyAttributes(cp.Id, attrs, True):
                     raise ValueError('3dm exported, but draft_plane could not be saved')
         else:
+            position = target if pick else drawing['target']
+            # All generated document output is horizontal, regardless of the cut axes.
+            draw_plane = plane_data(placement_plane(G.Plane.WorldXY, position.Origin))
             ids = bake(doc, cp, drawing, target)
-            if result is not None: result['object_ids'] = [str(value) for value in ids]
+            if result is not None:
+                result.update(object_ids=[str(value) for value in ids],
+                              draw_plane=draw_plane, extraction=drawing['extraction'])
         if result is not None: result['report'] = drawing['report']
         print('{0}: {1}'.format(cp.Name or cp.Id, drawing['report']))
         return 'completed'
@@ -1945,6 +2050,8 @@ def run_selected(doc, planes, options, folder=None, targets=None):
                 if status == 'completed': done += 1
             except Exception as error:
                 item['error'] = str(error)
+                if isinstance(error, DrawingMutationError):
+                    item['recovery'] = error.recovery
                 if cancelled[0]: item['status'] = 'cancelled'
                 print('FAILED {0}: {1}'.format(cp.Name or cp.Id, error))
         print('Completed {0}/{1} drawings. {2}'.format(done, len(planes),
@@ -1955,13 +2062,15 @@ def run_selected(doc, planes, options, folder=None, targets=None):
         if serial: doc.EndUndoRecord(serial)
         doc.Views.Redraw()
     return dict(status=('cancelled' if cancelled[0] or any(i['status']=='cancelled' for i in results)
-                        else 'completed' if done == len(planes) else 'partial'),
-                completed=done, requested=len(planes), results=results)
+                        else 'completed' if done == len(planes) else 'partial' if done else 'failed'),
+                completed=done, requested=len(planes), results=results,
+                requires_reconciliation=any(i.get('recovery', {}).get('requires_reconciliation') for i in results))
 
 
 def run(doc, operation, clipping_ids, points=None, folder=None, output='Document',
         hatch=True, elevation=True, small_details=True,
-        near_width=.09, far_width=.04, near_dark=80., far_dark=45.):
+        near_width=.09, far_width=.04, near_dark=80., far_dark=45.,
+        include_attachments=None, observe_attachments=None):
     """Agent entry: explicit document/GUIDs/XYZ points; never opens an input dialog.
 
     points maps clipping GUIDs to [x, y] (Z=0) or [x, y, z] in document units.
@@ -1975,7 +2084,8 @@ def run(doc, operation, clipping_ids, points=None, folder=None, output='Document
     if operation == 'Create': options['mode'] = output
     validate_options(near_width, far_width, near_dark, far_dark)
     options.update(hatch=hatch, elevation=elevation, small_details=small_details,
-                   near_width=near_width, far_width=far_width, near_dark=near_dark, far_dark=far_dark)
+                   near_width=near_width, far_width=far_width, near_dark=near_dark, far_dark=far_dark,
+                   include_attachments=include_attachments, observe_attachments=observe_attachments)
     planes = resolve_clippings(clipping_planes(doc), clipping_ids)
     if points and operation not in ('Create', 'Move'):
         raise ValueError('Placement points apply only to Create or Move')

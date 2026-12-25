@@ -1,6 +1,6 @@
 # RhinoCode 실행 계약
 
-`execute_rhino_script`와 `execute_project_python`은 공식 RhinoCode → Rhino ScriptEditor에서 실행한다. 런타임은 연결된 Rhino·저장 문서를 확인하고 호출별 완료 근거를 관리한다. 입력 사용법은 각 실행 도구의 `tools/list` 설명 전문과 schema를 따른다. 내장 rhino3d-scripts 자료는 `get_modeling_guide(include_scripting=True)`로 조회하며 도구 설명을 별도로 재조회하지 않는다. 작업 판단은 [BASIC](../BASIC-INSTRUCTIONS.md), 고정 관찰과 캡처는 [관측 계약](../rhino/OBSERVATION-SPEC.md)을 따른다.
+`script_02-run_rhino` tool와 `script_01-run_project_python` tool은 공식 RhinoCode → Rhino ScriptEditor에서 실행한다. 런타임은 연결된 Rhino·저장 문서를 확인하고 호출별 완료 근거를 관리한다. 입력 사용법은 각 실행 도구의 `tools/list` 설명 전문과 schema를 따른다. 내장 rhino3d-scripts 자료는 `context_01-get_policy tool(policy="rhino_scripting")`로 조회하며 도구 설명을 별도로 재조회하지 않는다. 작업 판단은 [BASIC](../BASIC-INSTRUCTIONS.md), 고정 관찰과 캡처는 [관측 계약](../rhino/OBSERVATION-SPEC.md)을 따른다.
 
 ## 실행 경로와 언어
 
@@ -14,11 +14,12 @@
 
 공식 모드는 해당 Rhino의 `StartScriptServer`와 현재 runtime capability를 요구한다. `rhinocode list --json`의 정확한 pipeId·프로세스 identity·문서를 확인하고 그 pipe를 `--rhino`로 지정한다. pipe와 Almond A–J 슬롯은 서로 다른 식별자다. 첫 Rhino나 PID 추정으로 대상을 선택하지 않는다.
 
-패키지는 연결 runtime의 callback을 사용하며 외부 연결기 구현을 import하지 않는다. CLI는 Python worker의 자식 프로세스로, shell 없는 인자 배열로 실행한다. Rhino UI-thread handler 안에서 외부 CLI를 기다리지 않는다.
+패키지는 연결 runtime의 callback을 사용하며 외부 연결기 구현을 import하지 않는다. CLI는 공통 `owned_process` supervisor를 통해 shell 없는 인자 배열로 실행한다. Rhino UI-thread handler 안에서 외부 CLI를 기다리지 않는다.
 
 프로젝트 Python은 선택한 Plan의 산출물 폴더를 cwd로 사용한다. 일반 스크립트는 프로젝트 루트를 사용한다. Rhino wrapper는 cwd와 프로젝트·모델·산출물 환경을 일시 적용하고 복구한다.
 외부 worker venv 실행기는 제거했으며, 그 패키지를 Rhino Python에 자동 설치하지 않는다.
 timeout은 두 공개 도구 모두 실행 종료가 아닌 대기 한도다.
+공통 runtime의 기본 대기 정책은 요청값을 유지한다. beyond·CoS의 external worker는 구성 훅에서 첫 완료 근거 대기를 `min(timeout_seconds, 60)`으로 제한한다. 기본 60초와 더 짧은 요청은 유지하며, 더 긴 실행은 durable `request_id`를 포함한 pending으로 먼저 반환하고 `script_03-get_execution` tool로 같은 요청을 조회한다. 이 상한은 준비·파일 I/O까지 포함하는 실행 시간 제한이 아니다. 문서 전용 Terminal·시작기에는 이 외부 대기 정책을 적용하지 않는다.
 
 스킬 본문·네 참고자료·라이선스는 `features/modeling/rhino3d-scripts`에 포함한다.
 정적 도구 가이드 snapshot과 source fingerprint가 이 파일들도 포함하므로 연결 도중 개인 설치본이나 네트워크 내용으로 지침이 바뀌지 않는다. 자동화 적용 차이는 그 폴더의 `INTEGRATION.md`에 명시한다. 대화형 선택·macro의 강제 취소를 자동 도입하지 않는다.
@@ -33,6 +34,10 @@ timeout은 두 공개 도구 모두 실행 종료가 아닌 대기 한도다.
 
 CLI 실행 전에 token·operation·request·nonce·source hash·target process/document·생성 파일과 자식 프로세스 identity를 포함한 durable journal을 남긴다. **정확히 일치하는 최종 wrapper receipt와 CLI 프로세스 종료 확인이 모두 있어야 완료**다. stdout·exit code·대기 timeout만으로 완료를 판정하지 않는다.
 
+`owned-v1` supervisor는 자기 PID·시작 시각과 정확한 요청 owner를 `child.json`에 먼저 기록한다. 부모는 소유 process handle과 대조한 뒤 `dispatch.json`으로 전송을 허가한다. 승인 전에 부모가 종료되면 명령을 보내지 않고 미전송 근거를 남긴다. 승인 후 부모가 journal의 child를 갱신하기 전에 종료되어도 Python 복구와 Engine fence는 같은 sidecar를 검증한다. supervisor는 Windows kill-on-close job으로 자기 CLI 자손만 소유하므로 supervisor 종료 확인이 CLI 생존을 놓치지 않는다. 실행 중인 Rhino는 이 job의 구성원이 아니며, CLI 종료는 Rhino 실행 취소·Undo·완료를 뜻하지 않는다. 실제 native receipt 또는 정확한 미전송 근거가 계속 필요하다. 구형 journal은 기존 child identity 방식으로 읽는다. 저장 후 종료의 별도 Exit dispatch도 같은 primitive를 사용한다.
+
+작업 경로가 필요한 호출은 공유 DB gate 아래 Plan·Loop·경로를 한 번 읽고 호출의 immutable snapshot으로 유지한다. 인자 준비·환경·Bridge 전송·RhinoCode와 project Python cwd는 이 snapshot을 공유한다. native 고정 조회처럼 작업 경로를 사용하지 않는 호출은 workspace DB를 읽지 않는다. 미확정 산출물 writer의 기존 artifact fence는 그대로 유지한다.
+
 최종 receipt는 결과 표시 한도와 독립적이며 실행·cleanup·Undo·결과 직렬화 오류를 구분한다. 반환 데이터를 표현하지 못해도 실행 근거는 남긴다. RequestBatch는 공식 CLI 실행을 native 요청과 별도로 관리하며 native sequence나 native-finally 응답을 합성하지 않는다.
 
 Python·C# 오류 진단은 ASCII JSON으로 직렬화된 바이트 수로 제한한다. 부모·자식 receipt가 최종 64 KiB를 넘으면 diagnostics_truncated와 축약 진단을 남기고 identity·실행/부분 적용 상태·Undo·결과 근거를 보존한 완료 receipt를 기록한다. 부모와 공개 결과 조회에도 잘림 표시를 전달하며 진단 잘림을 성공이나 rollback으로 바꾸지 않는다.
@@ -40,6 +45,7 @@ Python·C# 오류 진단은 ASCII JSON으로 직렬화된 바이트 수로 제�
 ProjectRuntime, native release/drain과 종료 세션 회수는 durable external-execution fence를 확인한다. 실행 중·누락·손상 receipt는 worker가 종료돼도 재사용과 회수를 막는다. 자식 프로세스에 접근하지 못한 것은 종료 근거가 아니다. 대상 Rhino가 확실히 종료됐다면 지연 실행 가능성이 없으므로 정상적인 종료 세션 회수 조건으로 처리한다.
 
 대기 timeout은 CLI를 종료하거나 재실행하거나 파일을 지우지 않는다. 늦게 도착한 정확한 결과를 조회해 pending·finishing·completed·unconfirmed를 구분한다. CLI에만 있던 불확실성이 해소돼도 무관한 native 불확실성은 유지한다. 무효화된 외부 binding은 재연결 필요로 표시하며 임의로 되살리지 않는다.
+외부 호출은 비공개 MCP metadata의 caller ID와 runtime operation ID를 연결하며, RhinoCode 실행 request ID는 별도로 생성한다. worker 응답 지연 시에는 현재 operation과 일치하는 durable 요청을 확인한 경우에만 보관 상태를 반환한다. ID가 아직 저장되지 않았거나 native 결과가 불확실하면 이전 실행 ID를 대신 반환하지 않는다. 원래 worker 호출과 runtime 정리가 끝날 때까지 예약·파일·native fence를 유지한다.
 
 ## Undo와 실패
 
@@ -51,7 +57,7 @@ wrapper는 자신이 소유한 0이 아닌 Undo record만 종료한다. 사용�
 
 ## 완료 결과 조회
 
-`get_rhino_execution`은 같은 실행의 상태·결과를 재실행 없이 조회한다. request_id를 생략하면 현재 연결의 최근 실행을, 지정하면 정확한 요청을 읽는다. `result_fields`, offset/limit와 결과·stdout 선택을 통해 필요한 부분만 조회한다.
+`script_03-get_execution` tool은 같은 실행의 상태·결과를 재실행 없이 조회한다. request_id를 생략하면 현재 연결의 최근 실행을, 지정하면 정확한 요청을 읽는다. `result_fields`, offset/limit와 결과·stdout 선택을 통해 필요한 부분만 조회한다.
 
 최초 실행 응답은 배열 또는 최상위 list 필드마다 20항목, 최상위 문자열은 4096문자까지 반환한다.
 명시적 후속 조회의 offset/limit는 배열에는 항목, 문자열에는 문자 단위다. 문자열을 JSON으로 추정해 다시 파싱하지 않는다. Python의 구조화 결과는 `result`에 dict/list를 직접 대입한다.
@@ -62,13 +68,13 @@ wrapper는 자신이 소유한 0이 아닌 Undo record만 종료한다. 사용�
 
 ## 관찰과 자산 준비의 경계
 
-캡처의 scale_percent는 픽셀 크기이며 기본 75, 명시적 100은 원본 크기다. Layout raster는 print color·width 설정을 요청하지만 출력은 Rhino의 실제 PrintDisplay·뷰 상태에 영향을 받을 수 있다. 성공한 PNG를 독립적인 인쇄 색·선폭·Detail 축척 검증으로 취급하지 않는다.
+캡처의 scale_percent는 픽셀 크기의 백분율이며 기본값은 75다. 현재 모델 viewport 캡처는 원본 뷰의 카메라와 표시 모드를 사용하고 표시 색과 화면 선 표현을 요청한다. Layout의 100%는 144 dpi 용지 크기다. Layout은 문서의 PrintDisplay 설정을 변경하지 않고 Rhino의 인쇄 색과 선폭으로 래스터화한다. 실제 인쇄 색·선폭·Detail 축척과 clipping 확인은 해당 내용이 보이는 용지의 이미지 검수가 필요하다.
 
 자산 준비의 사본 관찰·명시 편집·검증과 3DM·2D 발행은 [자산 계약](../features/assets/SPEC.md)을 따른다. 준비 단계의 이미지·실행 완료와 라이브러리 등록 완료는 각각 확인한다.
 
 ## 검증과 전달
 
-오프라인 검사는 정확한 대상 선택, 오래된 identity, timeout·늦은 완료, worker 종료, 손상·불일치 receipt, native 회수 fence, 결과 선택과 실제 worker/catalog 일치를 다룬다. 실제 기능 검증은 사용자가 연결한 작업 문서에서 언어별 실행·실패·Undo/Redo·복구와 관련 결과를 확인한다.
+오프라인 검사는 정확한 대상 선택, 오래된 identity, timeout·늦은 완료, worker 종료, 손상·불일치 receipt, native 회수 fence, 결과 선택과 실제 worker/catalog 일치를 다룬다. Rhino에서의 언어별 실행·실패·Undo/Redo·복구는 [오프라인 개발 검사](../../../tests/README.md)의 검증 범위 밖이다.
 
 [루트 작업 지침](../../../AGENTS.md)에 따라 사용자 모델·DB·다른 변경을 보존한다. RHP 빌드·파일 배치·등록·실제 로드·모델링 검증은 각각 다른 증거다. 프로토콜 검사만으로 설계 판단이나 실제 문서의 인쇄 표현이 검증됐다고 보고하지 않는다.
 

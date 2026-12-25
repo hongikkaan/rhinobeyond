@@ -15,6 +15,7 @@ for key in list(os.environ):
     if key.startswith("RHINO_MCP_") or key == "PYTHONPATH":
         os.environ.pop(key)
 os.environ["LOCALAPPDATA"] = str(Path(sys.prefix) / "fresh-data")
+os.environ["FASTMCP_CHECK_FOR_UPDATES"] = "off"
 
 import almond_mcp
 from almond_mcp.features.assets.asset_repository import AssetRepository, create_server
@@ -25,13 +26,13 @@ assert Path(almond_mcp.__file__).is_relative_to(Path(sys.prefix)), "Must use an 
 repository = AssetRepository()
 catalogue = repository.catalogue()
 assert catalogue["counts"]["assets"] == 57
-assert sum(a["available"] for a in catalogue["assets"]) == 50
+assert sum(a["source_available"] for a in catalogue["assets"]) == 50
 server = create_server(0, repository)
 thread = threading.Thread(target=server.serve_forever, daemon=True)
 thread.start()
 try:
     for route in ["/", "/app.js", "/karamba.js", "/karamba-help.js", "/panel-theme.js", "/panel.css", "/analysis-view.mjs", "/vendor/model-viewer.min.js",
-                  "/api/catalogue", repository.records["gen-office-chair-1"]["model"]]:
+                  "/api/catalogue", repository.records["gen-office-chair-1"]["source_file"]]:
         with urllib.request.urlopen(f"http://127.0.0.1:{server.server_port}{route}") as response:
             assert response.status == 200 and response.read()
 finally:
@@ -45,17 +46,18 @@ async def main():
                                env=dict(os.environ), cwd=str(Path(sys.prefix)))
     async with Client(transport, timeout=60) as client:
         tools = await client.list_tools()
-        assert "validate_structure" in {t.name for t in tools}
+        assert "analysis_04-validate_structure" in {t.name for t in tools}
         assert not any("ikea" in t.name.lower() for t in tools)
-        result = await client.call_tool("search_asset_repository", {
-            "query":"office chair", "drawing_ready":True, "include_ids":True, "field_groups":["all"]})
+        result = await client.call_tool("asset_10-search_repository", {
+            "query":"gen-office-chair-1", "include_ids":True, "field_groups":["all"]})
         payload = result.structured_content
         assert payload["total"] == 1, payload
         record = json.loads((await client.read_resource(payload["assets"][0]["uri"]))[0].text)
+        assert record["source_only"] and not record["drawing_ready"]
         assert len(record["local_files"]) == 18
         assert record["provenance"]["recorded_generation"]["mesh_task_id"]
         assert all(Path(p).is_file() for p in record["local_files"].values())
-        organic = (await client.call_tool("search_asset_repository", {
+        organic = (await client.call_tool("asset_10-search_repository", {
             "query":"organic-2026-09", "include_ids":True, "field_groups":["all"]})).structured_content
         assert organic["total"] == 3
         for asset in organic["assets"]:

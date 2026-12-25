@@ -31,22 +31,77 @@ def project_path(relative: str, *, base: Path | None = None) -> Path:
     return resolved
 
 
-def relative_path(value: str, root: str | None = None) -> str:
+def relative_path(value: str, root: str | None = None, *, preserve_cross_drive: bool = False) -> str:
     root = root or os.environ.get("ALMOND_PROJECT_ROOT")
     if not root or not value or not os.path.isabs(value):
         return value
     try:
         return Path(os.path.relpath(value, root)).as_posix()
     except ValueError:
+        if preserve_cross_drive:
+            return value
         return "[unavailable: a relative path between different drives does not exist]"
 
 
-def relative_output(value):
-    """Only absolute filesystem strings are changed, not URI/code/text payloads."""
+def drawing_package_path(value: str, *, library_roots: list[Path]) -> Path:
+    """Read a project package or an existing package in a configured library.
+
+    Generation returns project-relative paths even for AppData, or absolute
+    paths across Windows drives. Only audit's package directory has this
+    exception; source/output paths stay managed.
+    """
+    root_value = os.environ.get("ALMOND_PROJECT_ROOT")
+    candidate = Path(value)
+    if not root_value:
+        if not candidate.is_absolute():
+            raise ValueError("Supply an absolute package directory")
+        return candidate
+    root = Path(root_value).resolve()
+    try:
+        package = project_path(value, base=root)
+    except ValueError:
+        package = None
+    if package is not None:
+        if (package / "drawing.json").is_symlink():
+            raise ValueError("Drawing manifests cannot be filesystem links.")
+        return package
+    # Normalize '..' from the public relative path, then enforce a specific
+    # library root and reject links before reading any package contents.
+    candidate = Path(os.path.abspath(candidate if candidate.is_absolute() else root / candidate))
+    for library in library_roots:
+        library = Path(os.path.abspath(library))
+        if candidate == library or not candidate.is_relative_to(library):
+            continue
+        for part in (candidate, *candidate.parents):
+            if part.is_symlink() or (hasattr(part, "is_junction") and part.is_junction()):
+                raise ValueError("Drawing package paths cannot traverse filesystem links.")
+        if candidate.is_dir() and (candidate / "drawing.json").is_file():
+            # drawing.json must not redirect the initial manifest read either.
+            manifest = candidate / "drawing.json"
+            if manifest.is_symlink():
+                raise ValueError("Drawing manifests cannot be filesystem links.")
+            return candidate
+    raise ValueError("Use a project drawing package or a package returned by the configured drawing library.")
+
+
+def relative_output(value, *, preserve_cross_drive_fields=(), preserve_text_fields=()):
+    """Only absolute filesystem strings change, not URI/code/text payloads.
+
+    Explicitly allowed top-level fields keep their path across Windows drives.
+    The caller may also identify text fields at any depth that must remain verbatim.
+    """
     if isinstance(value, list):
-        return [relative_output(item) for item in value]
+        return [relative_output(item, preserve_text_fields=preserve_text_fields) for item in value]
     if isinstance(value, dict):
-        return {key: relative_output(item) for key, item in value.items()}
+        result = {}
+        for key, item in value.items():
+            if key in preserve_text_fields and isinstance(item, str):
+                result[key] = item
+            elif key in preserve_cross_drive_fields and isinstance(item, str) and "\n" not in item:
+                result[key] = relative_path(item, preserve_cross_drive=True)
+            else:
+                result[key] = relative_output(item, preserve_text_fields=preserve_text_fields)
+        return result
     if isinstance(value, str) and "\n" not in value and os.path.isabs(value):
         return relative_path(value)
     return value

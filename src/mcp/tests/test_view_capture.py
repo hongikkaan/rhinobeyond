@@ -141,15 +141,17 @@ def test_defined_capture_public_schema_explains_target_specific_mode_defaults():
         mcp = FastMCP("defined-capture-schema")
         register(mcp, SimpleNamespace())
         async with Client(mcp) as client:
-            return next(tool for tool in await client.list_tools() if tool.name == "get_defined_viewcapture")
+            return next(tool for tool in await client.list_tools() if tool.name == "capture_04-defined_view")
     tool = asyncio.run(schema())
     properties = tool.input_schema["properties"]
     assert properties["display_mode"]["default"] == ""  # Neutral for Layout; resolved by target kind.
-    for text in (tool.description, properties["target_kind"]["description"], properties["display_mode"]["description"]):
-        assert "Shaded" in text and "Detail" in text
-    assert "AGENT_Section_Glass" in properties["display_mode"]["description"]
+    assert "Named View" in tool.description and "Layout" in tool.description
+    assert properties["target_kind"]["description"] == "named_view | layout."
+    assert properties["display_mode"]["description"] == "Named View 전용. 기본 Shaded; 설치된 래스터 모드 이름 또는 ID."
+    assert "Layout은 용지와 Detail의 기존 표시 모드를 사용" in tool.description
+    assert "Layout에는 픽셀 크기와 display_mode를 지정할 수 없습니다." in tool.description
     baseline = Path(__file__).resolve().parents[3] / "tests/integration/tool_schemas.json"
-    assert tool.input_schema == json.loads(baseline.read_text(encoding="utf-8"))["get_defined_viewcapture"]["inputSchema"]
+    assert tool.input_schema == json.loads(baseline.read_text(encoding="utf-8"))["capture_04-defined_view"]["inputSchema"]
 
 
 def test_defined_capture_automatic_scale_is_verified_against_the_returned_png():

@@ -3,95 +3,58 @@
 ## list_library
 
 <!-- instruction:list_library -->
-List the local Grasshopper logic names available for retrieval.
-
-When to use: Discover an archetype name when get_logic_by_id's logic_id is not already known.
-Before calling: No inputs or live Rhino connection are needed; optional field_groups selects extra output.
-Inputs from earlier results: None required. Pass an exact logic_names entry to get_logic_by_id.logic_id; include_ids=true additionally retains logic_ids.
-Interpretation: total_entries is the index count, and logic_names contains filename stems, not solved physics results. field_groups=["paths"] adds library_dir.
-Limits: Presence in this index does not establish execution readiness or an audited capsule contract; use capsule discovery for that distinction. This call only reads the existing index.
+로컬 Grasshopper 라이브러리에서 색인된 로직 이름을 조회합니다. logic_names의 이름으로 grasshopper_01-get_logic tool에서 상세 내용을 조회할 수 있습니다.
 
 Args:
-    include_ids: Include identity fields in the requested output; false omits supplementary IDs. Request true when a later tool needs a returned ID; this does not select extra detail groups.
-    field_groups: Optional detail groups: ports, definition, source, paths, audit or all. Omitted/empty keeps the summary; include_ids controls identities separately.
-Returns:
-    JSON object with total_entries and logic_names; include_ids=true also returns logic_ids.
-field_groups adds ports, definition, source, paths, audit, or all; default is summary.
+    include_ids: true: logic_names와 같은 값의 logic_ids 포함.
+    field_groups: paths·all: 라이브러리 경로 포함. ports·definition·source·audit은 목록에 상세를 추가하지 않음.
 <!-- /instruction:list_library -->
 
 ## get_logic_by_id
 
 <!-- instruction:get_logic_by_id -->
-Retrieve parsed Grasshopper component context or JSON-sidecar metadata for a local logic name without executing it.
-
-When to use: Inspect a Kangaroo2/Karamba3D archetype or an attached capsule contract before reuse.
-Before calling: Supply a known filename stem as logic_id; list_library can discover unknown names but is not required for a known one.
-Inputs from earlier results: Use list_library.logic_names, or list_capsules.definition_file's stem obtained with field_groups=["definition"]. When present, metadata.capsule.inputs supplies exact names/types/units/required flags for run_gh_definition.inputs; metadata.capsule.outputs supplies output semantics. Request include_ids=true to retain nested capsule_id.
-Interpretation: Parsed components, all_descriptions and metadata remain in the default payload; field_groups=["source"] exposes a sidecar source and ["paths"] exposes available path fields. The reader prefers GHX over GH, or returns metadata alone for JSON-only entries.
-Limits: Components are detected by binary-string scanning, not graph evaluation or a verified dependency graph. Missing/invalid capsule metadata does not establish an executable contract; no solve, baking or model change occurs.
+색인된 Grasshopper 로직 파일에서 추출한 물리 관련 항목·설명과 제공된 메타데이터를 조회합니다. JSON만 있는 항목은 메타데이터를 반환합니다. 추출 정보는 완전한 구성·연결 관계나 실행 가능성을 보장하지 않습니다.
 
 Args:
-    logic_id: Existing Grasshopper library filename without extension. Reuse a known ID, or obtain one from list_library(include_ids=true).
-    include_ids: Include identity fields in the requested output; false omits supplementary IDs. Request true when a later tool needs a returned ID; this does not select extra detail groups.
-    field_groups: Optional detail groups: ports, definition, source, paths, audit or all. Omitted/empty keeps the summary; include_ids controls identities separately.
-Returns:
-    JSON string with detected physics components and context, or error.
-field_groups adds ports, definition, source, paths, audit, or all; the requested manifest/parsed logic/script remains in the default payload.
+    logic_id: 확장자를 뺀 라이브러리 파일명. grasshopper_03-list_library tool의 logic_names 사용 가능.
+    include_ids: true: 다른 식별자 포함. 입력 logic_id는 반복되지 않음.
+    field_groups: ports, definition, source, paths, audit, all. 제공된 필드에만 적용.
 <!-- /instruction:get_logic_by_id -->
 
 ## list_capsules
 
 <!-- instruction:list_capsules -->
-List compact Grasshopper capsule cards and distinguish audited executable definitions from retrieval-only context.
-
-When to use: Choose a capsule by capability or find its declared input/output port names.
-Before calling: Optionally filter capability and audited_only; no live solve is performed.
-Inputs from earlier results: None required. Request include_ids=true to obtain capsules[].capsule_id for run_gh_definition.capsule_id, and field_groups=["ports","definition"] for inputs/outputs names and definition_file. Use that filename's stem with get_logic_by_id to inspect metadata.capsule's typed contract when available.
-Interpretation: audited=true is the runner's eligibility gate, not an engineering confidence rating. The ports group contains names only, not their types, units, defaults or semantics.
-Limits: audited=false capsules cannot run. At most 50 cards are returned; total and next_offset can indicate more matches, but this tool exposes no offset input. Default summary omits both capsule IDs and port lists; discovery alone does not verify outputs or plugin availability.
+등록된 Grasshopper 캡슐의 기능과 감사 상태를 조회합니다. 포트와 ID를 확인해 grasshopper_04-run_definition tool의 입력을 준비할 수 있습니다. 감사 상태는 정의 파일의 존재나 실행 성공을 보장하지 않습니다.
 
 Args:
-    capability: Optional filter: "analyze", "generate", "form_find", or "aggregate".
-    audited_only: When true, list only capsules that run_gh_definition will accept.
-    include_ids: Include identity fields in the requested output; false omits supplementary IDs. Request true when a later tool needs a returned ID; this does not select extra detail groups.
-    field_groups: Optional detail groups: ports, definition, source, paths, audit or all. Omitted/empty keeps the summary; include_ids controls identities separately.
-Returns:
-    JSON with total and a list of compact capsule cards.
-field_groups adds ports, definition, source, paths, audit, or all; default is summary.
+    capability: 기능 필터: analyze, generate, form_find, aggregate. 대소문자 무시.
+    audited_only: true: audited로 등록된 캡슐만.
+    include_ids: true: capsule_id 포함. all과 별도 지정.
+    field_groups: ports, definition, source, paths, audit, all. 생략·빈 배열: 요약.
 <!-- /instruction:list_capsules -->
 
 ## run_gh_definition
 
 <!-- instruction:run_gh_definition -->
-Execute an audited Grasshopper capsule through the live Rhino bridge and return its declared outputs.
-
-When to use: Run a known typed capsule for analysis, generation, form-finding or aggregation.
-Before calling: Confirm audited=true, the required contract ports and their units; ensure referenced geometry already exists in the connected document. Known contracts can be reused without mandatory discovery calls.
-Inputs from earlier results: Use list_capsules.capsules[].capsule_id with include_ids=true. Its ports group gives names only; get_logic_by_id.metadata.capsule, when present, supplies types/units/required flags. Map exact ALMOND_IN_* names to {"guids":["<object-guid>"]} for geometry, raw JSON scalars for number/integer/string/bool, or flat primitive arrays for their list types. Use confirmed existing object handles, not library/scene IDs.
-Interpretation: Read outputs by ALMOND_OUT_* name using manifest semantics and units. analysis_method/confidence reflect the manifest declaration (api/high, template/medium, rule_based/low), not independent certification; report them with warnings. Rule-based/low is an estimate, not FEA. baked_guids identifies geometry the definition baked into the document.
-Limits: Unknown ports, missing required values and unsupported types are rejected before sending. No client-side unit conversion occurs; omitted optional ports use definition defaults. Execution can change the document. timeout_s is a solver budget of >0 to 600 seconds, not proof of rollback or non-execution after a timeout.
+실행 감사를 통과한 Grasshopper 캡슐을 Rhino에서 계산합니다. 정의에 따라 형상을 베이크할 수 있습니다. 모든 출력 포트를 먼저 확인하고 형상 베이크는 하나의 전용 Undo record로 처리합니다. mutation_state는 none·completed·rolled_back·unknown이며 requires_reconciliation=true이면 baked_guids와 현재 문서를 확인하기 전 자동 재시도하지 않습니다.
 
 Args:
-    capsule_id: Stable capsule identifier from list_capsules (e.g. "karamba_beam_v1").
-    inputs: Object mapping ALMOND_IN_* port names to values (forms above).
-    seed: Optional integer seed for stochastic definitions; omit for deterministic ones.
-    timeout_s: Solver budget in seconds (default 60, max 600).
-Returns:
-    JSON with status, capsule_id, outputs, baked_guids, analysis_method,
-    confidence, warnings, and error — or a validation error naming the
-    offending input and the valid port names.
+    capsule_id: grasshopper_02-list_capsules tool에서 얻은 안정적인 캡슐 식별자입니다(예: "karamba_beam_v1").
+    inputs: ALMOND_IN_ 포트 이름과 값의 객체입니다. grasshopper_02-list_capsules tool(field_groups=['ports'])의 input_ports에서 타입·단위·필수 여부를 확인합니다. 형상은 {"guids":["객체 GUID"]}, 숫자·정수·문자열·불리언은 JSON 값, 목록은 number[]/integer[]/string[]의 평탄한 배열입니다.
+    seed: 확률적 정의에 사용할 선택적 정수 시드입니다. 결정적인 정의에서는 생략합니다.
+    timeout_s: 솔버 시간 한도(초)입니다. 기본값은 60, 최댓값은 600입니다.
 <!-- /instruction:run_gh_definition -->
 
 ## response-713
 
 <!-- instruction:response-713 -->
-Logic '{0}' not found. Use list_library() to see available IDs.
+Logic '{0}' not found. Use grasshopper_03-list_library tool() to see available IDs.
 <!-- /instruction:response-713 -->
 
 ## response-714
 
 <!-- instruction:response-714 -->
-Unknown capsule_id: {0}. Use list_capsules() to discover capsules.
+Unknown capsule_id: {0}. Use grasshopper_02-list_capsules tool() to discover capsules.
 <!-- /instruction:response-714 -->
 
 ## response-727

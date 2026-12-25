@@ -19,14 +19,15 @@ EDIT = {"object_id": OBJECT, "face_index": 0, "expected_geometry_crc": 42, "tran
 
 
 @pytest.mark.parametrize("name,args", [
-    ("edit_planar_face", EDIT), ("edit_planar_faces", {"edits": [EDIT]}),
-    ("get_ontological_holon", {"holon_id": "holon_existing", "live": True}),
-    ("get_scene_objects", {"scene_id": "scene_existing"}),
-    ("get_selection_references", {}),
-    ("analyze_block_reculviely", {"mode": "resolve-block", "options": {"path": [OBJECT]}}),
+    ("model_02-edit_planar_face", EDIT), ("model_03-edit_planar_faces", {"edits": [EDIT]}),
+    ("scene_05-get_holon", {"holon_id": "holon_existing", "live": True}),
+    ("scene_06-get_objects", {"scene_id": "scene_existing"}),
+    ("inspect_04-get_selection_references", {}),
+    ("inspect_01-analyze_nested_blocks", {"mode": "resolve-block", "options": {"path": [OBJECT]}}),
 ])
-def test_editor_failure_sets_mcp_error_and_preserves_native_evidence(monkeypatch, name, args):
-    monkeypatch.setenv("ALMOND_MODEL_PATH", MODEL)
+def test_editor_failure_sets_mcp_error_and_preserves_native_evidence(tmp_path, monkeypatch, name, args):
+    saved_model = str(tmp_path / "editor.3dm")
+    monkeypatch.setenv("ALMOND_MODEL_PATH", saved_model)
     failure = {"status": "error", "message": "Editing membership is unavailable.",
                "error_code": "unstable_editing_scope", "mutation_state": "not_started",
                "mutation_applied": False}
@@ -37,7 +38,7 @@ def test_editor_failure_sets_mcp_error_and_preserves_native_evidence(monkeypatch
         if request["type"] == "get_rhino_context":
             return json.dumps({"status": "success", "capabilities": {
                 "face_edit": 1, "face_edit_batch": 1, "component_operations": 1, "intersection_queries": 1, "block_analysis": 1},
-                "document": {"path": MODEL}, "selection": {"objects": [{"id": OBJECT}], "total": 1, "truncated": False}})
+                "document": {"path": saved_model}, "selection": {"objects": [{"id": OBJECT}], "total": 1, "truncated": False}})
         return json.dumps(failure)
     def refused(*args, **kwargs):
         raise ValueError(failure["message"])
@@ -45,8 +46,7 @@ def test_editor_failure_sets_mcp_error_and_preserves_native_evidence(monkeypatch
                             _generation_limit=lambda *_: None, _component_model_path=lambda value: value)
     context = SimpleNamespace(_send_and_receive=send, retrieval_store=store)
     server = FastMCP("editor-errors")
-    for key, value in components(server, context).items():
-        setattr(context, key, value)
+    components(server, context)
     modeling(server, context)
     scenes(server, context)
     planning(server, context)
@@ -61,14 +61,17 @@ def test_editor_failure_sets_mcp_error_and_preserves_native_evidence(monkeypatch
     body = json.loads(serialized)
     assert body["status"] == "error" and body["message"] == failure["message"]
     assert response.content[0].text == serialized
-    if name in {"edit_planar_face", "edit_planar_faces"}:
+    if name in {"model_02-edit_planar_face", "model_03-edit_planar_faces"}:
         assert body["mutation_applied"] is False and body["mutation_state"] == "not_started"
 
 
 def test_native_editor_guidance_survives_real_store_and_public_query_errors(tmp_path, monkeypatch):
     from almond_mcp.retrieval_store import AlmondStore
-    from test_component_group_inference import snapshot, MODEL as SAVED_MODEL, GROUP, COMPONENT, OBJECT as MEMBER
+    import test_component_group_inference as fixtures
+    from test_component_group_inference import snapshot, GROUP, COMPONENT, OBJECT as MEMBER
 
+    SAVED_MODEL = str(tmp_path / "housing.3dm")
+    monkeypatch.setattr(fixtures, "MODEL", SAVED_MODEL)
     monkeypatch.setenv("ALMOND_MODEL_PATH", SAVED_MODEL)
     store = AlmondStore(tmp_path / "editor-guidance.sqlite3")
     scene = store.create_scene("Arrival")
@@ -83,8 +86,6 @@ def test_native_editor_guidance_survives_real_store_and_public_query_errors(tmp_
     context = SimpleNamespace(retrieval_store=store, _send_and_receive=send)
     server = FastMCP("native-editor-guidance")
     registered = components(server, context)
-    for key, value in registered.items():
-        setattr(context, key, value)
     registered["upsert_ontological_holon"](name="Arrival", holon_id=COMPONENT,
         expected_model_path=SAVED_MODEL, rhino_group_id=GROUP, scene_ids=[scene["scene_id"]])
     scenes(server, context)
@@ -97,16 +98,17 @@ def test_native_editor_guidance_survives_real_store_and_public_query_errors(tmp_
     async def run():
         async with Client(server) as client:
             for name, arguments in [
-                ("get_ontological_holon", {"holon_id": COMPONENT, "live": True}),
-                ("get_scene_objects", {"scene_id": scene["scene_id"]}),
-                ("get_selection_references", {}),
+                ("scene_05-get_holon", {"holon_id": COMPONENT, "live": True}),
+                ("scene_06-get_objects", {"scene_id": scene["scene_id"]}),
+                ("inspect_04-get_selection_references", {}),
             ]:
                 result = await client.call_tool(name, arguments, raise_on_error=False)
                 assert result.is_error
                 body = json.loads(result.content[0].text)
                 assert body.get("error_code") == "unstable_editing_scope", (name, body)
                 assert body["membership_available"] is False and body["mutation_applied"] is False
-                assert "get_objects" in body["next_step"] and "holon ownership" in body["next_step"]
+                assert "inspect_02-get_objects" in body["next_step_guide"] and "holon ownership" in body["next_step_guide"]
+                assert "next_step" not in body
                 assert body["editing"] == reply["editing"]
     asyncio.run(run())
     assert store.get_component(COMPONENT) == before

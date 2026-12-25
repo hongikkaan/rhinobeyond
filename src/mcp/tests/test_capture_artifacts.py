@@ -21,10 +21,10 @@ def test_capture_annotations_disclose_file_writes_without_claiming_destructive_m
     context_tools.register(server, SimpleNamespace(_send_and_receive=None))
     tools = {tool.name: tool.to_mcp_tool().model_dump(mode="json", by_alias=True)
              for tool in asyncio.run(server.list_tools())}
-    for name in ("get_current_viewcapture", "get_defined_viewcapture", "capture_rhino_inspection"):
+    for name in ("capture_03-current_view", "capture_04-defined_view", "capture_02-inspection"):
         assert tools[name]["annotations"]["readOnlyHint"] is False
         assert tools[name]["annotations"]["destructiveHint"] is False
-    for name in ("get_rhino_context", "get_objects"):
+    for name in ("inspect_03-get_document_context", "inspect_02-get_objects"):
         assert tools[name]["annotations"]["readOnlyHint"] is True
 
 
@@ -88,6 +88,27 @@ def test_viewport_public_tool_saves_identical_png_in_bound_plan_artifacts(tmp_pa
     assert Path(metadata["path"]).is_absolute() is False
     assert Path(tmp_path / metadata["path"]).read_bytes() == raw
     assert metadata["path"].startswith("tmp/design/captures/")
+
+
+def test_blank_layout_is_a_successful_png_and_saved_artifact(tmp_path, monkeypatch):
+    _owned(monkeypatch, tmp_path)
+    output = io.BytesIO()
+    Image.new("RGB", (30, 30), "white").save(output, format="PNG")
+    raw = output.getvalue()
+
+    def send(payload):
+        request = json.loads(payload)
+        assert request["type"] == "get_defined_viewcapture"
+        assert request["target_kind"] == "layout"
+        return json.dumps({"status": "success", "image": _native_image(raw)})
+
+    result = _tools(send)["get_defined_viewcapture"](target_kind="layout", target="Empty paper")
+
+    assert not result.is_error
+    assert base64.b64decode(_image(result).data) == raw
+    image_file = result.structured_content["image_file"]
+    assert image_file["status"] == "saved"
+    assert (tmp_path / image_file["path"]).read_bytes() == raw
 
 
 def test_inspection_public_tool_keeps_png_and_saves_in_connection_owned_scratch(tmp_path, monkeypatch):
@@ -181,7 +202,7 @@ def test_capture_public_tool_through_owned_runtime_preserves_connection_lifetime
         "get_current_viewcapture"]
 
     class Message:
-        name = "get_current_viewcapture"
+        name = "capture_03-current_view"
         arguments = {}
 
         def model_copy(self, update):
@@ -230,7 +251,7 @@ def test_capture_still_returns_png_when_persistence_is_blocked(tmp_path, monkeyp
     if blocker == "unconfirmed":
         monkeypatch.setattr(shared_store, "validate_artifact_writers", unavailable)
     else:
-        def legacy_path():
+        def legacy_path(selection=None):
             raise ValueError("Plan artifacts must be under .almond/produced")
         runtime.workspace = SimpleNamespace(current=lambda: {"artifact_dir": "tmp/legacy"},
                                             artifact_path=legacy_path)
@@ -239,7 +260,7 @@ def test_capture_still_returns_png_when_persistence_is_blocked(tmp_path, monkeyp
         "get_current_viewcapture"]
 
     class Message:
-        name = "get_current_viewcapture"
+        name = "capture_03-current_view"
         arguments = {}
 
         def model_copy(self, update):

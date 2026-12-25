@@ -114,6 +114,7 @@ def test_face_page_identity_and_crc_contract_survives_public_rename():
     tools, calls, _ = tools_for(reply)
     result = json.loads(tools["get_objects"](scope="document", object_ids=[A], fields=["faces"],
         face_offset=128, expected_geometry_crcs={A: 42}, expected_model_path=MODEL))
+    assert "face_offset" in result.pop("next_step_guide")
     assert result == reply
     assert calls[-1]["expected_geometry_crcs"] == {A: 42}
     assert calls[-1]["face_offset"] == 128
@@ -125,6 +126,7 @@ def test_incomplete_hierarchy_preserves_out_of_page_parent_and_diagnostics():
     tools, _, _ = tools_for(reply)
     result = json.loads(tools["get_objects"](selected=True, result_mode="hierarchy", offset=2,
                                             limit=1, expected_model_path=MODEL, expected_snapshot="a" * 64))
+    assert "expected_snapshot" in result.pop("next_step_guide")
     assert result == {**reply, "nodes": [{k: v for k, v in reply["nodes"][0].items() if k != "id"}]}
     assert result["complete"] is False and result["nodes"][0]["parent_number"] == 1
 
@@ -147,10 +149,71 @@ def test_real_mcp_discovery_exposes_one_query_and_strict_expansion_inputs():
     async def exercise():
         async with Client(server) as client:
             names = {tool.name for tool in await client.list_tools()}
-            assert "get_objects" in names
+            assert "inspect_02-get_objects" in names
             assert not {"get_rhino_objects", "get_rhino_selection"}.intersection(names)
-            result = await client.call_tool("get_objects", {"result_mode": "hierarchy", "depth": True}, raise_on_error=False)
+            result = await client.call_tool("inspect_02-get_objects", {"result_mode": "hierarchy", "depth": True}, raise_on_error=False)
             assert result.is_error
 
     asyncio.run(exercise())
     assert not calls
+
+
+def test_dictionary_filter_rejects_a_single_object_with_a_copyable_array_example():
+    _, calls, server = tools_for()
+    condition = {"source": "attributes", "key": "brief_probe", "any_of": ["yes"]}
+
+    async def call():
+        async with Client(server) as client:
+            return await client.call_tool(
+                "inspect_02-get_objects",
+                {"filters": {"user_dictionary": condition}},
+                raise_on_error=False,
+            )
+
+    result = asyncio.run(call())
+    assert result.is_error
+    detail = json.loads(result.structured_content["result"])
+    assert detail["error_code"] == "invalid_arguments"
+    assert "filters.user_dictionary" in detail["message"]
+    assert "JSON array" in detail["message"]
+    assert json.dumps({"user_dictionary": [condition]}, separators=(",", ":")) in detail["message"]
+    assert not calls
+
+
+@pytest.mark.parametrize("conditions", [
+    [{"source": "attributes", "key": "brief_probe", "any_of": ["yes"]}],
+    [
+        {"source": "attributes", "key": "brief_probe", "any_of": ["yes", "maybe"]},
+        {"source": "geometry", "key": "phase", "any_of": [True, 2, 3.5]},
+    ],
+])
+def test_dictionary_filter_accepts_one_or_more_conditions(conditions):
+    _, calls, server = tools_for()
+
+    async def call():
+        async with Client(server) as client:
+            return await client.call_tool(
+                "inspect_02-get_objects",
+                {"filters": {"user_dictionary": conditions}, "expected_model_path": MODEL},
+            )
+
+    result = asyncio.run(call())
+    assert json.loads(result.structured_content["result"])["status"] == "success"
+    transmitted = calls[-1]["filters"]["user_dictionary"]
+    assert json.dumps(transmitted, sort_keys=True) == json.dumps(conditions, sort_keys=True)
+
+
+def test_dictionary_filter_shape_and_example_are_discoverable():
+    _, _, server = tools_for()
+
+    async def list_tools():
+        async with Client(server) as client:
+            return await client.list_tools()
+
+    tools = asyncio.run(list_tools())
+    get_objects = next(tool for tool in tools if tool.name == "inspect_02-get_objects")
+    assert '{"filters":{"user_dictionary":[{"source":"attributes","key":"brief_probe","any_of":["yes"]}]}}' in (
+        get_objects.description
+    )
+    filters_description = get_objects.input_schema["properties"]["filters"]["description"]
+    assert "조건 객체의 JSON 배열" in filters_description
