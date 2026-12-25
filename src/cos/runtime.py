@@ -23,7 +23,8 @@ def digest(path: Path) -> str:
 
 
 def source_paths(engine: Path) -> dict[str, Path]:
-    return {
+    package = Path(almond_mcp.__file__).parent
+    paths = {
         "project": engine / "project.py",
         "entry": engine / "mcp_server.py",
         "shared_store": engine / "shared_store.py",
@@ -32,13 +33,18 @@ def source_paths(engine: Path) -> dict[str, Path]:
         "library_paths": engine / "library_paths.py",
         "server": Path(almond_mcp.__file__).with_name("server.py"),
         "retrieval_store": Path(almond_mcp.__file__).with_name("retrieval_store.py"),
-        "modeling_policy": Path(almond_mcp.__file__).with_name("modeling_policy.py"),
-        "modeling_setup": Path(almond_mcp.__file__).with_name("modeling_setup.py"),
+        "modeling_policy": package / "features/modeling/modeling_policy.py",
+        "modeling_setup": package / "features/modeling/modeling_setup.py",
         "modeling_policy_json": Path(almond_mcp.__file__).with_name("modeling_policy.json"),
-        "drawing_assets": Path(almond_mcp.__file__).with_name("drawing_assets.py"),
-        "drafting": Path(almond_mcp.__file__).with_name("drafting.py"),
-        "asset_repository": Path(almond_mcp.__file__).with_name("asset_repository.py"),
+        "drawing_assets": package / "features/assets/drawing_assets.py",
+        "drafting": package / "features/assets/drafting.py",
+        "asset_repository": package / "features/assets/asset_repository.py",
     }
+    covered = set(paths.values())
+    for path in sorted(package.rglob("*.py")):
+        if path not in covered:
+            paths["package/" + path.relative_to(package).as_posix()] = path
+    return paths
 
 
 def load_catalog(path: Path = CATALOG) -> dict:
@@ -53,7 +59,10 @@ def check_contract(catalog: dict, engine: Path = ENGINE) -> None:
         actual = version(package)
         if actual != expected:
             raise RuntimeError(f"AlmondCOS expects {package} {expected}; installed: {actual}. Recheck compatibility.")
-    for name, path in source_paths(engine).items():
+    paths = source_paths(engine)
+    if set(paths) != set(catalog["sources"]):
+        raise RuntimeError("Almond source inventory changed after this COS build. Rebuild the catalog before connecting.")
+    for name, path in paths.items():
         if digest(path) != catalog["sources"][name]:
             raise RuntimeError(f"Almond {path.name} changed after this COS build. Recheck compatibility before connecting.")
 
