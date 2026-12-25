@@ -4,7 +4,6 @@ from uuid import UUID
 
 
 MODE_FIELDS = {
-    "capture_01-conditioning_pass": ("rgb_mode", "edge_mode"),
     "capture_02-inspection": ("display_mode",),
     "capture_03-current_view": ("display_mode",),
     "capture_04-defined_view": ("display_mode",),

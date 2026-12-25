@@ -118,17 +118,27 @@ class Workspace:
                              "Use plan_09-rename_artifact_folder tool with this Plan ID to migrate its legacy folder.")
         return target
 
+    def _selection_target(self, db, plan_id, step_id, loop_no):
+        plan = self.store._read_generation_plan(db, plan_id)
+        if plan is None:
+            raise KeyError(f"Unknown plan_id: {plan_id}")
+        self.store._check_current_loop(plan, loop_no)
+        if step_id and not any(step["step_id"] == step_id for step in plan["steps"]):
+            raise KeyError(f"Unknown step_id: {step_id}")
+        previous = self.store._ready_predecessor(db, plan_id, step_id, plan["loop_no"]) if step_id else None
+        return plan, previous
+
     def select(self, plan_id: str, step_id: str = "", artifact_name: str = "", loop_no: int | None = None) -> dict:
+        # A blocked Step must not publish a selection or finish pending recovery.
+        if step_id:
+            with self.store._connect() as db:
+                db.execute("BEGIN")
+                self._selection_target(db, plan_id, step_id, loop_no)
         self.recover()
         self._recover_loop()
         with self.store._connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            plan = self.store._read_generation_plan(db, plan_id)
-            if plan is None:
-                raise KeyError(f"Unknown plan_id: {plan_id}")
-            self.store._check_current_loop(plan, loop_no)
-            if step_id and not any(step["step_id"] == step_id for step in plan["steps"]):
-                raise KeyError(f"Unknown step_id: {step_id}")
+            plan, previous = self._selection_target(db, plan_id, step_id, loop_no)
             directory = plan["artifact_dir"]
             if not directory:
                 label = artifact_name or re.sub(r'[<>:"/\\|?*\x00-\x1f]', '_', plan["goal"])[:60].strip('. ') or "work"
@@ -149,9 +159,14 @@ class Workspace:
         # Selection is connection-local; the folder and refs are shared Plan data.
         write_json(self.state_path, {"plan_id": plan_id, "step_id": step_id, "loop_no": plan["loop_no"]})
         self._finish_loop_transition()
-        return {"plan_id": plan_id, "step_id": step_id, "loop_no": plan["loop_no"],
-                "plan_artifact_dir": directory, "artifact_dir": plan["loop_artifact_dir"],
-                "revision": plan["revision"]}
+        result = {"plan_id": plan_id, "step_id": step_id, "loop_no": plan["loop_no"],
+                  "plan_artifact_dir": directory, "artifact_dir": plan["loop_artifact_dir"],
+                  "revision": plan["revision"]}
+        if previous is not None:
+            notes = {key: previous[key] for key in ("takeaways", "design_rationale") if previous[key]}
+            if notes:
+                result["previous_step"] = notes
+        return result
 
     def execute_looping(self, plan_id: str, resume: bool = False, feedback: str = "", artifact_name: str = "") -> dict:
         if type(resume) is not bool or not isinstance(feedback, str):

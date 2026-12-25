@@ -79,7 +79,7 @@ AlmondRhino 전용 C# 변경은 이 모듈의 runtime-manifest.json만 갱신한
 
 외부 host는 `codex_host.py`의 서버 설명을 초기화 응답의 `serverInfo.description`과 `instructions` 앞부분에 제공한다. MCP 서버 이름은 `beyond`다.
 이어서 기술 참고 자료 조회 방법과 `guide_version`을 전달한다. 연결을 선택하기 전에도 `context_01-get_policy` tool에서 공개 도구 목록과 기술 참고 자료를 읽을 수 있다. 연결을 선택한 뒤 `context_04-get_project_info` tool로 현재 문서와 실제 Worksession 첨부, DB 파일 목록 및 작업 경로를 조회한다.
-`context_01-get_policy` tool은 연결 선택 전에도 외부 host에서 읽을 수 있다. Rhino-bound worker와 같은 정책 로더를 사용해 JSON text content와 structured content를 전달한다. `metadata`는 Rhino 객체 키 사전을 반환한다. 카탈로그는 worker와 같은 정책 선택값을 공개하고 개별 도구의 설명 전문을 `tools/list`에 제공한다. 정책 파일·도구 소스·설명 Markdown은 session source fingerprint에 포함한다.
+`context_01-get_policy` tool은 연결 선택 전에도 외부 host에서 읽을 수 있다. Rhino-bound worker와 같은 정책 로더를 사용해 JSON text content와 structured content를 전달한다. `metadata`는 요청 시 참고용 `metadata_library.json`을 읽어 메타데이터 키·저장 위치·값 형식과 문서 해시를 반환한다. 카탈로그는 worker와 같은 정책 선택값을 공개하고 개별 도구의 설명 전문을 `tools/list`에 제공한다. 시작 안내 자료·도구 소스·설명 Markdown은 session source fingerprint에 포함한다. 메타데이터 참고 문서의 버전은 응답의 `source_refs` 해시로 확인한다.
 안내 조회 계약과 갱신 절차는 [MCP SPEC](../mcp/SPEC.md#모델링-안내-전달)을 따른다.
 
 ## Codex와 외부 MCP 클라이언트 사용
@@ -120,6 +120,23 @@ Codex 앱이나 다음 실행에서도 사용할 등록은 Codex의 MCP 설정�
 
 [Codex 공식 MCP 명령 안내](https://learn.chatgpt.com/docs/developer-commands#codex-mcp). RhinoTerminal과 전용 시작기가 띄우는 Codex CLI는 해당 실행에 `rhino_session`을 설정한다.
 
+#### Windows Codex Desktop에서 새 Rhino 시작
+
+`connect_03-start_session` tool이 `Independent Rhino launch remains inside a parent job`을 반환하면, 같은 Windows 계정의 일반 데스크톱 세션에서 Almond의 [데스크톱 중계](../mcp/runtime/CONNECTION-SPEC.md)를 사용한다. 이 오류는 MCP 도구가 표시되더라도 Rhino를 독립 프로세스로 시작할 수 없을 때 발생한다.
+
+1. Codex의 `config.toml`에 있는 기존 `[mcp_servers.rhino]`의 `args`를 아래 값으로 교체한다. 경로 자리에는 `codex_host.py`의 절대 경로를 넣는다. `command`, `cwd`, 시간 제한과 기존 환경 변수는 현재 값을 사용한다.
+
+   ```toml
+   args = [
+     '-B', '-X', 'utf8', '-u', '-c',
+     'import sys; from almond_mcp.runtime.desktop_runtime import run_desktop; raise SystemExit(run_desktop(sys.argv[1:]))',
+     '-B', '-X', 'utf8', '-u', '<Almond 설치 폴더>/src/beyond/codex_host.py',
+   ]
+   ```
+
+2. 같은 Windows 계정의 PowerShell에서 `$env:WINDIR` 값을 확인한다. 기존 `[mcp_servers.rhino.env]`에 `WINDIR`를 추가하고 그 값을 TOML 작은따옴표 문자열로 넣는다. Rhino의 WPF 글꼴 캐시가 초기화 중 이 값을 사용한다.
+3. Codex Desktop을 완전히 종료한 뒤 다시 연다. 실제 사용할 대화에서 저장된 테스트 `.3dm`으로 `connect_03-start_session` tool을 호출해 `ready`와 `connection_id`를 확인한다. 중계를 사용할 수 없거나 Windows가 시작을 계속 거절하면 [이미 열린 Rhino에 연결하는 절차](#매번-사용하기)를 따른다.
+
 ### 매번 사용하기
 
 저장된 모델을 새 Rhino에서 시작하려면:
@@ -127,7 +144,7 @@ Codex 앱이나 다음 실행에서도 사용할 등록은 Codex의 MCP 설정�
 1. 일반 Codex 대화에서 "`C:\작업\모델.3dm`을 Almond의 새 세션으로 열어 줘"라고 요청한다.
 2. Codex가 `connect_03-start_session` tool에 절대 `model_path`와 새 `request_id`를 전달한다.
    새 Rhino를 열고 `_almondconnect`를 자동 실행한 뒤 해당 프로세스에만 연결한다. 원본 모델을 저장하거나 기존 Rhino를 종료하지 않는다.
-3. 시작 결과의 `connection_id`를 이 대화에 보관한다. 프로젝트·문서 정보가 필요하면 `context_04-get_project_info` tool에 그 ID와 필요한 sections를 전달한다. project/document는 한 번의 live 확인을 공유하고, project에 파일 목록·문서 이름·경로·is_bound_document가 나온다. DB·선택 Plan의 산출물 경로는 locations에서 조회한다. 자료를 작성할 때는 `plan_10-set_working` tool으로 Plan의 `artifact_dir`를 선택한다.
+3. 시작 결과의 `connection_id`를 이 대화에 보관한다. 프로젝트·문서 정보가 필요하면 `context_04-get_project_info` tool에 그 ID와 필요한 `option`을 전달한다. project/document는 한 번의 live 확인을 공유하고, project에 파일 목록·문서 이름·경로·is_bound_document가 나온다. `current_plan_loop_step`의 `database`에서 DB 경로를, `produced_location`에서 산출물 경로를 확인한다. 자료를 작성할 때는 `plan_10-set_working` tool으로 Plan의 `artifact_dir`를 선택한다.
 4. 작업 문서를 저장하고 Rhino까지 종료하려면 `connect_05-close_session` tool에 `connection_id`와 새 `request_id`를 전달한다. 저장 완료를 확인한 뒤 정상 종료한다. 연결만 해제하고 창을 유지하려면 `connect_04-disconnect` tool에 `connection_id`를 전달한다.
 
 새 Rhino는 디스크에 저장된 파일을 연다. 다른 Rhino 창의 저장되지 않은 변경을 복제하지 않는다.
@@ -165,7 +182,7 @@ C#/RHP/DLL 수정은 빌드된 실행 파일을 반영한 뒤 Rhino를 정상 �
 
 ### 동시 연결과 시작 지연
 
-- 클라이언트의 Windows 실행 환경이 독립 프로세스를 허용하지 않으면 새 Rhino 시작을 모델을 열기 전에 거절한다. 이 경우 Rhino를 평소처럼 직접 열고 `almondconnect` → `connect_01-list_up` tool → `connect_02-session` tool로 연결한다. Terminal의 Off가 별도 Rhino를 닫지 않도록 실행 전에 확인하는 제한이며, 기존 Terminal의 자식 종료 규칙은 바꾸지 않는다.
+- 클라이언트의 Windows 실행 환경이 독립 프로세스를 허용하지 않으면 새 Rhino 시작을 모델을 열기 전에 거절한다. [Windows Codex Desktop 설정](#windows-codex-desktop에서-새-rhino-시작)을 적용할 수 있다. 중계를 사용할 수 없으면 Rhino를 평소처럼 직접 열고 `almondconnect` → `connect_01-list_up` tool → `connect_02-session` tool로 연결한다. Terminal의 Off가 별도 Rhino를 닫지 않도록 실행 전에 확인하는 제한이다.
 
 - 여러 beyond stdio adapter가 같은 설치를 사용할 수 있다. 각 Rhino는 한 연결의 소유권을 유지한다. Codex는 각 호출에 지정한 연결 ID로 문서를 찾는다.
   다른 클라이언트가 사용하는 Rhino는 `in_use`로 표시한다. 그 연결을 유지하면서 `connect_03-start_session` tool으로 별도 Rhino를 열 수 있다.
@@ -224,7 +241,7 @@ Dot에서는 `"connection_id":"$connection_id"`라고 명시하면 이 프로세
 
 ```json
 {"op":"call","name":"connect_02-session","arguments":{"host_id":"<목록의 host_id>","model_path":"<목록의 model_path>"}}
-{"op":"call","name":"context_04-get_project_info","arguments":{"connection_id":"$connection_id","sections":["document"]}}
+{"op":"call","name":"context_04-get_project_info","arguments":{"connection_id":"$connection_id","option":["document"]}}
 {"op":"call","name":"connect_04-disconnect","arguments":{"connection_id":"$connection_id"}}
 {"op":"shutdown"}
 ```

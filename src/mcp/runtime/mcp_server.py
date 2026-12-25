@@ -15,7 +15,9 @@ import sys
 from importlib.metadata import version
 from pathlib import Path
 from pydantic import StrictBool, StrictInt
+from almond_mcp.features.planning.store import StepPrerequisiteError
 from almond_mcp.managed_paths import relative_path
+from almond_mcp.tool_response import error_payload
 from document_session import run_document_session
 from project import read_binding, verify_process
 
@@ -58,9 +60,9 @@ async def configure_project_context(mcp, args, binding, locations, *, sender=Non
         verify_process(current)
 
     @public_tool(mcp)
-    def project_info(sections: list[str] | None = None, include_ids: StrictBool = False,
+    def project_info(option: list[str] | None = None, include_ids: StrictBool = False,
                      files_limit: StrictInt = 50, files_offset: StrictInt = 0) -> dict:
-        return query_project_info(sections, include_ids, files_limit, files_offset,
+        return query_project_info(option, include_ids, files_limit, files_offset,
                                   verify_binding=verify_current_binding, binding=binding,
                                   locations=locations, sender=sender, runtime=runtime)
 
@@ -97,7 +99,10 @@ async def configure_project_context(mcp, args, binding, locations, *, sender=Non
     def set_working_plan(plan_id: str, step_id: str = "", artifact_name: str = "", loop_no: StrictInt | None = None) -> dict:
         if runtime is None or runtime.workspace is None:
             raise RuntimeError("The project workspace is not connected.")
-        return {"status": "success", **runtime.workspace.select(plan_id, step_id, artifact_name, loop_no)}
+        try:
+            return {"status": "success", **runtime.workspace.select(plan_id, step_id, artifact_name, loop_no)}
+        except StepPrerequisiteError as exc:
+            return error_payload(str(exc), error_code=exc.code)
 
     @public_tool(mcp)
     def execute_looping(plan_id: str, resume: StrictBool = False, feedback: str = "", artifact_name: str = "") -> dict:

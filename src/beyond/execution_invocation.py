@@ -52,6 +52,7 @@ def _identity(value):
 class Invocation:
     abandoned: bool = False
     worker_dispatched: bool = False
+    worker_result: types.CallToolResult | None = None
 
 
 class ExecutionInvocations:
@@ -257,6 +258,7 @@ class ExecutionInvocations:
                                 return error_result(reason)
             else:
                 result = await asyncio.wait_for(conn.worker.call(name, arguments), self.call_timeout)
+            invocation.worker_result = result
             state = await conn.worker.state()
             if state.get("pending") or state.get("uncertain"):
                 if (self._cli_only(state) and not conn.closing

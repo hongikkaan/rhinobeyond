@@ -9,7 +9,10 @@ import shutil
 import sqlite3
 import time
 
-from project import ExclusiveFile, read_json
+from project import ExclusiveFile, STORAGE_PROTOCOL, read_json
+
+
+DUPLICATE_MARKER = "duplicate-removal.json"
 
 
 def process_identity_alive(record: dict) -> bool | None:
@@ -61,6 +64,30 @@ def rhinocode_settled(session: Path) -> bool:
         return isinstance(state, dict) and state.get("completed") is True
     except Exception:
         return False
+
+
+def duplicate_removal_settled(session: Path, marker: dict) -> bool:
+    """An exact terminal receipt, native drain, or verified Rhino exit clears the intent."""
+    if (not isinstance(marker, dict) or marker.get("schema") != "almond-duplicate-removal"
+            or marker.get("storage_protocol") != STORAGE_PROTOCOL or marker.get("token") != session.name
+            or not all(isinstance(marker.get(key), str) and marker[key] for key in (
+                "model_path", "object_id", "operation_id", "request_id")) or not isinstance(marker.get("rhino"), dict)):
+        raise RuntimeError("An earlier duplicate removal has invalid completion ownership metadata.")
+    if process_identity_alive(marker["rhino"]) is False:
+        return True
+    try:
+        native = read_json(session / "native.json")
+    except (OSError, ValueError):
+        return False
+    if (not isinstance(native, dict) or native.get("schema") != "almond-native"
+            or native.get("storage_protocol") != STORAGE_PROTOCOL or native.get("token") != marker["token"]
+            or type(native.get("pending")) is not int or native["pending"] != 0):
+        return False
+    if native.get("phase") in {"stopped", "faulted"}:
+        return True
+    return (native.get("operation_id") == marker["operation_id"] and native.get("request_id") == marker["request_id"]
+            and native.get("completion_status") in {"completed", "rejected", "failed"}
+            and type(native.get("sequence")) is int and native["sequence"] > 0)
 
 
 def plain_descendant(path: Path, root: Path) -> Path:
@@ -139,7 +166,7 @@ def cleanup_retired_sessions(storage: Path, *, exclude_token: str = "") -> list[
     removed = []
     allowed = {"ready.json", "launch.json", "worker.json", "native.json", "operation.json",
                "last-error.json", "launcher.lock", "rhino.lock", "mcp.lock", "work.json", "artifact-write.json",
-               "rhinocode.json"}
+               "rhinocode.json", DUPLICATE_MARKER}
     for folder in list(sessions.iterdir()):
         if not re.fullmatch(r"[0-9a-f]{32}", folder.name) or folder.name == exclude_token:
             continue
@@ -154,6 +181,10 @@ def cleanup_retired_sessions(storage: Path, *, exclude_token: str = "") -> list[
             if any(child.is_dir() or not owned_metadata(child) for child in children):
                 continue
             records = {p.stem: read_json(p) for p in children if p.suffix == ".json"}
+            # Only the atomically published duplicate intent can precede dispatch.
+            marker_key = Path(DUPLICATE_MARKER).stem
+            if marker_key in records and not duplicate_removal_settled(folder, records[marker_key]):
+                continue
             ready, native = records.get("ready", {}), records.get("native", {})
             retired = ready.get("valid") is False or native.get("phase") in {"stopped", "faulted"}
             rhino_gone = process_identity_alive(ready) is False if ready else False

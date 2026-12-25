@@ -21,7 +21,10 @@ from mcp.server.lowlevel.server import Server
 from mcp.server.stdio import stdio_server
 from almond_mcp.modeling_guidance import read_policy, startup_instructions
 from almond_mcp.output_contracts import public_tool_contract
+from almond_mcp.features.assets.category_menu import TOOLS as CATEGORY_TOOLS, category_examples, category_input_schema
+from almond_mcp.features.modeling.face_edit import unconfirmed as unconfirmed_face_edit
 from almond_mcp.features.modeling.plan_section import unconfirmed_result as unconfirmed_plan_section
+from almond_mcp.runtime.library_paths import bound_library_dirs
 
 from runtime import (ENGINE, PYTHON, ROOT, VERSION, WORKER_STATE_TOOL, check_contract, catalog_identity,
                      load_catalog, validate_worker_tools)
@@ -41,8 +44,73 @@ MANAGEMENT_TOOLS = (
     "connect_04-disconnect", "connect_05-close_session",
 )
 POLICY_TOOL = "context_01-get_policy"
+CHANGE_HOLON_MEMBERSHIP = "scene_14-change_holon_membership"
 MISSING_CONNECTION = "connection_id가 지정되지 않았습니다"
 UNKNOWN_CONNECTION = "이 connection_id의 활성 연결이 없습니다. 대상 문서에 다시 연결하세요."
+
+ASSET_PLACE = "asset_02-place"
+ASSET_PUBLICATIONS = {"asset_03-refresh", "asset_04-register"}
+ASSET_TOOLS = {"asset_00-search_list", "asset_01-get", ASSET_PLACE, *ASSET_PUBLICATIONS}
+
+
+def asset_error(name, message, *, code, invocation=None):
+    fields = {}
+    if invocation is not None and invocation.worker_dispatched:
+        receipt = invocation.worker_result
+        evidence = (receipt.structured_content or {}) if receipt is not None else {}
+        if receipt is not None:
+            executed = not receipt.is_error and evidence.get("status") == "executed"
+            invalid_arguments = receipt.is_error and evidence.get("error_code") == "invalid_arguments"
+            if executed or invalid_arguments:
+                # Connection cleanup can fail after the tool result is already known.
+                return receipt
+        if name == ASSET_PLACE:
+            # A worker receipt can prove a preflight rejection or a partial write
+            # even when the connection itself still needs to be reconciled.
+            if evidence.get("status") == "error" and (
+                evidence.get("mutation_applied") is False or evidence.get("requires_reconciliation") is True
+            ):
+                return receipt
+            code = "asset_placement_unconfirmed"
+            fields = {
+                key: evidence[key] for key in (
+                    "rhino_guid", "imported_guids", "definition_refreshed", "affected_existing_instances",
+                ) if key in evidence
+            }
+            fields.update(mutation_applied=None, mutation_state="unknown", requires_reconciliation=True,
+                          next_step_guide="Rhino 문서에서 해당 블록과 배치 위치를 확인하세요. "
+                                          "미적용이 확인될 때만 다시 호출하세요.")
+        elif name in ASSET_PUBLICATIONS:
+            if evidence.get("status") == "error" and "registration_applied" in evidence:
+                return receipt
+            code = "asset_publication_unconfirmed"
+            fields = {"registration_applied": None, "requires_reconciliation": True,
+                      "next_step_guide": "등록 3DM과 라이브러리 manifest의 현재 리비전을 확인하세요. "
+                                         "미발행이 확인될 때만 다시 호출하세요."}
+    elif name == ASSET_PLACE:
+        fields = {"mutation_applied": False, "mutation_state": "not_started"}
+    elif name in ASSET_PUBLICATIONS:
+        fields = {"registration_applied": False}
+    response = json_result({"status": "error", "error_code": code, "message": message, **fields}, name)
+    response.is_error = True
+    return response
+
+
+def _membership_guide_connection(result: types.CallToolResult, connection_id: str) -> types.CallToolResult:
+    serialized = (result.structured_content or {}).get("result")
+    if not isinstance(serialized, str):
+        return result
+    body = json.loads(serialized)
+    guide = body.get("next_step_guide")
+    if guide is None:
+        return result
+    guide["arguments"]["connection_id"] = connection_id
+    updated = json.dumps(body, ensure_ascii=False)
+    return result.model_copy(update={
+        "structured_content": {"result": updated},
+        "content": [block.model_copy(update={"text": updated})
+                    if block.type == "text" and block.text == serialized else block for block in result.content],
+    })
 
 
 def exposed_tools(catalog: dict, *, mode_ids=()) -> list[types.Tool]:
@@ -613,7 +681,10 @@ class Broker:
             if conn is None:
                 raise RuntimeError(UNKNOWN_CONNECTION)
             invocation = Invocation()
-            return await asyncio.shield(self.spawn(self.invoke(conn, name, dict(arguments), invocation)))
+            result = await asyncio.shield(self.spawn(self.invoke(conn, name, dict(arguments), invocation)))
+            if name == CHANGE_HOLON_MEMBERSHIP:
+                return _membership_guide_connection(result, connection_id)
+            return result
         except asyncio.CancelledError:
             if invocation is not None:
                 invocation.abandoned = True
@@ -624,9 +695,29 @@ class Broker:
                 conn.state, conn.reason = "unconfirmed", "Caller stopped waiting; inspect the operation's outcome."
             raise
         except Exception as exc:
+            if name in ASSET_TOOLS:
+                code = "invalid_arguments" if connection_id is None else "asset_connection_unavailable"
+                return asset_error(name, str(exc), code=code, invocation=invocation)
+            if name == "model_03-edit_planar_faces" and invocation is not None and invocation.worker_dispatched:
+                response = json_result(unconfirmed_face_edit(arguments.get("edits"), str(exc)), name, wrapped=True)
+                response.is_error = True
+                return response
             if name == "drawing_06-generate_plan_section" and invocation is not None and invocation.worker_dispatched:
                 response = json_result(unconfirmed_plan_section(arguments.get("clipping_ids"), str(exc)), name,
                                        wrapped=True)
+                response.is_error = True
+                return response
+            if name == CHANGE_HOLON_MEMBERSHIP and invocation is not None and invocation.worker_dispatched:
+                value = {"status": "error", "error_code": "component_reconciliation_required", "message": str(exc),
+                         "mutation_applied": None, "requires_reconciliation": True, "requires_reconnect": True}
+                holon_id = arguments.get("holon_id")
+                if isinstance(holon_id, str) and holon_id.strip():
+                    value.update(holon_id=holon_id, next_step_guide={
+                        "tool": "scene_11-sync_holon",
+                        "arguments": {"holon_id": holon_id},
+                        "reason": "대상 문서에 다시 연결한 뒤 새 connection_id를 넣어 Holon의 저장 상태를 확인하세요.",
+                    })
+                response = json_result(value, name, wrapped=True)
                 response.is_error = True
                 return response
             return error_result(str(exc))
@@ -662,8 +753,26 @@ class SessionAdapter:
         }
         self.broker = None
 
+    def list_tools(self):
+        projects = set()
+        if self.broker is not None:
+            # Attach registers connections before their model paths are known.
+            projects = {
+                Path(model_path).parent for conn in self.broker.connections.values()
+                if isinstance(model_path := conn.binding.get("model_path"), str) and model_path.strip()
+            }
+        project = next(iter(projects)) if len(projects) == 1 else None
+        categories = category_examples(bound_library_dirs(), relative_base=project)
+        return [
+            tool.model_copy(update={"input_schema": category_input_schema(tool.name, tool.input_schema, categories)})
+            if tool.name in CATEGORY_TOOLS else tool
+            for tool in self.tools
+        ]
+
     async def call(self, name, arguments):
         if name not in UNBOUND_TOOLS and not arguments.get("connection_id"):
+            if name in ASSET_TOOLS:
+                return asset_error(name, MISSING_CONNECTION, code="invalid_arguments")
             return error_result(MISSING_CONNECTION)
         validator = self.local_inputs.get(name)
         if validator is not None:
@@ -677,6 +786,8 @@ class SessionAdapter:
                 return error_result(str(exc))
         if self.broker is None:
             if name not in {"connect_01-list_up", "connect_02-session", "connect_03-start_session", "connect_05-close_session", "script_03-get_execution"}:
+                if name in ASSET_TOOLS:
+                    return asset_error(name, UNKNOWN_CONNECTION, code="asset_connection_unavailable")
                 return error_result(UNKNOWN_CONNECTION)
             self.broker = self.broker_factory(self.catalog, data=self.data)
         return await self.broker.call(name, arguments)
@@ -691,7 +802,7 @@ async def serve(catalog: dict, data: Path = ROOT / "data"):
     schemas = {t.name: t.input_schema for t in broker.tools}
 
     async def on_list_tools(ctx, params):
-        return types.ListToolsResult(tools=broker.tools)
+        return types.ListToolsResult(tools=broker.list_tools())
 
     async def on_call_tool(ctx, params):
         return await broker.call(params.name, params.arguments or {})
