@@ -1,167 +1,99 @@
 ---
 name: orchestrate-architecture
-description: "Coordinate multi-building RhinoBeyond projects from one architect session in 1 hop using scripts/orch_ctl.py (status, dispatch, bind, verify) and background agy -p; delegate only ad-hoc multi-file research to chore-* subagents."
-version: 4.0.0
+description: "Hermes architect 총괄이 건물 하나 또는 여러 건물의 RhinoBeyond 설계를 agy에 맡길 때 사용한다. 구상 반환과 총괄 검토를 거쳐 별도로 실행을 지시하고 회차별 제출을 검증한다."
+version: 4.1.0
 ---
 
 # Orchestrate Architecture
 
-Run a multi-building RhinoBeyond project from **one `architect` coordinator session** (`/new` starts a new work unit).
-평시 건물별 상태 조회·프롬프트 생성·동시성/롤오버 판정·사후 검증·`state.json` 원자적 갱신은 LLM 래퍼 서브에이전트 대신 결정론적 컨트롤러 **[`scripts/orch_ctl.py`](scripts/orch_ctl.py)**(`status` · `dispatch` · `bind` · `verify`)로 수행하고, 총괄이 `terminal(background=true, notify=true)`로 `agy -p`를 **1홉 직결 실행**한다.
-`delegate_task` LLM 서브에이전트는 평시 건물 파견·검증에 띄우지 않으며, 다파일 로그·산출물 대조 같은 **비정형 조사(`group="chore-<주제>"`)**에만 [`references/wrapper-brief.md`](references/wrapper-brief.md)를 붙여 사용한다.
+한 `architect` 세션이 총괄한다. `/new`는 새 작업 단위다. [컨트롤러](scripts/orch_ctl.py)가 현황·파견 준비·프로세스 연결·결과 검증을 맡고, 총괄이 Hermes `terminal(background=true, notify=true)`로 `agy -p`를 직접 기동한다. 건물별 중간 래퍼를 두지 않는다.
 
-실행·모델링·작도·검수 정책의 단일 기준본은 `rhinobeyond` 스킬(`SKILL.md` 및 `references/*.md`)과 `context_01-get_policy`(`basic` · `metadata` · `about-rhino` · `script_preset` · `rhinocode`)다.
+## 구상 검토와 실행 지시
 
-## When to Use / Skip
+**독립 Chores를 제외한 모든 설계 파견은 구상만 시키고 결과를 받는다. 총괄이 직접 읽고 보완 또는 실행을 새로 지시한다.** 건물 하나, 기존 Plan, 같은 agy 대화, 후속 수정, 피드백 반영, 익환이 실행까지 맡긴 요청에도 매번 적용한다.
 
-- **Use**: 2개 이상 건물의 병렬 CAD/PDF 작업, 스케치 피드백 반복 회차 조율, 또는 `agy -p` 백그라운드 위임 실행(총괄 컨텍스트 격리가 필요한 장시간 모델링·도면 작업).
-- **Skip**: 단일 `.3dm`의 1~2턴 빠른 상태 확인·단순 수정(현재 세션의 `rhinobeyond` MCP 직접 호출), 혹은 열린 건축 대안을 실시간 대화로 함께 풀어야 하는 심층 설계 세션(`agy` 또는 IDE 직접 대화 권장). Kanban 운영 전용 요청에도 사용하지 않는다.
+1. **대상과 단계 선택** — 조회는 `status`로 끝낸다. 설계는 기본 `plan`으로 보낸다. 지시받은 새 Plan은 `plan_02-create` tool로 대상 모델을 등록하고 반환된 ID를 `--plan-id`로 지정한다. 다른 `DB pending` 후보는 건드리지 않는다. 구상에는 [Defining Goal](../rhinobeyond/references/defining-goal.md)을 적용한다. 원문에 섞인 정리도 실행 전에는 보류한다.
+2. **구상 반환** — 워커는 현황을 직접 조사하고 Grounding·Goal·근거와 제안·반론·검증 방법·미결 사항을 반환한 뒤 종료한다. `PLAN_REVIEW`는 총괄 검토 대기다. 실행 바인딩, 모델·시트 변경, 저장, 제출을 요구하지 않는다.
+3. **총괄 검토** — 원문과 `proposal.plan`의 대상·회차·본문·`input_refs`, `proposal.source`의 선행 결정·피드백, `proposal.worker_reply`의 해석을 직접 대조한다. 지적이 빠지거나 가정이 사실로 바뀌지 않았는가? 보존 범위와 열린 선택이 구분되는가? 어느 도면의 어떤 차이로 성패를 가릴 수 있는가? 필드 충족이나 종료 알림만으로 실행을 넘기지 않는다.
+4. **보완 또는 실행** — 미흡하면 같은 Plan에 `--action plan --review-note`로 보완을 요청한다. 누락 위치·이유·다시 확인할 근거를 적고 돌아온 구상을 다시 검토한다. 보완 의견은 사용자 Feedback과 구분한다. 충분하면 마지막 `review_run`과 채택할 제안·실행 범위·보존 조건·제출 증거를 지정해 `execute`를 새로 파견한다. 이미 실행까지 위임된 범위는 총괄이 결정한다. 구상까지만 요청받았거나 기존 합의를 바꿀 선택이 남았다면 그 결정만 익환에게 돌린다.
+5. **실행 전 재확인** — 파견 사이에 지시·모델·회차·근거가 바뀌면 다시 구상한다. 세션이 바뀌어도 같은 원문과 최신 검토 내용을 인계한다. 현 회차가 미제출이면 그 회차에서 실행한다. 기존 제출이 있으면 워커가 응답으로만 보완한 `NEXT_PLAN` 초안을 실행 지시 때 넘긴다. 이때 한 번만 다음 회차를 열고 직전 제출에 대한 사용자 Feedback을 보존한다.
 
-## 오케스트레이션 상태 어휘
+### 독립 Chores와 별도 경로
 
-| 용어 / 상태 | 정확한 의미 (혼동·오역 금지) |
-| --- | --- |
-| **`DB pending` (미착수 후보)** | `scene.sqlite3`에 등록만 된 미지시 플랜. **절대 `"예약"`·`"대기 중"`으로 번역·보고하지 않는다.** 익환의 명시 실행 지시 전에는 착수하지 않는다. |
-| **`DISPATCHING`** | `orch_ctl.py dispatch`로 OS 임시 프롬프트와 `state.json` 기록을 마치고 `agy -p` 백그라운드 기동 직전인 상태. |
-| **`AGY_RUNNING`** | 총괄이 `terminal(background=true, notify=true)` 기동 후 `orch_ctl.py bind`로 `proc_id`를 묶어 실제 실행 중인 상태(건물별 병렬 상한 없음). |
-| **`SUBMITTED`** | `orch_ctl.py verify`로 3줄 manifest·PDF 실존/매수/A4 규격·`<NN>/verify/` 로그·`last_pdf_path` 갱신을 마친 피드백 대기 상태. |
-| **`BLOCKED_USER`** | 손글씨 2회 크롭 판독 불가, 429, Rhino 모달 창, 잠금 실패 등 사용자 조치가 필요한 중단 상태. |
-| **`DONE`** | 익환 승인 후 `orch_ctl.py dispatch --action complete` → `agy`의 `plan_03-set_working(mode="complete")` 2단계 부산물 정리 및 DB `completed` 확인까지 마친 종료 상태. |
-| **`DISPATCH_MODE: thin`** | 단일 표준 파견 모드(임의 글자수 상한 없음). 핵심 위생 포인터 + 익환 원문 + `plan_id(이름)` + `.3dm` + `Feedback/` 경로만 전달하고 DB 조회·설계 판단·도구 선택은 `agy` + `rhinobeyond`에 위임한다. |
-| **3줄 manifest** | 모든 CAD/PDF 작업 최종 응답 최상단 고정 요약: `SAVE:` / `SHEETS:` / `PDF:`. |
+- **`--action chores`**는 대상과 해법이 확정된 독립 정리에 한한다. 예를 들어 특정 시트의 오탈자나 명시한 중복선만 정리한다. 삭제 표시가 있어도 새 접합이나 공간 판단이 필요하면 구상으로 보낸다. 워커가 선택 필요성을 발견하면 변경 전에 `NEEDS_PLAN`으로 돌려보낸다.
+- **`--action complete`**는 익환이 승인한 Plan의 완료 정리 전용이다. `plan_03-set_working` tool의 `complete`로 정리 대상을 확인하고 전용 Layout·Detail·NamedView·ClippingPlane·임시 객체를 정리·저장한 뒤 `completed_summary`·`cleanup_note`·`cleanup_confirmed=true`로 확정한다. 총괄이 DB 상태를 직접 고치거나 후속 설계까지 덧붙이지 않는다.
+- 단순 직접 조회와 대화형 설계는 [RhinoBeyond](../rhinobeyond/SKILL.md)를 따른다. 다파일 이력·인벤토리 대조 등 비정형 **읽기 전용 조사**에만 [조사 지침](references/wrapper-brief.md)을 붙여 `delegate_task(group="chore-<주제>", ...)`를 사용한다. 모델을 정리하는 `--action chores`와 구별한다.
 
-## 공통 불변식 (Iron Rules)
+## Hermes에서 파견하는 법
 
-1. **총괄 컨텍스트 격리 (`orch_ctl.py` 1홉 위임 · 원본 도면/로그 직접 독해 금지).**
-   - 총괄은 `agy` 원문 트랜스크립트·전체 PDF·대용량 DB 덤프를 직접 읽고 도면을 대신 검수하지 않는다.
-   - 대신 `orch_ctl.py`가 프로세스 외부에서 `scene.sqlite3`(`?mode=ro`)·`process-results/<proc_id>.json`·PDF 물리 규격을 검증하고 반환하는 **압축 JSON 요약 + 최신 `PDF:` 경로**만 취급한다.
-2. **한 플랜 = 한 `agy` 계보 + 장기 세션 자동 롤오버 (`steps >= 100`).**
-   - 서로 다른 플랜을 같은 `agy --conversation <id>`에 절대 섞지 않는다(`--plan-id` 변경 또는 `DONE` 직후에는 항상 새 `agy` 세션).
-   - 같은 플랜 내 후속 회차라도 직전 `agy` 세션이 **`100` 스텝 이상**(프롬프트 ~220K+ 토큰 재독취 구간)이면 `orch_ctl.py dispatch`가 자동으로 새 `agy` 세션으로 롤오버하고 `plan_05-get` 기준선 복원 지시를 주입한다(예외적 강제 유지 시에만 `--no-rollover`).
-   - 같은 `--conversation <id>` 또는 `AGY_RUNNING` 건물에 중복 프로세스를 띄우지 않는다(`orch_ctl.py dispatch` 잠금 가드가 차단하면 기존 `proc_id` 종료·`kill` 후 재파견).
-3. **피드백 이미지·제출 PDF에 총괄 `vision_analyze` 금지 → `agy` 네이티브 멀티모달 직결.**
-   - 총괄(`deepseek` 등)은 `Feedback/`·`피드백/` 스케치나 제출 PDF에 `vision_analyze`를 호출하거나 크롭 PNG를 만들지 않는다.
-   - 대신 익환 지시 원문과 스케치 폴더/파일명(파일명 자체에 적힌 지시 보존)만 `orch_ctl.py dispatch --feedback <경로>`로 그대로 넘겨 `agy`(`Gemini Neon (High)`)가 원본 픽셀을 직접 판독하게 한다(`agy`가 2회 크롭 후에도 판독 불가 시 추측 없이 `STATUS: BLOCKED_USER` 반환).
-4. **총괄 직접 DB 완료 처리 금지 → 반드시 `agy` 완료 게이트 경유.**
-   - 총괄이 SQLite에서 `status='completed'`를 직접 수정하면 전용 Layout·Detail·NamedView·ClippingPlane·검토 지오메트리 정리가 누락된다.
-   - 익환이 명시적으로 단순 메모(`completed_summary` 등) 기록만 지시한 예외를 제외하고, 플랜 완료는 반드시 `orch_ctl.py dispatch --action complete`로 `agy`를 띄워 `plan_03-set_working(mode="complete")` 2단계 정리를 수행시킨다.
-5. **플랜 표기는 항상 `plan_id(플랜 이름)` 병기, 상태 어휘 엄수.**
-   - 예: `plan_6075b55c8efa(주민시설 동측 확장부 GF·B1F 구축 및 방문자센터 기둥·코어 정합)`.
-   - `DB pending` 미착수 후보를 절대 `"예약"`이나 `"대기 중"`으로 보고하거나 임의 착수하지 않는다.
-
-## 저장소 3계층 (외부 폴더 금지)
-
-**`C:\HermesWork\architect\orch\`나 `~/Documents/` 같은 프로젝트 외부 경로에 장부·프롬프트·크롭·사본을 절대 저장하지 않는다.**
-
-1. **설계 기록 정본 = `<project_root>/modeling/.almond/scene.sqlite3`**
-   - `grounding`, `goal`, `takeaways`, `design_rationale`, `feedback`, `output_refs`, `completed_summary`는 DB에만 둔다(`state.json`에 복제 금지).
-2. **프로젝트 총괄 상태 = `<project_root>/.orchestrate/`** (`.gitignore` 등록)
-   - **`.orchestrate/state.json`** (**총괄 + `orch_ctl.py` 단일 쓰기 전용**): 건물별 활성 핸들·`status`·`version_no`·최신 `last_pdf_path`·`progress` 배열 보관. 작업 파견(`dispatch`/`bind`)·완료 검증(`verify`)과 **같은 턴 안에서 즉시 원자적으로 갱신**한다.
-   - **`.orchestrate/YYYY/MM/DD/<coordinator_session_id>/`**: 세션 의사결정 메모(`ledger.md`) 및 비정형 조사 결과(`chores/`). `staging/` 폴더는 만들지 않는다.
-3. **플랜·회차별 산출물 = `<project_root>/modeling/.almond/produced/<file_id>/.../<plan_id>/<NN>/`** (2자리 숫자 `01`, `02`, …)
-   - 루트: 최종 제출 PDF·요약 / `brief/`: 작업 지시서·첨부(1회성 임시 프롬프트 보관 금지) / **`Feedback/`: 현 회차 산출물에 대한 사용자 마크업 수신 전용(이전 회차·타 폴더 파일 에이전트 복사 금지)** / `work/`: 중간 산출물 / **`verify/`: `orch_verify_*.md` 검증 로그·감사 증적**.
-
-## 1홉 실행 루프 (`scripts/orch_ctl.py`)
-
-모든 `orch_ctl.py` 호출에는 **`--project-root "<project_root>"`만 전달**하고 명령줄에 `scene.sqlite3` 경로를 직접 적지 않는다(Hermes `cron.lifecycle_guard`의 >1 MiB 파일 스캔 차단 회피).
+`--project-root`에는 프로젝트 루트를 준다. 스크립트와 프로필 위치가 다르면 `--hermes-home`에 실제 프로필을 지정한다. 아래는 Windows의 Hermes 셸 예시다. 프로젝트·건물·지시·프로세스 값은 해당 작업의 값으로 바꾼다.
 
 ```bash
-ORCH_CTL="C:/Users/hopho/AppData/Local/hermes/profiles/architect/skills/orchestrate-architecture/scripts/orch_ctl.py"
 PY="/c/Python314/python.exe"
+ORCH_CTL="C:/Users/hopho/.agents/skills/orchestrate-architecture/scripts/orch_ctl.py"
+ROOT="C:/WIP1/01_Portfolio/Projects/DPRK"
+PROFILE="C:/Users/hopho/AppData/Local/hermes/profiles/architect"
+orch() { "$PY" "$ORCH_CTL" --project-root "$ROOT" --hermes-home "$PROFILE" "$@"; }
+orch status --format table
+orch status --building museum --format json
 ```
 
-### 1. 현황 조회 (`status` — 1회 호출, 읽기 전용)
-세션 시작이나 전체 현황 질문 시 임의 `sqlite3` 원라이너를 여러 번 치지 말고 아래 1회 호출로 `state.json` + `scene.sqlite3` + `agy` 스텝 수 + 디스크 최신 PDF/피드백 + `Rhino.exe` 생존 여부를 한 번에 확인한다:
+### 한 번에 한 단계씩
+
+1. `dispatch`에 익환의 **같은 원문**을 `--instruction` 또는 UTF-8 `--instruction-file`로 전한다. 긴 원문은 재구성하거나 줄이지 않는다. 이미지·스케치는 파일명까지 보존해 `--feedback`, 다른 자료는 `--ref`로 전달한다. 둘 다 반복 가능하다. `--auto-feedback`은 회차의 수신 파일을 찾는다. 워커가 원본 픽셀을 직접 판독한다. 총괄은 `vision_analyze`·크롭 제작·전체 PDF·트랜스크립트·DB 덤프 대신 해당 구상과 검증 결과를 읽는다.
+2. 반환된 `launch_command`를 해당 `workdir`에서 Hermes `terminal(command=..., workdir=..., background=true, notify=true)`로 한 번만 기동한다. `--print-timeout`은 지정하지 않는다. `proc_id`를 받은 턴에 바로 `bind`하고 폴링 없이 완료 알림을 기다린다. 서로 다른 건물은 병렬로 기동할 수 있다. 장부 쓰기는 총괄이 순서대로 한다. `--bind`는 여러 쌍을 한 번에 받는다.
+3. 알림이 오면 해당 건물의 일치하는 `proc_id`로 `verify`한다. 결과가 아직 없거나 agy가 살아 있으면 연결을 유지하고 실제 종료를 확인한다. `verify`의 상태를 판독한 뒤 다음 단계를 결정한다.
 
 ```bash
-"$PY" "$ORCH_CTL" --project-root "C:/WIP1/01_Portfolio/Projects/DPRK" status --format table
+# 첫 구상만 준비한다.
+orch dispatch --building museum --instruction-file "$ORIGINAL" --feedback "$MARKUP"
+# 위 launch_command를 기동해 받은 핸들로 연결한다.
+orch bind --bind "museum=$PROC_ID"
+# 해당 핸들의 종료 알림을 받은 뒤 실행한다.
+orch verify --building museum --proc-id "$PROC_ID"
 ```
-(세부 JSON 필드가 필요하면 `--format json` 또는 `--building <slug>` 사용.)
 
-### 2. 건물 파견 (`dispatch` → `terminal(background=true, notify=true)` → `bind`)
-서로 다른 건물은 상한 없이 병렬 파견한다.
-
-1. **프롬프트 생성 및 잠금·롤오버 판정 (`dispatch`)**:
-   - 다줄 지시나 따옴표가 포함된 익환 원문은 셸 이스케이프 변형을 막기 위해 OS 임시 입력 파일(`write_file` → `C:/Users/hopho/AppData/Local/Temp/instr_<slug>.txt`)에 원문 그대로 적은 뒤 `--instruction-file`로 넘긴다(짧은 단문은 `--instruction "..."` 가능).
-   - 피드백 폴더/이미지가 있으면 `--feedback "<절대경로>"`(복수 가능, 또는 최신 회차 자동 첨부 `--auto-feedback`), 새 플랜 착수 시 `--plan-id <plan_id>`, 완료 정리는 `--action complete`를 지정한다.
-   ```bash
-   "$PY" "$ORCH_CTL" --project-root "C:/WIP1/01_Portfolio/Projects/DPRK" dispatch \
-     --building <slug> \
-     --instruction-file "C:/Users/hopho/AppData/Local/Temp/instr_<slug>.txt" \
-     --feedback "<Feedback_폴더_또는_파일_경로>"
-   ```
-   - `dispatch`는 동시 실행 충돌 검사, `steps >= 100` 자동 롤오버 판정, Windows 네이티브 Temp(`C:/.../Temp/agy_prompt_<slug>_*.txt`) 프롬프트 생성, `state.json`(`DISPATCHING` + `progress` 신규 원소) 갱신을 마치고 JSON의 **`launch_command`**를 출력한다(임시 지시 파일 `instr_<slug>.txt`는 `dispatch` 직후 삭제).
-2. **백그라운드 `agy -p` 1홉 기동**:
-   - 반환된 `launch_command`를 그대로 Hermes `terminal(command=<launch_command>, workdir="<project_root>", background=true, notify=true)`로 기동해 `proc_id`를 받는다(`--print-timeout` 지정 금지 = 무제한).
-   - 여러 건물을 동시 파견할 때는 각 건물의 `terminal(background=true, notify=true)`을 병렬 호출해 `proc_id`들을 모은다.
-3. **`proc_id` 즉시 바인딩 (`bind`)**:
-   - 기동과 **같은 턴 안에서** 단일 또는 다중 `--bind`로 `state.json`을 `AGY_RUNNING`으로 확정하고 **폴링 없이 즉시 턴을 종료**한다:
-   ```bash
-   "$PY" "$ORCH_CTL" --project-root "C:/WIP1/01_Portfolio/Projects/DPRK" bind \
-     --bind <slug1>=<proc_id1> --bind <slug2>=<proc_id2>
-   ```
-
-### 3. 완료 알림 검증 및 보고 (`verify`)
-Hermes 백그라운드 완료 알림(`proc_id`)이 도착하면 LLM 검증 서브에이전트를 띄우지 말고 즉시 `verify`를 실행한다:
+다음 두 명령은 **검토 후 택하는 서로 다른 예시**다. 하나를 파견할 때마다 위 기동·연결·검증 절차를 새로 밟는다. `ORIGINAL`은 구상에 쓴 원문 파일이다. 임시 입력을 썼다면 같은 원문이 필요한 단계를 마친 후 정리한다. `REVIEW_RUN`은 최신 `verify` 또는 단일 건물 `status`의 `review_run`이다.
 
 ```bash
-"$PY" "$ORCH_CTL" --project-root "C:/WIP1/01_Portfolio/Projects/DPRK" verify --building <slug> --proc-id <proc_id>
+# 근거가 부족할 때만 보완을 요청한다.
+orch dispatch --building museum --action plan --instruction-file "$ORIGINAL" \
+  --review-note "폐관 후 통과가 거주 영역을 침범하지 않는지 판별할 평면 경계와 반론을 보완해."
 ```
 
-- `verify`가 자동으로 수행하는 작업:
-  1. 1회성 OS 임시 프롬프트(`agy_prompt_*.txt`) 즉시 삭제(`<NN>/brief/` 보관 금지).
-  2. `logs/process-results/<proc_id>.json` 파싱 및 신규/롤오버 `agy_conversation_id`·누적 `steps` 역추적.
-  3. 3줄 manifest(`SAVE:` / `SHEETS:` / `PDF:`), 디스크 PDF 실존·매수·A4 MediaBox·SHA256, `scene.sqlite3` 최신 `version_no`/`status`/`output_refs`, `<NN>/Feedback/` 역복사 오염 여부, `Rhino.exe` GUI 생존 여부 검증.
-  4. `<NN>/verify/orch_verify_<YYYYMMDD_HHMMSS>.md` 검증 로그 기록.
-  5. `state.json`의 `status`(`SUBMITTED` | `BLOCKED_USER` | `DONE` | `FAILED`), 최신 `last_pdf_path`(이전 회차 경로 즉시 덮어쓰기), `agy_conversation_id`(`DONE`이면 `null` 초기화), `progress[-1].cli` 결과를 같은 턴에 원자적으로 갱신.
-- **총괄 후속 조치**:
-  - `SUBMITTED`: 검증된 최신 `PDF:` 파일을 익환에게 즉시 열어주고, `plan_id(이름)` · `SHEETS` · 핵심 결과/경고(`discrepancies`)만 1~2줄로 압축 보고한다.
-  - `BLOCKED_USER`: 말로만 묻지 말고 **차단된 피드백 이미지·PDF·폴더를 탐색기/뷰어로 직접 열어준 뒤** `clarify`(차단 사유 + 번호 매긴 선택지)로 확인받는다.
-  - `RHINO_GUI_NOT_RUNNING` 경고가 떴으면 헤드리스가 아닌 `connect_03-start_session`으로 Rhino GUI 창을 다시 열어 둔다.
-
-### 4. 실행 중 제어 · 세션 인수 · 완료 게이트 (`DONE`)
-
-| 상황 | 처리 행동 |
-| --- | --- |
-| `AGY_RUNNING` 중 비긴급 추가 메모 | `.orchestrate/YYYY/MM/DD/<session_id>/ledger.md`에 적어 두고 완료 알림(`verify`) 직후 다음 `dispatch`에 반영 |
-| `AGY_RUNNING` 중 긴급 중단 / 오파견 | `process_manage(action="kill", session_id="<proc_id>")` 종료 확인 → `verify`(또는 상태 정리) 후 올바른 건물로 재파견 |
-| 수동 기동된 `agy` 세션 인수 | 실행 중이면 종료를 기다린 뒤 `orch_ctl.py dispatch --building <slug> --adopt-agy-id <uuid> ...`로 인수 |
-| 비정형 다파일 조사·로그/인벤토리 대조 | [`references/wrapper-brief.md`](references/wrapper-brief.md)를 `context`에 넣어 1회성 `delegate_task(group="chore-<주제>", ...)`로 위임하고 `.orchestrate/YYYY/MM/DD/<session_id>/chores/` 요약만 읽음 |
-| 익환 승인 후 플랜 완료 (`DONE`) | `orch_ctl.py dispatch --building <slug> --action complete` → 백그라운드 `agy -p`(`plan_03-set_working(mode="complete")` 2단계 정리) → `bind` → 완료 후 `verify`로 DB `completed` 및 `agy_conversation_id: null` 초기화 확인(완료만 지시받았으면 후속 플랜 인터뷰·재작성 덧붙이지 않음) |
-
-## `.orchestrate/state.json` 스키마 (Single-Writer)
-
-```json
-{
-  "project_slug": "dprk",
-  "project_root": "C:/WIP1/01_Portfolio/Projects/DPRK",
-  "scene_db": "C:/WIP1/01_Portfolio/Projects/DPRK/modeling/.almond/scene.sqlite3",
-  "active_coordinator_session": "local-...",
-  "updated_at": "2026-12-22T20:00:00+09:00",
-  "buildings": {
-    "resident-facility": {
-      "plan_id": "plan_6075b55c8efa",
-      "plan_title": "주민시설 동측 확장부(안 B · 시민 일상사 완충라운지) GF·B1F 구축 및 방문자센터 기둥·코어 정합",
-      "file_id": "7b7506d8-0d32-4d97-a4b7-079765a3be3f",
-      "rhino_file": "C:/WIP1/01_Portfolio/Projects/DPRK/modeling/주민시설.3dm",
-      "version_no": 1,
-      "dispatch_mode": "thin",
-      "expected_action": "work",
-      "status": "DISPATCHING|AGY_RUNNING|SUBMITTED|BLOCKED_USER|PAUSED|DONE|FAILED",
-      "progress": [
-        {
-          "wrapper": ["work 파견 (plan_6075b55c8efa): 플롯박스 정렬 및 A4 7매 재출력"],
-          "cli": ["SAVE: OK", "SHEETS: 7매 · Mixed · A4 · 대상 플랜 시트만", "PDF 검증 완료: 주민시설_동측확장_안B_평단면_A4_플롯정렬.pdf (7p, A4)"]
-        }
-      ],
-      "subagent_id": null,
-      "agy_conversation_id": "uuid-or-null",
-      "proc_id": null,
-      "last_proc_id": "proc_xxx",
-      "last_verify_log": "C:/.../01/verify/orch_verify_20261222_200000.md",
-      "last_pdf_path": "C:/.../01/주민시설_동측확장_안B_평단면_A4_플롯정렬.pdf",
-      "note": "..."
-    }
-  }
-}
+```bash
+# 보완본까지 검토해 충분할 때 별도로 실행시킨다.
+orch dispatch --building museum --action execute --reviewed-run "$REVIEW_RUN" \
+  --instruction-file "$ORIGINAL" --review-note "야외 오프닝과 브릿지는 유지하고 폐관 경계를 적용해. 통과 경로는 평면, 유효고는 램프 단면으로 제출해."
 ```
+
+### 세션과 중복 파견
+
+- 한 Plan의 파견은 같은 agy 대화를 이어 쓸 수 있다. 다른 Plan으로 전환하거나 `DONE` 뒤에는 새 대화를 쓴다. 수동 세션은 종료를 확인한 뒤 `--adopt-agy-id`로 인수한다. `--force-new-session`으로 새 대화를 지정할 수 있다.
+- **400스텝 이상**이면 다음 일반 파견에서 대화를 교체한다. 진행 중인 프로세스를 중단하지 않는다. 스텝이 확인되면 0도 실측값이다. 계측할 수 없는 경우에만 14 MiB 이상을 보조 기준으로 쓴다. 별도 한도는 하위 명령 앞에 `--step-rollover-limit N`을 일관되게 적용한다. `--no-rollover`와 완료 정리는 자동 교체에서 제외한다.
+- `DISPATCHING`은 준비 완료, `AGY_RUNNING`은 핸들 연결 상태다. 같은 건물·대화를 중복 기동하지 않는다. 진행 중 메모는 총괄 장부에 남긴다. 오파견은 소유 핸들을 확인하고 중단 권한이 있을 때만 정리한다. 잠금 우회로 구상이나 검증을 건너뛰지 않는다.
+
+## 결과 판정과 인계
+
+항상 `plan_id(플랜 이름)`으로 표기한다. 지시받지 않은 `DB pending`은 미착수 후보이며 예약이나 착수로 보고하지 않는다.
+
+| 반환 상태 | 총괄의 조치 |
+|---|---|
+| `PLAN_REVIEW` | 구상과 근거를 검토한다. 이전 PDF는 참고 자료다. `PLAN_REVIEW_STALE`이면 재구상한다. |
+| `NEEDS_PLAN` | 설계 판단이 필요해 멈춘 사유를 확인하고 구상부터 다시 지시한다. |
+| `CHORES_DONE` | PDF 없는 정리의 저장과 확인 결과를 보고한다. |
+| `SUBMITTED` | `SAVE`·`SHEETS`·`PDF`, 해당 회차 경로·실재·매수·용지·해시·DB 참조와 경고를 확인한다. 이번 PDF를 익환에게 열어 주고 핵심 결과를 보고한다. |
+| `BLOCKED_USER` | 원본·문제 위치와 이유를 확인한다. 마크업 판독은 크롭 포함 두 번까지 시도한다. 사용자 결정이 필요하면 자료를 열어 주고 번호를 붙여 묻는다. |
+| `FAILED` | 검증 기록과 실제 상태를 대조한다. 변경 결과가 미확정이면 반복 실행하지 않는다. |
+| `DONE` | 승인된 정리와 DB `completed`, 활성 대화 해제를 확인한다. |
+
+설계·도면·픽셀 검수, 저장과 문서별 창 정리는 [RhinoBeyond](../rhinobeyond/SKILL.md)와 `context_01-get_policy` tool을 따른다. 프로세스 수만으로 저장·검수 성공을 판정하지 않는다.
+
+## 기록 위치
+
+- **설계 기록**은 `modeling/.almond/scene.sqlite3`에 둔다. 컨트롤러는 읽기 전용으로 조회한다. 제출 후 다음 회차를 열기 전의 초안은 해당 Hermes `logs/process-results/<proc_id>.json`에서 읽는다.
+- **총괄 장부**는 `.orchestrate/state.json`이다. 건물별 `plan_id`·`rhino_file`·`version_no`·`expected_action`·`status`·`run_id`·`proc_id`·`agy_conversation_id`·`last_verify_log`·`last_pdf_path`와 `progress`를 원자적으로 갱신한다. `progress[].wrapper`에는 지시 요지, `progress[].cli`에는 해당 결과를 남긴다. 검토 대상은 식별자·경로·비교값으로 연결하고 본문을 복사하지 않는다. `last_pdf_path`는 같은 Plan의 마지막 제출 때만 갱신한다.
+- 총괄 메모와 조사 결과는 `.orchestrate/YYYY/MM/DD/<session_id>/ledger.md`와 `chores/`에 둔다. 프로젝트 밖에 장부나 사본을 두지 않는다. `dispatch`의 일회용 OS Temp 프롬프트는 결과 확인 후 정리하며 `brief/`에 보관하지 않는다.
+- **회차 산출물**은 `modeling/.almond/produced/<file_id>/.../<plan_id>/<NN>/`에 둔다. 루트는 PDF·요약, `brief/`는 작업자료, `Feedback/`은 사용자 마크업 수신 전용, `work/`는 중간물, `verify/`는 검증 증적이다. 구상·미바인딩 검증은 `.orchestrate/verify_fallback/`에 기록한다. 로그를 지우거나 미착수 폴더를 선점하지 않는다.
+
+스킬 변경 후에는 [운영 자료 정렬 및 검증](README.md#변경-후-프로젝트-운영-자료-정렬-및-검증)을 따른다.

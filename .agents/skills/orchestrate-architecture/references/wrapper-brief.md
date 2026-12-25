@@ -1,6 +1,6 @@
 # Read-Only `chore-*` Subagent Brief (`orchestrate-architecture` v4)
 
-> **Architecture Change (`v4.0.0`)**: Per-building LLM `agy` wrappers are **retired**. Routine status, prompt building (`thin`, uncapped), session rollover (`steps >= 100`), `agy -p` background launch, and post-run verification are handled deterministically in 1 hop by the coordinator via [`../scripts/orch_ctl.py`](../scripts/orch_ctl.py) (see [`../SKILL.md`](../SKILL.md)).
+> The coordinator uses [orch_ctl.py](../scripts/orch_ctl.py) to dispatch agy directly. Design work starts with a proposal, followed by coordinator review and a separate execution request. The next regular dispatch rolls over at 400 steps. See [the coordinator instructions](../SKILL.md).
 >
 > Pass this brief in `delegate_task(..., group="chore-<topic>", context=...)` **ONLY** for 1-off, multi-file read-only investigations that would otherwise bloat the coordinator's context.
 

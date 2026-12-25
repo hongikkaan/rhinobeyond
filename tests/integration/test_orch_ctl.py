@@ -1,0 +1,369 @@
+"""Exercise the 4.1 CLI with a disposable project, session databases and Hermes replies."""
+from contextlib import closing
+import importlib.util
+import json
+import os
+from pathlib import Path
+import sqlite3
+import tempfile
+
+import pytest
+
+
+SCRIPT = Path(__file__).resolve().parents[2] / ".agents/skills/orchestrate-architecture/scripts/orch_ctl.py"
+spec = importlib.util.spec_from_file_location("orch_ctl", SCRIPT)
+ctl = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(ctl)
+ORIGINAL = "X3 기둥 변경을 반영하고 폐관 후 통과와 거주 경계도 검토해 바로 실행해."
+REVIEW = "브릿지는 유지하고 X3 접합부를 단면으로 입증한다."
+OBSERVATION = "북측 접근은 가능하나 단차가 있다. 단면에서 폐관 경계를 검증한다."
+DRAFT = dict(grounding="V1의 접근 단차", goal="폐관 후 통과 검증", input_refs=["U8.pdf"], feedback="미술관 연결")
+
+
+class Project:
+    def __init__(self, root, capture):
+        self.root, self.capture = root, capture
+        self.model = root / "modeling/museum.3dm"
+        self.db = self.model.parent / ".almond/scene.sqlite3"
+        self.folder = self.db.parent / "produced/file/parent/p"
+        self.state = root / ".orchestrate/state.json"
+        self.results = root / "hermes/logs/process-results"
+        self.agy = root / "agy/conversations"
+        for directory in (self.db.parent, self.state.parent, self.results, self.agy):
+            directory.mkdir(parents=True)
+        self.model.touch()
+        self.write_state(dict(plan_id="p", rhino_file=self.model.as_posix(), file_id="file", status="PAUSED"))
+        self.sql("""
+            CREATE TABLE generation_plans(plan_id PRIMARY KEY, title, version_no, artifact_dir, completed_summary, updated_at);
+            CREATE TABLE plan_versions(plan_id, version_no, grounding, goal, feedback, takeaways, design_rationale,
+                                       status, artifact_dir, input_refs_json, output_refs_json, updated_at);
+            CREATE TABLE generation_plan_files(plan_id, file_name);
+            INSERT INTO generation_plans VALUES('p','미술관',1,'','',''), ('q','지하',1,'','','');
+            INSERT INTO generation_plan_files VALUES('p','museum.3dm'),('q','museum.3dm');
+            INSERT INTO plan_versions VALUES('p',1,'X3 기둥','통과','','','','pending','','["U8.pdf"]','[]',''),
+                                            ('q',1,'지하','단차','','','','pending','','["U8.pdf"]','[]','');
+        """)
+        self.options = ["--project-root", str(root), "--agy-home", str(self.agy.parent),
+                        "--hermes-home", str(root / "hermes")]
+
+    def sql(self, script):
+        with closing(sqlite3.connect(self.db)) as conn:
+            conn.executescript(script)
+
+    def building(self):
+        return json.loads(self.state.read_text("utf-8"))["buildings"]["museum"]
+
+    def write_state(self, building):
+        self.state.write_text(json.dumps({"buildings": {"museum": building}}), "utf-8")
+
+    def call(self, *args, code=0):
+        result = ctl.main([*self.options, *args])
+        out, err = self.capture.readouterr()
+        assert result == code, (args, out, err)
+        return json.loads(out) if out else err
+
+    def dispatch(self, *args, code=0, instruction=ORIGINAL):
+        return self.call("dispatch", "--building", "museum", "--instruction", instruction, *args, code=code)
+
+    def execute(self, run, *args, **kw):
+        return self.dispatch("--action", "execute", "--reviewed-run", run, "--review-note", REVIEW, *args, **kw)
+
+    def status(self):
+        return self.call("status", "--building", "museum", "--format", "json")["buildings"]["museum"]
+
+    def bind(self):
+        proc = "proc_" + self.building()["run_id"]
+        self.call("bind", "--bind", "museum=" + proc)
+        return proc
+
+    def finish(self, output, code=0, proc=None, exit_code=0):
+        proc = proc or self.bind()
+        (self.results / f"{proc}.json").write_text(json.dumps(
+            dict(id=proc, output=output, exit_code=exit_code)), "utf-8")
+        return self.call("verify", "--building", "museum", "--proc-id", proc, code=code)
+
+    def ready(self, run, draft=None):
+        text = OBSERVATION + "\n"
+        if draft:
+            text += "NEXT_PLAN: " + json.dumps(draft, ensure_ascii=False) + "\n"
+        return self.finish(text + f"PLAN_READY: {run['run_id']}")
+
+    def session(self, steps, *, large=False, payload=b""):
+        db = self.agy / "session.db"
+        with closing(sqlite3.connect(db)) as conn:
+            if steps is not None:
+                conn.execute("CREATE TABLE steps(idx, step_payload)")
+                conn.executemany("INSERT INTO steps VALUES(?,?)", ((i, payload) for i in range(steps)))
+                conn.commit()
+        if large:
+            with db.open("ab") as f:
+                f.truncate(14 * 1024 * 1024)
+        self.write_state(self.building() | {"agy_conversation_id": "session"})
+
+    def pdf(self, version=1, *, media=b"595 842"):
+        path = self.folder / f"{version:02}" / "study.pdf"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"%PDF-1.4\n1 0 obj << /Type /Page /MediaBox [0 0 " + media + b"] >> endobj\n%%EOF\n")
+        relative = path.relative_to(self.model.parent)
+        if version == 2:
+            self.sql("""UPDATE generation_plans SET version_no=2 WHERE plan_id='p';
+                        INSERT INTO plan_versions VALUES('p',2,'V1의 접근 단차','폐관 후 통과 검증','','','',
+                                                         'running','','["U8.pdf"]','[]','');""")
+        self.sql(f"""UPDATE plan_versions SET status='running', artifact_dir='{relative.parent.as_posix()}',
+                  output_refs_json='["file: {relative.as_posix()}"]' WHERE plan_id='p' AND version_no={version};""")
+        return path
+
+
+@pytest.fixture
+def project(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setattr(ctl, "_list_live_processes", lambda: dict(agy_pids=[], agy_cmdlines=[], rhino_pids=[]))
+    return Project(tmp_path, capsys)
+
+
+def prompt(run):
+    return Path(run["prompt_file"]).read_text("utf-8")
+
+
+def manifest(pdf):
+    return f"SAVE: OK\nSHEETS: 1매 · Mixed · A4\nPDF: {pdf.as_posix()}"
+
+
+def test_review_then_revise_and_execute_in_same_session(project):
+    p = project
+    p.session(12)
+    run = p.dispatch()
+    text = prompt(run)
+    assert run["action"] == "plan" and "ACTION: PLAN_ONLY" in text and ORIGINAL in text
+    assert "defining-goal.md" in text and "SAVE:" not in text and "SHEETS:" not in text
+    assert "--conversation session" in run["launch_command"]
+    reply = p.ready(run)
+    assert reply["status"] == "PLAN_REVIEW" and reply["manifest"]["PDF"] is None
+    assert not p.folder.exists() and not Path(run["prompt_file"]).exists()
+    status = p.status()
+    assert status["proposal"]["plan"]["goal"] == "통과" and status["proposal"]["worker_reply"] == OBSERVATION
+    assert "grounding" not in p.state.read_text("utf-8")
+    assert "proposal" not in p.call("status")["buildings"]["museum"]
+    revision = p.dispatch("--review-note", "반론과 검증 단면을 보완해")
+    assert "반론과 검증 단면" in prompt(revision)
+    p.sql("UPDATE plan_versions SET grounding='X3 중앙 12m 경간' WHERE plan_id='p';")
+    latest = p.ready(revision)
+    assert latest["proposal"]["plan"]["grounding"] == "X3 중앙 12m 경간"
+    p.execute(reply["review_run"], code=2)
+    run = p.execute(latest["review_run"])
+    assert run["resume_agy_conversation_id"] == "session"
+    assert all(item in prompt(run) for item in ("ACTION: EXECUTE", REVIEW, ORIGINAL, latest["review_run"]))
+    pdf = p.pdf()
+    done = p.finish(manifest(pdf))
+    assert done["status"] == "SUBMITTED" and done["pdf_audit"]["page_count"] == 1
+    assert done["pdf_audit"]["all_a4"] and done["pdf_audit"]["sha256_16"]
+    assert Path(done["verify_log"]).parent == pdf.parent / "verify"
+    assert len(p.building()["progress"]) == 3
+
+
+def test_submitted_round_survives_draft_revisions_and_rollover(project):
+    p = project
+    old = p.pdf()
+    p.write_state(p.building() | {"last_pdf_path": old.as_posix(), "status": "SUBMITTED"})
+    p.session(400, large=True)
+    fb = old.parent / "Feedback"
+    fb.mkdir()
+    (fb / "미술관 연결.png").touch()
+    first = p.dispatch("--auto-feedback", "--no-rollover")
+    assert "NEXT_PLAN:" in prompt(first) and "미술관 연결.png" in prompt(first)
+    returned = p.ready(first, DRAFT)
+    assert returned["proposal"]["plan"]["version_no"] == 2 and not (p.folder / "02").exists()
+    assert returned["rollover_next_round"] and p.building()["last_pdf_path"] == old.as_posix()
+    revision = p.dispatch("--no-rollover", "--review-note", "단차를 대조해")
+    assert DRAFT["grounding"] in prompt(revision)
+    reviewed = p.ready(revision, DRAFT | {"grounding": "실측 1.5m"})
+    execute = p.execute(reviewed["review_run"])
+    assert execute["rollover_triggered"] and execute["resume_agy_conversation_id"] is None
+    assert all(s in prompt(execute) for s in ("실측 1.5m", "미술관 연결.png", "next_version", "세션 교체", ORIGINAL))
+    assert not (p.folder / "02").exists()
+    assert p.finish(manifest(p.pdf(2)))["status"] == "SUBMITTED"
+    assert old.exists() and not (old.parent / "01").exists()
+
+
+@pytest.mark.parametrize("change", ["goal", "feedback", "input_refs_json", "version", "target", "model", "file", "response"])
+def test_unreviewed_changes_invalidate_the_handoff(project, change):
+    p = project
+    reply = p.ready(p.dispatch())
+    if change == "version":
+        p.sql("UPDATE generation_plans SET version_no=2 WHERE plan_id='p';")
+    elif change == "target":
+        p.sql("UPDATE generation_plan_files SET file_name='other.3dm';")
+    elif change == "model":
+        p.model.write_bytes(b"changed")
+    elif change == "file":
+        (p.model.parent / "U8.pdf").touch()
+    elif change == "response":
+        (p.results / (reply["proc_id"] + ".json")).write_text("{}", "utf-8")
+    else:
+        p.sql(f"""UPDATE plan_versions SET {change}='["changed"]' WHERE plan_id='p';""")
+    assert "PLAN_REVIEW_STALE" in p.status()["warnings"]
+    p.execute(reply["review_run"], "--force", code=2)
+    assert p.building()["status"] == "PLAN_REVIEW"
+
+
+def test_no_automatic_or_cross_plan_execution(project):
+    p = project
+    p.execute("wrong", code=2)
+    run = p.ready(p.dispatch())["review_run"]
+    p.dispatch("--action", "execute", "--reviewed-run", run, code=2)
+    p.execute(run, "--plan-id", "q", code=2)
+    p.execute(run, "--ref", "extra.pdf", code=2)
+    p.execute(run, instruction="범위 변경", code=2)
+    assert p.status()["review_run"] == run
+
+
+@pytest.mark.parametrize("reply", ["PLAN_READY: old", "PLAN_READY: {id}", "계획\nPLAN_READY: {id}\nSAVE: OK",
+                                   "계획\nPLAN_READY: {id}\nPDF: old.pdf", "계획\nPLAN_READY: {id}\nPLAN_READY: old"])
+def test_wrong_or_incomplete_plan_reply_cannot_authorize_execution(project, reply):
+    p = project
+    run = p.dispatch()
+    assert p.finish(reply.format(id=run["run_id"]), code=1)["status"] == "FAILED"
+    p.execute(run["run_id"], code=2)
+
+
+def test_unbound_failure_block_and_retry_preserve_logs(project):
+    p = project
+    p.sql("""UPDATE plan_versions SET input_refs_json='[]' WHERE plan_id='p';""")
+    run = p.dispatch()
+    first = p.finish(f"제안\nPLAN_READY: {run['run_id']}", code=1)
+    assert "verify_fallback" in first["verify_log"]
+    p.dispatch()
+    blocked = p.finish("STATUS: BLOCKED_USER\n마크업 판독 불가")
+    assert "판독 불가" in blocked["reason"] and blocked["status"] == "BLOCKED_USER"
+    p.sql("""UPDATE plan_versions SET input_refs_json='["model"]' WHERE plan_id='p';""")
+    p.ready(p.dispatch())
+    assert Path(first["verify_log"]).is_file() and Path(blocked["verify_log"]).is_file()
+    assert not p.folder.exists()
+
+
+def test_bound_result_not_ready_duplicate_launch_and_late_notification(project):
+    p = project
+    run = p.dispatch()
+    p.dispatch(code=2)
+    proc = p.bind()
+    p.call("bind", "--bind", "museum=wrong", code=2)
+    p.call("verify", "--building", "museum", "--proc-id", "other", code=2)
+    p.call("verify", "--building", "museum", code=2)
+    assert Path(run["prompt_file"]).exists() and p.building()["proc_id"] == proc
+    p.dispatch(code=2)
+    p.finish("STATUS: BLOCKED_USER", proc=proc)
+    p.call("verify", "--building", "museum", "--proc-id", proc, code=2)
+
+
+@pytest.mark.parametrize(("steps", "large", "expected"), [
+    (0, True, False), (399, True, False), (400, False, True), (401, True, True),
+    (None, True, True), (None, False, False),
+])
+def test_step_threshold_and_size_fallback_agree_across_commands(project, steps, large, expected):
+    p = project
+    p.session(steps, large=large)
+    status = p.status()["agy_session"]
+    assert status["step_count"] == steps and status["rollover_recommended"] is expected
+    kept = p.dispatch("--no-rollover")
+    assert not kept["rollover_triggered"]
+    assert p.ready(kept)["rollover_next_round"] is expected
+    assert p.dispatch()["rollover_triggered"] is expected
+
+
+def test_custom_limit_new_session_identification_and_approved_cleanup(project):
+    p = project
+    p.options.extend(["--step-rollover-limit", "7"])
+    run = p.dispatch()
+    p.session(7, payload=run["run_id"].encode())
+    p.write_state(p.building() | {"agy_conversation_id": None})
+    assert p.ready(run)["rollover_next_round"] and p.status()["agy_session"]["conversation_id"] == "session"
+    clean = p.call("dispatch", "--building", "museum", "--action", "complete")
+    assert not clean["rollover_triggered"] and "PLAN_COMPLETE_ONLY" in prompt(clean)
+    p.sql("UPDATE plan_versions SET status='completed';")
+    done = p.finish("SAVE: OK\nCLEANUP: 1개 정리\nPLAN_STATUS: completed")
+    assert done["status"] == "DONE" and p.building()["agy_conversation_id"] is None
+
+
+def test_chores_without_pdf_and_return_to_planning(project):
+    p = project
+    old = p.pdf()
+    p.write_state(p.building() | {"last_pdf_path": old.as_posix()})
+    run = p.dispatch("--action", "chores", instruction="오탈자 정리")
+    assert "CHORES_ONLY" in prompt(run)
+    result = p.finish("SAVE: OK\n오탈자 정리 및 확인\nCHORES_DONE: " + run["run_id"])
+    assert result["status"] == "CHORES_DONE" and result["manifest"]["PDF"] is None
+    assert result["verification"] == "오탈자 정리 및 확인"
+    assert p.building()["last_pdf_path"] == old.as_posix()
+    p.dispatch("--action", "chores", instruction="선 정리")
+    assert p.finish("STATUS: NEEDS_PLAN\n경계 판단 필요")["status"] == "NEEDS_PLAN"
+    assert p.dispatch()["action"] == "plan"
+
+
+@pytest.mark.parametrize("error", ["save", "count", "paper", "ref", "path", "date", "no_pdf"])
+def test_submissions_need_verified_current_evidence(project, error):
+    p = project
+    p.dispatch("--action", "chores", instruction="도면 정리 후 PDF 출력")
+    pdf = p.pdf(media=b"800 980" if error == "paper" else b"595 842")
+    if error == "ref":
+        p.sql("""UPDATE plan_versions SET output_refs_json='["other/study.pdf"]';""")
+    if error == "path":
+        pdf = pdf.rename(p.root / "study.pdf")
+    if error == "date":
+        os.utime(pdf, (10, 10))
+    text = manifest(pdf)
+    if error == "count":
+        text = text.replace("1매", "3매")
+    if error == "save":
+        text = text.replace("OK", "ERR")
+    if error == "no_pdf":
+        text = "SAVE: OK"
+    result = p.finish(text, code=1)
+    assert result["status"] == "FAILED" and result["discrepancies"] and result["manifest"]["PDF"] is None
+    assert not p.building().get("last_pdf_path")
+
+
+def test_legacy_active_work_can_finish_without_new_review(project):
+    p = project
+    p.write_state(p.building() | dict(expected_action="work", status="AGY_RUNNING", proc_id="proc_old"))
+    result = p.finish(manifest(p.pdf()), proc="proc_old")
+    assert result["status"] == "SUBMITTED" and p.dispatch()["action"] == "plan"
+
+
+
+@pytest.mark.parametrize("column", ["feedback", "artifact_dir", "status"])
+def test_plan_only_rejects_unapproved_changes_to_existing_record(project, column):
+    p = project
+    run = p.dispatch()
+    p.sql(f"UPDATE plan_versions SET {column}='changed' WHERE plan_id='p';")
+    reply = p.finish(f"관찰과 제안\nPLAN_READY: {run['run_id']}", code=1)
+    assert reply["status"] == "FAILED" and "review_run" not in reply
+
+
+def test_independent_chores_do_not_require_a_plan(project):
+    p = project
+    p.write_state({"rhino_file": p.model.as_posix()})
+    run = p.dispatch("--action", "chores", instruction="오탈자 정리")
+    assert "plan_05-get" not in prompt(run)
+    assert p.finish("SAVE: OK\n오탈자 대조 완료\nCHORES_DONE: " + run["run_id"])["status"] == "CHORES_DONE"
+    assert not p.folder.exists()
+
+
+def test_early_exit_and_unrelated_hermes_results_preserve_binding(project, monkeypatch):
+    p = project
+    run = p.dispatch()
+    proc = p.bind()
+    path = p.results / (proc + ".json")
+    path.write_text(json.dumps(dict(command="cat agy_prompt_other.txt", exit_code=0)), "utf-8")
+    p.call("verify", "--building", "museum", code=2)
+    monkeypatch.setattr(ctl, "_list_live_processes", lambda: dict(
+        agy_pids=["1"], agy_cmdlines=[{"pid": "1", "cmdline": "agy -p RUN: " + run["run_id"]}], rhino_pids=[]))
+    path.write_text(json.dumps(dict(output="", exit_code=-15)), "utf-8")
+    p.call("verify", "--building", "museum", code=2)
+    assert p.building()["proc_id"] == proc and Path(run["prompt_file"]).is_file()
+
+
+def test_submission_with_missing_refs_still_requires_review_of_next_version(project):
+    p = project
+    p.write_state(p.building() | {"status": "SUBMITTED", "version_no": 1})
+    review = p.ready(p.dispatch(), DRAFT)
+    assert "next_version" in prompt(p.execute(review["review_run"]))

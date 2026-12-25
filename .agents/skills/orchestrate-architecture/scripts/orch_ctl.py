@@ -1,21 +1,8 @@
 #!/usr/bin/env python3
-"""Deterministic 1-hop orchestration controller for multi-building RhinoBeyond (`orchestrate-architecture` v4).
+"""Hermes → agy controller for orchestrate-architecture 4.1.0 (standard library, Python 3.12+).
 
-Replaces per-building LLM wrapper subagents on routine status, dispatch, binding, and post-run verification:
-  1. `status`   — Read-only snapshot joining `.orchestrate/state.json`, `scene.sqlite3` (`?mode=ro`),
-                  `antigravity-cli` session step counts, latest `produced/` PDFs & `Feedback/` files,
-                  and live `Rhino.exe` / `agy.exe` process counts in <0.5s without CLI path triggers.
-  2. `dispatch` — Concurrency-guarded, auto-rollover (`steps >= 100`), uncapped `thin` prompt builder.
-                  Writes 1-time UTF-8 prompt to native OS Temp (`C:/.../Temp/agy_prompt_*.txt`),
-                  atomically updates `state.json` (`DISPATCHING` + `progress`), and emits the exact
-                  `launch_command` for Hermes `terminal(background=true, notify=true)`.
-  3. `bind`     — Atomically binds one or more `<building>=<proc_id>` handles to `AGY_RUNNING` in `state.json`.
-  4. `verify`   — Deletes the 1-time OS Temp prompt, parses `logs/process-results/<proc_id>.json`,
-                  resolves new/rollover `agy_conversation_id` + step counts, validates the 3-line manifest
-                  and PDF existence/pages/A4 MediaBox/SHA256 against `scene.sqlite3`, writes
-                  `<NN>/verify/orch_verify_<YYYYMMDD_HHMMSS>.md`, and atomically updates `state.json`.
-
-Standard-library Python 3.12+ only.
+status reads the project, dispatch prepares one phase, bind records the Hermes
+handle and verify checks its result. Only the coordinator can request execution.
 """
 
 from __future__ import annotations
@@ -28,6 +15,8 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
+from uuid import uuid4
 import sqlite3
 import subprocess
 import sys
@@ -38,7 +27,7 @@ import zlib
 
 KST = timezone(timedelta(hours=9))
 DEFAULT_MODEL = "Gemini Neon (High)"
-DEFAULT_STEP_ROLLOVER_LIMIT = 100
+DEFAULT_STEP_ROLLOVER_LIMIT = 400
 DEFAULT_DB_BYTES_ROLLOVER_LIMIT = 14 * 1024 * 1024  # ~14 MiB trajectory DB fallback proxy
 
 SAVE_RE = re.compile(r"^\s*(?:[-*]\s*)?(?:\*\*|`)?SAVE(?:\*\*|`)?\s*:\s*(.+?)\s*$", re.IGNORECASE | re.MULTILINE)
@@ -91,7 +80,7 @@ def _default_hermes_profile_home() -> Path:
             if (p / "logs" / "process-results").exists() or (p / "skills").exists():
                 return p
     script_ancestors = Path(__file__).resolve().parents
-    if len(script_ancestors) >= 4 and script_ancestors[2].name == "skills":
+    if len(script_ancestors) >= 4 and (script_ancestors[3] / "logs/process-results").is_dir():
         return script_ancestors[3]
     local_app = os.environ.get("LOCALAPPDATA")
     if local_app:
@@ -152,6 +141,7 @@ def _query_scene_db_for_building(
         "plan_exists": False,
         "title": None,
         "latest_version_no": None,
+        "version_dir": None,
         "latest_status": None,
         "artifact_dir": None,
         "completed_summary": None,
@@ -194,6 +184,7 @@ def _query_scene_db_for_building(
                 if vrow:
                     info["latest_version_no"] = int(vrow["version_no"])
                     info["latest_status"] = vrow["status"]
+                    info["version_dir"] = vrow["artifact_dir"] or ""
                     if vrow["artifact_dir"]:
                         info["artifact_dir"] = vrow["artifact_dir"]
                     info["updated_at"] = vrow["updated_at"]
@@ -226,6 +217,131 @@ def _query_scene_db_for_building(
     return info
 
 
+def _plan_snapshot(conn: sqlite3.Connection, plan_id: str, rhino_file: str) -> dict[str, Any] | None:
+    """Get the version the worker can actually update, including the preceding handoff."""
+    rows = conn.execute(
+        "SELECT p.title, p.version_no AS current_version, v.* FROM generation_plans p "
+        "JOIN plan_versions v USING(plan_id) WHERE p.plan_id=? ORDER BY v.version_no DESC LIMIT 2",
+        (plan_id,),
+    ).fetchall()
+    if not rows or rows[0]["current_version"] != rows[0]["version_no"] or rows[0]["status"] == "completed":
+        return None
+    targets = [r[0] for r in conn.execute(
+        "SELECT file_name FROM generation_plan_files WHERE plan_id=? ORDER BY file_name", (plan_id,)
+    )]
+    if not rhino_file or Path(_norm_slash(rhino_file)).name.casefold() not in {t.casefold() for t in targets}:
+        return None
+    plan = {"rhino_file": _norm_slash(rhino_file), "targets": targets}
+    for row, key in zip(rows, ("current", "previous")):
+        item = {k: row[k] for k in (
+            "plan_id", "title", "version_no", "status", "grounding", "goal", "feedback",
+            "takeaways", "design_rationale", "artifact_dir",
+        )}
+        for field in ("input_refs", "output_refs"):
+            try:
+                refs = json.loads(row[field + "_json"] or "[]")
+            except json.JSONDecodeError:
+                return None
+            if not isinstance(refs, list) or any(not isinstance(r, str) or not r.strip() for r in refs):
+                return None
+            item[field] = refs
+        plan[key] = item
+    return plan
+
+
+def _digest(value: Any) -> str:
+    return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+def _read_result(directory: Path, proc_id: str | None) -> dict[str, Any]:
+    if not proc_id or not re.fullmatch(r"[\w-]+", proc_id):
+        return {}
+    path = directory / f"{proc_id}.json"
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return {}
+    return data if isinstance(data, dict) and data.get("id", proc_id) == proc_id else {}
+
+
+def _protected_plan(snapshot: dict[str, Any], next_draft: bool) -> str:
+    # Only the current unsubmitted version's proposal fields may change in PLAN_ONLY.
+    if next_draft:
+        return _digest(snapshot)
+    current = {k: v for k, v in snapshot["current"].items() if k not in ("grounding", "goal", "input_refs")}
+    return _digest(snapshot | {"current": current})
+
+
+def _proposal(snapshot: dict[str, Any] | None, b: dict[str, Any], output: str) -> dict[str, Any] | None:
+    """Never open the next working version just to write or revise its proposal."""
+    if not snapshot or not b.get("run_id"):
+        return None
+    if _protected_plan(snapshot, b["next_draft"]) != b.get("source_digest"):
+        return None
+    current = snapshot["current"]
+    if current["plan_id"] != b["plan_id"] or current["version_no"] != b["version_no"]:
+        return None
+    lines = [line.strip() for line in output.splitlines() if line.strip()]
+    markers = [line for line in lines if line.startswith("PLAN_READY:")]
+    if markers != [f"PLAN_READY: {b['run_id']}"]:
+        return None
+    drafts = [line.removeprefix("NEXT_PLAN:").strip() for line in lines if line.startswith("NEXT_PLAN:")]
+    summary = "\n".join(line for line in lines if not line.startswith(("PLAN_READY:", "NEXT_PLAN:")))
+    if not summary or bool(drafts) != b["next_draft"]:
+        return None
+    target = current
+    if drafts:
+        if len(drafts) != 1:
+            return None
+        try:
+            draft = json.loads(drafts[0])
+        except json.JSONDecodeError:
+            return None
+        if not isinstance(draft, dict) or not isinstance(draft.get("feedback"), str):
+            return None
+        target = {k: draft.get(k) for k in ("grounding", "goal", "input_refs")}
+        target.update(plan_id=b["plan_id"], version_no=b["version_no"] + 1, previous_feedback=draft["feedback"])
+    refs = target.get("input_refs")
+    if (not isinstance(refs, list) or not refs or any(not isinstance(r, str) or not r.strip() for r in refs)
+            or not all(isinstance(target.get(k), str) and target[k].strip() for k in ("grounding", "goal"))):
+        return None
+    return {"plan": target, "source": snapshot if drafts else snapshot.get("previous"), "worker_reply": summary}
+
+
+def _review_digest(root: Path, b: dict[str, Any], snapshot: dict[str, Any], proposal: dict[str, Any]) -> str:
+    # Track observable local changes without loading model bytes or following external URLs.
+    stamps = []
+    for ref in [*proposal["plan"]["input_refs"], *b["feedback_paths"], *b["ref_paths"], b["rhino_file"]]:
+        if "://" in ref:
+            continue
+        path = Path(_norm_slash(ref.removeprefix("file:").strip()))
+        try:
+            if not path.is_absolute():
+                path = root / "modeling" / path
+            if path.is_dir():
+                paths = sorted(p for p in path.iterdir() if p.is_file())
+            else:
+                paths = [path]
+            for p in paths:
+                stat = p.stat()
+                stamps.append((str(p), stat.st_size, stat.st_mtime_ns))
+        except (OSError, ValueError):
+            stamps.append((ref, None))
+    return _digest([snapshot, proposal, stamps, b["instruction_digest"]])
+
+
+def _review(root: Path, snapshot: dict[str, Any] | None, b: dict[str, Any], results: Path) -> dict[str, Any] | None:
+    if not snapshot or b.get("status") != "PLAN_REVIEW":
+        return None
+    output = _read_result(results, b["last_proc_id"]).get("output") or ""
+    proposal = _proposal(snapshot, b, output)
+    if proposal and _review_digest(root, b, snapshot, proposal) == b.get("review_digest"):
+        return proposal
+    return None
+
+
 def _resolve_plan_dir(
     project_root: Path,
     *,
@@ -238,17 +354,20 @@ def _resolve_plan_dir(
     candidates: list[Path] = []
 
     if db_artifact_dir:
-        norm = _norm_slash(db_artifact_dir)
-        p = Path(norm)
-        if p.is_absolute():
-            candidates.append(p)
+        # plan_versions.artifact_dir already ends in /NN, including for nested plans.
+        path = Path(_norm_slash(db_artifact_dir))
+        if ROUND_DIR_RE.fullmatch(path.name):
+            path = path.parent
+        if path.is_absolute():
+            candidates.append(path)
         else:
-            for base in (project_root, project_root / "modeling", produced_root):
-                candidates.append(base / norm)
+            candidates.extend(base / path for base in (
+                project_root / "modeling", project_root, produced_root.parent, produced_root
+            ))
 
     if last_pdf_path:
         pdf_p = Path(_norm_slash(last_pdf_path))
-        if pdf_p.parent.name and ROUND_DIR_RE.match(pdf_p.parent.name):
+        if ROUND_DIR_RE.fullmatch(pdf_p.parent.name) and not db_artifact_dir:
             candidates.append(pdf_p.parent.parent)
 
     if file_id and plan_id:
@@ -333,7 +452,7 @@ def _inspect_agy_session(
     res: dict[str, Any] = {
         "conversation_id": conversation_id,
         "exists": False,
-        "step_count": 0,
+        "step_count": None,
         "db_bytes": 0,
         "wal_active_recently": False,
         "rollover_recommended": False,
@@ -364,7 +483,8 @@ def _inspect_agy_session(
         pass
 
     res["rollover_recommended"] = (
-        res["step_count"] >= step_rollover_limit or res["db_bytes"] >= DEFAULT_DB_BYTES_ROLLOVER_LIMIT
+        res["step_count"] >= step_rollover_limit if res["step_count"] is not None
+        else res["db_bytes"] >= DEFAULT_DB_BYTES_ROLLOVER_LIMIT
     )
     return res
 
@@ -427,36 +547,26 @@ def _find_matching_new_agy_session(
     *,
     since_epoch: float,
     needles: list[str],
-) -> tuple[str | None, int]:
+) -> str | None:
     conv_dir = agy_home / "conversations"
     if not conv_dir.is_dir():
-        return None, 0
-
+        return None
     candidates = sorted(
         [p for p in conv_dir.glob("*.db") if p.is_file() and p.stat().st_mtime >= (since_epoch - 15.0)],
         key=lambda p: p.stat().st_mtime,
         reverse=True,
     )
     encoded_needles = [n.encode("utf-8") for n in needles if n]
-
     for db_path in candidates[:12]:
-        conv_id = db_path.stem
-        step_count = 0
-        matched = False
         try:
             with closing(_connect_ro_sqlite(db_path)) as conn:
-                cnt_row = conn.execute("SELECT COUNT(*) FROM steps").fetchone()
-                step_count = int(cnt_row[0]) if cnt_row else 0
                 rows = conn.execute("SELECT step_payload FROM steps ORDER BY idx ASC LIMIT 8").fetchall()
                 blob = b"\n".join(bytes(r[0]) for r in rows if r[0] is not None)
                 if any(en in blob for en in encoded_needles):
-                    matched = True
+                    return db_path.stem
         except sqlite3.Error:
             continue
-        if matched:
-            return conv_id, step_count
-
-    return None, 0
+    return None
 
 
 def _inspect_pdf_physical(pdf_path: Path) -> dict[str, Any]:
@@ -544,6 +654,11 @@ def _build_thin_prompt(
     feedback_paths: list[str],
     ref_paths: list[str],
     rollover_note: str | None,
+    run_id: str,
+    review_note: str,
+    reviewed_run: str | None,
+    next_draft: bool,
+    proposal: dict[str, Any] | None,
 ) -> str:
     plan_label = f"{plan_id}({plan_title})" if plan_title else plan_id
 
@@ -551,11 +666,12 @@ def _build_thin_prompt(
         lines = [
             "DISPATCH_MODE: thin",
             "ACTION: PLAN_COMPLETE_ONLY",
+            f"RUN: {run_id}",
             f"- 대상 건물/모델: `{building}` · `{rhino_file}`",
             f"- 완료 대상 플랜: `{plan_label}` (현재 version_no={version_no or '?'}, status={db_status or '?'})",
             "- 작업 시작 전 `rhinobeyond` 스킬(`SKILL.md` 4절 완료 게이트)을 확인하고 정확한 공개 도구명(`plan_03-set_working`, `script_04-save_document`)만 사용하라.",
             "- 완료 처리만 수행하라: `plan_03-set_working(mode=\"complete\")` 1차 호출로 `cleanup_pending`/`cleanup_audit` 대상을 확인한 뒤, 해당 플랜 전용 Layout·Detail·NamedView·ClippingPlane·임시 검토 지오메트리를 정리하고 `script_04-save_document`로 저장한 다음, 2차 `cleanup_confirmed=true` + `completed_summary` + `cleanup_note`로 완료 확정하라.",
-            "- 완료 회고 인터뷰, 후속 플랜 재작성, 범위 밖 추가 설계 변경, 백그라운드 워처(`wait_for_reply`) 등록을 하지 마라. 작업 후 Rhino GUI 창은 닫지 말고 열어 두라.",
+            "- 완료 회고 인터뷰, 후속 플랜 재작성, 범위 밖 추가 설계 변경, 백그라운드 워처(`wait_for_reply`) 등록을 하지 마라. 저장 후 창 정리는 rhinobeyond의 문서 연결과 복구 지침을 따른다.",
         ]
         if instruction.strip():
             lines.extend(["", "[사용자 추가 지시 원문]", instruction.strip()])
@@ -570,52 +686,86 @@ def _build_thin_prompt(
         )
         return "\n".join(lines) + "\n"
 
+    phase = {"plan": "PLAN_ONLY", "execute": "EXECUTE", "chores": "CHORES_ONLY"}[action]
     lines = [
         "DISPATCH_MODE: thin",
-        "- 착수 전 `rhinobeyond` 스킬(`SKILL.md`)과 과업에 해당하는 `references/*.md`를 읽고, `context_01-get_policy`(`basic`·`script_preset`·`rhinocode`)의 전용 MCP 도구(하이픈 공개명)를 `script_02-run_rhino`보다 우선 사용하라.",
-        "- 기본 용지는 `A4`이며(사용자가 명시 요청한 경우에만 `A3`), PDF·시트 검수는 `capture_05-zoom_image` 단계별 픽셀 확인을 사용하고, `<NN>/Feedback/` 폴더에는 이전 회차나 타 폴더의 피드백 파일 사본을 절대 복사·보관하지 마라(사용자 마크업 수신 전용).",
-        "",
-        "[대상 플랜 및 모델]",
-        f"- 건물 슬러그: `{building}`",
-        f"- 활성 모델(`.3dm`): `{rhino_file}`",
-        f"- 활성 플랜: `{plan_label}` (DB version_no={version_no or '?'}, status={db_status or '?'})",
-        "- 세부 목표·기준선·직전 회차 맥락은 `plan_05-get`으로 DB에서 직접 조회하고 모델을 실측해 판단하라.",
+        f"ACTION: {phase}",
+        f"RUN: {run_id}",
+        f"대상 건물 {building} · 활성 모델 {rhino_file}",
     ]
-    if rollover_note:
-        lines.append(f"- 세션 롤오버 복원: {rollover_note}")
-
-    lines.extend(
-        [
-            "",
-            "[익환 지시 원문 — 변형·누락 없이 반영]",
-            instruction.strip(),
-        ]
-    )
-
+    if plan_id:
+        lines.extend([
+            f"대상 Plan {plan_label} (DB V{version_no}, {db_status})",
+            "rhinobeyond/SKILL.md에서 이번 단계에 해당하는 지침을 읽는다. "
+            "plan_05-get tool로 대상·회차·선행 근거와 피드백을 직접 확인한다. 워처를 등록하지 않는다.",
+        ])
+    else:
+        lines.append("활성 Plan이 없는 독립 정리다. rhinobeyond/SKILL.md를 읽고 지정 모델만 다룬다. "
+                     "Plan을 만들거나 다른 회차에 연결하지 않는다. 워처를 등록하지 않는다.")
+    if action == "plan":
+        lines.extend([
+            "이번 파견은 구상만 한다. 원문에 실행이나 단순 정리가 있어도 이번에는 구분해 계획에만 담는다.",
+            "rhinobeyond/references/defining-goal.md를 읽고 원본과 현황을 조사·실측한다. "
+            "plan_03-set_working tool의 모든 모드, 모델·시트·참조 변경, 저장·출력·창 종료는 금지한다.",
+        ])
+        if next_draft:
+            lines.extend([
+                "이미 제출한 회차를 수정하거나 다음 회차를 열지 않는다. 다음 회차 구상은 응답에만 작성한다.",
+                "대상과 제출본을 재조회하고 아래 형식으로 실제 내용을 담아 한 줄 JSON으로 반환한다. "
+                "feedback은 직전 제출에 대한 사용자 지적만 기록한다. 기존 지적을 보존하고 없으면 빈 문자열을 쓴다.",
+                'NEXT_PLAN: {"grounding":"현황과 근거","goal":"작업 범위 및 완료 기준","input_refs":["근거 경로"],"feedback":""}',
+            ])
+        else:
+            lines.append("지정한 현 회차에서만 plan_12-update tool로 grounding·goal·input_refs를 작성 또는 보완하고 "
+                         "plan_05-get tool로 다시 읽는다. 사용자 Feedback과 기존 결과는 보존한다.")
+    elif action == "execute":
+        lines.append(f"총괄이 검토한 구상 {reviewed_run}을 별도로 실행한다. "
+                     "원문·근거·회차가 달라졌으면 변경 전에 총괄에 돌려보낸다.")
+        if next_draft:
+            lines.extend([
+                "이제 plan_03-set_working tool의 next_version으로 직전 제출의 사용자 feedback을 보존·반영하고 "
+                "새 회차를 한 번만 연다. plan_12-update tool로 검토한 구상을 기록하고 plan_05-get tool로 대조한다.",
+                json.dumps(proposal["plan"], ensure_ascii=False),
+            ])
+        else:
+            lines.append("검토한 현 회차를 start로 바인딩한다. 다음 회차를 열지 않는다.")
+    else:
+        lines.append("대상과 해법이 확정된 독립 정리만 수행한다. 설계 선택이 필요하면 어떤 변경도 하기 전에 "
+                     "STATUS: NEEDS_PLAN 과 이유를 총괄에 반환한다.")
+    if rollover_note and plan_id:
+        lines.append(f"세션 교체 후 인계 · {rollover_note}")
+    lines.extend(["", "[익환 지시 원문 · 적용 범위는 이번 ACTION에 한정]", instruction])
+    if review_note:
+        lines.extend(["", "[총괄의 검토 의견과 이번 지시 · 사용자 Feedback에 기록하지 않음]", review_note])
+    if proposal:
+        lines.extend(["[검토 대상인 직전 구상 요약 · 총괄 지시와 구별]", proposal["worker_reply"]])
+    if proposal and action == "plan" and next_draft:
+        lines.extend(["[직전 구상 초안 · 같은 회차 보완]", json.dumps(proposal["plan"], ensure_ascii=False)])
     if feedback_paths:
-        lines.append("")
-        lines.append("[피드백 원본 경로 — 파일명 자체의 지시 여부 포함 원본 직접 판독]")
-        for fp in feedback_paths:
-            lines.append(f"- `{fp}`")
-
+        lines.extend(["[피드백 원본 · 파일명과 표시 위치도 직접 판독]", *feedback_paths])
     if ref_paths:
-        lines.append("")
-        lines.append("[추가 참조 경로]")
-        for rp in ref_paths:
-            lines.append(f"- `{rp}`")
-
-    lines.extend(
-        [
-            "",
-            "[출력 및 종료 불변식]",
-            "- 최종 답변 최상단 3줄을 아래 manifest 형식으로 고정 출력하라:",
-            "  SAVE: OK | ERR(<사유>)",
-            "  SHEETS: <N>매 · <PlanSection|ClippingView|Mixed> · A4 · <대상 플랜 시트만 포함 여부>",
-            "  PDF: <검증 완료된 제출 PDF 절대경로>",
-            "- 손글씨·화살표 피드백이 크롭 포함 2회 시도 후에도 판독 불가하거나 모달/잠금 등 사용자 조치가 필요하면 추측하지 말고 `STATUS: BLOCKED_USER`와 정확한 파일명·사유를 즉시 반환하라.",
-            "- `-p` 실행에서 백그라운드 워처(`wait_for_reply` 등)를 걸지 말고, `script_04-save_document` 저장 후 Rhino GUI 창을 열어 둔 채 종료하라.",
-        ]
-    )
+        lines.extend(["[추가 참조 경로]", *ref_paths])
+    lines.extend(["", "손글씨·화살표를 크롭 포함 2회 시도해도 판독하지 못하거나 사용자 조치가 필요하면 "
+                  "STATUS: BLOCKED_USER 와 위치·이유를 반환한다."])
+    if action == "plan":
+        lines.extend([
+            "확인한 출처와 관찰, 제안과 반론, 검증할 장면·도면, 미결 선택을 총괄에게 돌려주고 종료한다. "
+            "같은 대화에서도 별도 EXECUTE 파견 전에는 실행하지 않는다.",
+            f"구상을 작성·재확인했다면 마지막에 아래 한 줄을 그대로 쓴다. 차단 시에는 쓰지 않는다.\nPLAN_READY: {run_id}",
+        ])
+    else:
+        lines.append("실행·실측 검증 후 script_04-save_document tool로 저장한다. 창은 rhinobeyond의 정리 규칙을 따른다.")
+        if action == "chores":
+            lines.append(f"PDF 제출 지시가 없으면 수정과 검증 결과, SAVE: OK 및 CHORES_DONE: {run_id} 를 "
+                         "각각 별도 줄에 쓰고 종료한다. 이전 제출을 재사용하지 않는다.")
+        lines.extend([
+            "PDF 제출 시 이번 회차에 새로 출력한다. 기본 A4, 사용자 지정 시에만 A3를 쓴다. "
+            "rhinobeyond의 검수·제출 절차와 references/defining-goal.md의 기록 기준을 따른다. "
+            "Feedback/에는 사본을 두지 않는다. 보고 첫 세 줄은 다음과 같다.",
+            "SAVE: OK | ERR(<사유>)",
+            "SHEETS: <N>매 · <PlanSection|ClippingView|Mixed> · A4 · <대상 플랜 시트만 포함 여부>",
+            "PDF: <검증 완료된 제출 PDF 절대경로>",
+        ])
     return "\n".join(lines) + "\n"
 
 
@@ -684,6 +834,7 @@ def cmd_status(args: argparse.Namespace) -> int:
                 "plan_title": title,
                 "rhino_file": _norm_slash(rhino_file) if rhino_file else None,
                 "orchestrate_status": b.get("status"),
+                "expected_action": b.get("expected_action"),
                 "db_version_no": db_info.get("latest_version_no") or b.get("version_no"),
                 "db_status": db_info.get("latest_status"),
                 "proc_id": proc_id,
@@ -696,6 +847,15 @@ def cmd_status(args: argparse.Namespace) -> int:
                 "db_pending_candidates_do_not_start": db_info.get("db_pending_candidates_do_not_start", []),
                 "warnings": warnings,
             }
+            if b.get("status") == "PLAN_REVIEW":
+                snapshot = _plan_snapshot(db_conn, plan_id, rhino_file) if db_conn else None
+                proposal = _review(project_root, snapshot, b, proc_results_dir)
+                if proposal:
+                    report_buildings[slug]["review_run"] = b["run_id"]
+                    if args.building:
+                        report_buildings[slug]["proposal"] = proposal
+                else:
+                    warnings.append("PLAN_REVIEW_STALE")
     finally:
         if db_conn is not None:
             db_conn.close()
@@ -755,11 +915,17 @@ def cmd_dispatch(args: argparse.Namespace) -> int:
         instruction = Path(_norm_slash(args.instruction_file)).read_text(encoding="utf-8").strip()
     elif args.instruction is not None:
         instruction = args.instruction.strip()
-    else:
+    elif args.action != "complete":
         instruction = sys.stdin.read().strip()
 
-    if args.action == "work" and not instruction:
-        print("Error: non-empty --instruction or --instruction-file is required for work dispatch.", file=sys.stderr)
+    if args.review_note and args.action not in ("plan", "execute"):
+        print("Error: --review-note is for planning and execution only.", file=sys.stderr)
+        return 2
+    if args.action != "complete" and not instruction:
+        print("Error: non-empty --instruction or --instruction-file is required.", file=sys.stderr)
+        return 2
+    if args.reviewed_run and args.action != "execute":
+        print("Error: --reviewed-run is only valid for execute.", file=sys.stderr)
         return 2
 
     scene_db = _resolve_scene_db(project_root, state)
@@ -769,17 +935,35 @@ def cmd_dispatch(args: argparse.Namespace) -> int:
 
     prev_plan_id = b.get("plan_id")
     plan_id = (args.plan_id or prev_plan_id or "").strip()
-    if not plan_id:
+    if args.action == "chores" and not b.get("rhino_file"):
+        print("Error: independent chores need a target model.", file=sys.stderr)
+        return 2
+    if not plan_id and args.action != "chores":
         print(f"Error: building {slug!r} has no active plan_id; pass --plan-id.", file=sys.stderr)
         return 2
-    plan_changed = bool(prev_plan_id and plan_id != prev_plan_id)
+    plan_changed = plan_id != (prev_plan_id or "")
 
     db_info: dict[str, Any] = {}
+    snapshot = None
     if scene_db.is_file():
         with closing(_connect_ro_sqlite(scene_db)) as conn:
             db_info = _query_scene_db_for_building(conn, plan_id=plan_id, rhino_file=b.get("rhino_file"))
+            if args.action in ("plan", "execute") and db_info.get("plan_exists"):
+                snapshot = _plan_snapshot(conn, plan_id, b.get("rhino_file"))
+    if args.action in ("plan", "execute") and not snapshot:
+        print("PLAN_TARGET_REQUIRED: check active Plan, version and registered model.", file=sys.stderr)
+        return 2
 
-    plan_title = (args.plan_title or db_info.get("title") or (b.get("plan_title") if not plan_changed else "") or "").strip()
+    proposal = None if plan_changed else _review(project_root, snapshot, b, proc_results_dir)
+    if args.action == "execute":
+        if not args.reviewed_run or args.reviewed_run != b.get("run_id") or not args.review_note.strip():
+            print("PLAN_REVIEW_REQUIRED: supply --reviewed-run and explicit --review-note.", file=sys.stderr)
+            return 2
+        if not proposal or _digest(instruction) != b.get("instruction_digest"):
+            print("PLAN_REVIEW_STALE: dispatch plan for these instructions first.", file=sys.stderr)
+            return 2
+
+    plan_title = (db_info.get("title") or args.plan_title or (b.get("plan_title") if not plan_changed else "") or "").strip()
     rhino_file = _norm_slash(b.get("rhino_file") or "")
     version_no = db_info.get("latest_version_no") or (b.get("version_no") if not plan_changed else 1)
     db_status = db_info.get("latest_status")
@@ -791,22 +975,9 @@ def cmd_dispatch(args: argparse.Namespace) -> int:
     agy_info = _inspect_agy_session(agy_home, existing_agy_id, step_rollover_limit=args.step_rollover_limit)
 
     if not args.force:
-        if b.get("status") == "AGY_RUNNING" and existing_proc:
-            proc_done = (proc_results_dir / f"{existing_proc}.json").is_file()
-            if not proc_done and live_procs["agy_pids"]:
-                print(
-                    json.dumps(
-                        {
-                            "error": "ERR_CONCURRENT_BUILDING_RUN",
-                            "building": slug,
-                            "active_proc_id": existing_proc,
-                            "message": f"{slug} already has AGY_RUNNING ({existing_proc}) without completion JSON while agy.exe is active.",
-                        },
-                        ensure_ascii=False,
-                    ),
-                    file=sys.stderr,
-                )
-                return 2
+        if b.get("status") in {"DISPATCHING", "AGY_RUNNING"}:
+            print(f"ERR_CONCURRENT_BUILDING_RUN: {slug} ({existing_proc}), verify before redispatch.", file=sys.stderr)
+            return 2
         if existing_agy_id:
             colliding_pids = [
                 item["pid"]
@@ -822,7 +993,7 @@ def cmd_dispatch(args: argparse.Namespace) -> int:
                             "agy_conversation_id": existing_agy_id,
                             "colliding_pids": colliding_pids,
                             "wal_active_recently": agy_info["wal_active_recently"],
-                            "message": f"agy conversation {existing_agy_id} is currently active in another process; wait or kill before dispatching.",
+                            "message": f"agy conversation {existing_agy_id} is active. Wait before dispatching.",
                         },
                         ensure_ascii=False,
                     ),
@@ -830,7 +1001,7 @@ def cmd_dispatch(args: argparse.Namespace) -> int:
                 )
                 return 2
 
-    # 2. Session continuity & automatic rollover (`3-1` policy)
+    # 2. Session continuity and automatic rollover
     resume_agy_id: str | None = existing_agy_id
     rollover_triggered = False
     rollover_note: str | None = None
@@ -841,39 +1012,52 @@ def cmd_dispatch(args: argparse.Namespace) -> int:
         resume_agy_id = None
     elif (
         resume_agy_id
-        and args.action == "work"
+        and args.action != "complete"
         and not args.no_rollover
         and agy_info["rollover_recommended"]
     ):
         rollover_triggered = True
-        old_steps = agy_info["step_count"]
+        count = agy_info["step_count"]
+        reason = f"{count} steps ≥ {args.step_rollover_limit}" if count is not None else "스텝 계측 불가, DB ≥ 14 MiB"
         rollover_note = (
-            f"직전 agy 세션(`{resume_agy_id}`, `{old_steps}` steps)이 장기 컨텍스트 재독취 임계치"
-            f"(`{args.step_rollover_limit}` steps)를 넘어 새 세션으로 롤오버되었다. "
-            f"`plan_05-get(plan_id=\"{plan_id}\")`으로 직전 회차의 `goal`·`grounding`·`takeaways`·`output_refs`·`feedback`을 먼저 읽어 기준선을 이어받아라."
+            f"직전 세션 {resume_agy_id} ({reason}). plan_05-get tool로 현 회차와 직전 회차의 목표·현황·"
+            "입출력 근거·설계 판단·사용자 피드백을 다시 읽고 원문과 총괄 지시를 대조한다."
         )
         resume_agy_id = None
 
     # 3. Optional auto-discovery of latest round Feedback/ paths (never OCRs)
     feedback_paths = [_norm_slash(p) for p in (args.feedback or []) if str(p).strip()]
-    if args.auto_feedback and not feedback_paths and args.action == "work":
-        plan_dir = _resolve_plan_dir(
-            project_root,
-            file_id=b.get("file_id") or db_info.get("file_id"),
-            plan_id=plan_id,
-            db_artifact_dir=db_info.get("artifact_dir"),
-            last_pdf_path=b.get("last_pdf_path"),
-        )
-        disk_info = _scan_round_dirs(plan_dir)
-        for fb in disk_info.get("feedback_files", []):
-            feedback_paths.append(fb["path"])
-
+    plan_dir = _resolve_plan_dir(
+        project_root, file_id=b.get("file_id") or db_info.get("file_id"), plan_id=plan_id,
+        db_artifact_dir=db_info.get("artifact_dir"), last_pdf_path=None if plan_changed else b.get("last_pdf_path"),
+    )
+    disk_info = _scan_round_dirs(plan_dir)
+    if args.auto_feedback and not feedback_paths and args.action != "complete" and plan_id:
+        feedback_paths = [fb["path"] for fb in disk_info["feedback_files"]]
     ref_paths = [_norm_slash(p) for p in (args.ref or []) if str(p).strip()]
+    if proposal and (args.action == "execute" or args.review_note):
+        feedback_paths = feedback_paths or b["feedback_paths"]
+        ref_paths = ref_paths or b["ref_paths"]
+        if args.action == "execute" and (feedback_paths != b["feedback_paths"] or ref_paths != b["ref_paths"]):
+            print("PLAN_REVIEW_STALE: new feedback or references require planning.", file=sys.stderr)
+            return 2
+    # A previous SUBMITTED flag is consumed by dispatch. Carry that evidence through
+    # review even if an older project omitted output_refs or moved its PDF.
+    reviewed_submission = b.get("next_draft") and b.get("expected_action") == "plan"
+    next_draft = bool(snapshot and (
+        db_info.get("output_refs")
+        or (disk_info["latest_round"] == f"{version_no:02d}" and plan_dir and any((plan_dir / f"{version_no:02d}").glob("*.pdf")))
+        or (not plan_changed and b.get("version_no") == version_no
+            and (b.get("status") == "SUBMITTED" or reviewed_submission))
+    ))
+    if args.action == "execute" and next_draft != b.get("next_draft"):
+        print("PLAN_REVIEW_STALE: submission changed.", file=sys.stderr)
+        return 2
 
-    # 4. Write uncapped `thin` prompt to native OS temp directory (`C:/Users/.../AppData/Local/Temp`)
-    ts_tag = _now_kst().strftime("%Y%m%d_%H%M%S")
+    # 4. Build one phase-specific prompt.
+    run_id = uuid4().hex
     temp_dir = Path(tempfile.gettempdir()).resolve()
-    prompt_path = temp_dir / f"agy_prompt_{slug}_{ts_tag}.txt"
+    prompt_path = temp_dir / f"agy_prompt_{run_id}.txt"
     prompt_text = _build_thin_prompt(
         action=args.action,
         building=slug,
@@ -886,18 +1070,22 @@ def cmd_dispatch(args: argparse.Namespace) -> int:
         feedback_paths=feedback_paths,
         ref_paths=ref_paths,
         rollover_note=rollover_note,
+        run_id=run_id,
+        review_note=args.review_note.strip(),
+        reviewed_run=args.reviewed_run,
+        next_draft=next_draft,
+        proposal=proposal,
     )
     prompt_path.write_text(prompt_text, encoding="utf-8", newline="\n")
     norm_prompt_path = _norm_slash(prompt_path)
     norm_project_root = _norm_slash(project_root)
 
-    conv_flag = f"--conversation {resume_agy_id} " if resume_agy_id else ""
-    model_name = args.model or DEFAULT_MODEL
+    conv_flag = f"--conversation {shlex.quote(resume_agy_id)} " if resume_agy_id else ""
     launch_command = (
-        f'PROMPT_FILE="{norm_prompt_path}"; '
-        f'cd "{norm_project_root}" && '
+        f'PROMPT_FILE={shlex.quote(norm_prompt_path)}; '
+        f'cd {shlex.quote(norm_project_root)} && '
         f'env -u PYTHONPATH agy {conv_flag}-p "$(cat "$PROMPT_FILE")" '
-        f"--model '{model_name}' --dangerously-skip-permissions"
+        f"--model {shlex.quote(args.model or DEFAULT_MODEL)} --dangerously-skip-permissions"
     )
 
     # 5. Immediate atomic `state.json` update (`DISPATCHING` + `progress`)
@@ -906,9 +1094,20 @@ def cmd_dispatch(args: argparse.Namespace) -> int:
         state["active_coordinator_session"] = args.coordinator_session
     state["updated_at"] = now_iso
 
+    if plan_changed:
+        b["last_pdf_path"] = None
+        b["last_verify_log"] = None
+    b.pop("review_digest", None)
+    b.pop("source_digest", None)
+    if args.action == "plan":
+        b["source_digest"] = _protected_plan(snapshot, next_draft)
+    b["next_draft"] = next_draft
+    b["run_id"] = run_id
+    b["instruction_digest"] = _digest(instruction)
+    b["feedback_paths"] = feedback_paths
+    b["ref_paths"] = ref_paths
     b["plan_id"] = plan_id
-    if plan_title:
-        b["plan_title"] = plan_title
+    b["plan_title"] = plan_title
     if db_info.get("file_id") and not b.get("file_id"):
         b["file_id"] = db_info["file_id"]
     if version_no:
@@ -935,6 +1134,10 @@ def cmd_dispatch(args: argparse.Namespace) -> int:
         f"{args.action} 파견 ({plan_id}): {short_instr or '완료 정리'}"
         + (f" [롤오버: {existing_agy_id[:8]}->new]" if rollover_triggered and existing_agy_id else "")
     ]
+    if args.reviewed_run:
+        wrapper_entry.append(f"총괄 검토 후 실행 ({args.reviewed_run})")
+    elif args.review_note:
+        wrapper_entry.append("총괄 보완 요청")
     if feedback_paths:
         wrapper_entry.append(f"피드백 경로 전달 ({len(feedback_paths)}건)")
     progress.append({"wrapper": wrapper_entry, "cli": []})
@@ -947,6 +1150,7 @@ def cmd_dispatch(args: argparse.Namespace) -> int:
         "building": slug,
         "plan_label": f"{plan_id}({plan_title})" if plan_title else plan_id,
         "action": args.action,
+        "run_id": run_id,
         "dispatch_mode": "thin",
         "resume_agy_conversation_id": resume_agy_id,
         "rollover_triggered": rollover_triggered,
@@ -957,7 +1161,7 @@ def cmd_dispatch(args: argparse.Namespace) -> int:
         "launch_command": launch_command,
         "next_step": (
             f"Run launch_command via Hermes terminal(workdir='{norm_project_root}', background=true, notify=true), "
-            f"then immediately run: orch_ctl.py bind --project-root \"{norm_project_root}\" --bind {slug}=<proc_id>"
+            f"then immediately run: orch_ctl.py --project-root \"{norm_project_root}\" bind --bind {slug}=<proc_id>"
         ),
     }
     print(json.dumps(out, indent=2, ensure_ascii=False))
@@ -990,6 +1194,10 @@ def cmd_bind(args: argparse.Namespace) -> int:
             print(f"Error: unknown building slug {slug!r}", file=sys.stderr)
             return 2
         b = buildings_cfg[slug]
+        if (b.get("status") != "DISPATCHING" or not re.fullmatch(r"[\w-]+", proc_id)
+                or any(proc_id in (item.get("proc_id"), item.get("last_proc_id")) for item in buildings_cfg.values())):
+            print(f"Invalid or duplicate binding: {slug}={proc_id}", file=sys.stderr)
+            return 2
         b["status"] = "AGY_RUNNING"
         b["proc_id"] = proc_id
         bound.append({"building": slug, "proc_id": proc_id, "status": "AGY_RUNNING"})
@@ -1010,53 +1218,55 @@ def cmd_verify(args: argparse.Namespace) -> int:
         return 2
 
     b = buildings_cfg[slug]
-    proc_id = (args.proc_id or b.get("proc_id") or b.get("last_proc_id") or "").strip() or None
+    proc_id = b.get("proc_id")
+    if b.get("status") != "AGY_RUNNING" or not proc_id or (args.proc_id and args.proc_id != proc_id):
+        print("No matching active binding. Check status and bind the correct proc_id.", file=sys.stderr)
+        return 2
     expected_action = b.get("expected_action") or "work"
     plan_id = b.get("plan_id") or ""
     rhino_file = b.get("rhino_file") or ""
-
+    run_id = b.get("run_id")
+    planning = expected_action == "plan"
     agy_home = Path(_norm_slash(args.agy_home)) if args.agy_home else _default_agy_cli_home()
     hermes_home = Path(_norm_slash(args.hermes_home)) if args.hermes_home else _default_hermes_profile_home()
-    proc_results_dir = hermes_home / "logs" / "process-results"
+    proc_data = _read_result(hermes_home / "logs" / "process-results", proc_id)
+    exit_code = proc_data.get("exit_code")
+    output_text = str(proc_data.get("output") or "")
+    dispatched = float(b.get("dispatched_epoch") or 0)
+    started_at = float(proc_data.get("started_at") or dispatched)
+    command = str(proc_data.get("command") or "")
+    unrelated = run_id and "agy_prompt_" in command and f"agy_prompt_{run_id}.txt" not in command
+    if exit_code is None or started_at + 1 < dispatched or unrelated:
+        print(f"PROCESS_RESULT_NOT_READY_OR_STALE: {proc_id}. Keep the binding and check Hermes.", file=sys.stderr)
+        return 2
 
-    # 1. Immediately delete 1-time OS temp prompt file (never copy to brief/)
-    temp_prompt = b.get("temp_prompt_file")
+    agy_id = args.agy_id or b.get("agy_conversation_id")
+    if not agy_id:
+        needles = [run_id] if run_id else [plan_id, Path(_norm_slash(rhino_file)).name]
+        agy_id = _find_matching_new_agy_session(agy_home, since_epoch=started_at, needles=needles)
+    session = _inspect_agy_session(agy_home, agy_id, step_rollover_limit=args.step_rollover_limit)
+    step_count = session["step_count"]
+    live_procs = _list_live_processes()
+    if any((agy_id and agy_id.lower() in item["cmdline"].lower()) or (run_id and run_id in item["cmdline"])
+           for item in live_procs["agy_cmdlines"]):
+        print("AGY_STILL_RUNNING: wait for the worker to exit before verification.", file=sys.stderr)
+        return 2
+
     temp_deleted = False
-    if temp_prompt:
-        tp = Path(_norm_slash(temp_prompt))
-        if tp.is_file():
+    if b.get("temp_prompt_file"):
+        tp = Path(_norm_slash(b["temp_prompt_file"])).resolve()
+        if tp.parent == Path(tempfile.gettempdir()).resolve() and tp.match("agy_prompt_*.txt") and tp.is_file():
             tp.unlink(missing_ok=True)
             temp_deleted = True
 
-    # 2. Parse Hermes background process output JSON
-    proc_data: dict[str, Any] = {}
-    if proc_id:
-        pfile = proc_results_dir / f"{proc_id}.json"
-        if pfile.is_file():
-            proc_data = json.loads(pfile.read_text(encoding="utf-8"))
-
-    exit_code = proc_data.get("exit_code")
-    output_text = str(proc_data.get("output") or "")
-    started_at = float(proc_data.get("started_at") or b.get("dispatched_epoch") or (_now_kst().timestamp() - 3600.0))
-
-    # 3. Resolve agy_conversation_id & step count
-    agy_id = args.agy_id or b.get("agy_conversation_id")
-    step_count = 0
-    if agy_id:
-        s_info = _inspect_agy_session(agy_home, agy_id)
-        step_count = s_info["step_count"]
-    else:
-        needles = [plan_id, Path(_norm_slash(rhino_file)).name]
-        if temp_prompt:
-            needles.append(Path(_norm_slash(temp_prompt)).name)
-        agy_id, step_count = _find_matching_new_agy_session(agy_home, since_epoch=started_at, needles=needles)
-
-    # 4. Query `scene.sqlite3` (`?mode=ro`)
+    snapshot = None
     scene_db = _resolve_scene_db(project_root, state)
     db_info: dict[str, Any] = {}
     if scene_db.is_file():
         with closing(_connect_ro_sqlite(scene_db)) as conn:
             db_info = _query_scene_db_for_building(conn, plan_id=plan_id, rhino_file=rhino_file)
+            if planning and db_info.get("plan_exists"):
+                snapshot = _plan_snapshot(conn, plan_id, rhino_file)
 
     plan_title = db_info.get("title") or b.get("plan_title") or ""
     version_no = db_info.get("latest_version_no") or b.get("version_no") or 1
@@ -1083,45 +1293,65 @@ def cmd_verify(args: argparse.Namespace) -> int:
         file_id=b.get("file_id") or db_info.get("file_id"),
         plan_id=plan_id,
         db_artifact_dir=db_info.get("artifact_dir"),
-        last_pdf_path=pdf_val or b.get("last_pdf_path"),
+        last_pdf_path=b.get("last_pdf_path"),
     )
     disk_info = _scan_round_dirs(plan_dir)
 
     discrepancies: list[str] = []
-    target_pdf_str = pdf_val
-    if not target_pdf_str and expected_action == "work":
+    proposal = _proposal(snapshot, b, output_text) if planning else None
+    lines = [line.strip() for line in output_text.splitlines() if line.strip()]
+    chores_done = (expected_action == "chores" and run_id and not m_pdf and not m_sheets
+                   and save_val == "OK" and f"CHORES_DONE: {run_id}" in lines
+                   and any(not line.startswith(("SAVE:", "CHORES_DONE:")) for line in lines))
+    blocked = explicit_status in ("BLOCKED_USER", "NEEDS_PLAN")
+    submission = expected_action in ("execute", "work", "chores") and not chores_done and not blocked
+    target_pdf_str = pdf_val if submission else None
+    if submission and not target_pdf_str:
         discrepancies.append("MISSING_MANIFEST_PDF_LINE")
-        if disk_info.get("latest_pdf_on_disk"):
-            target_pdf_str = disk_info["latest_pdf_on_disk"]
+        if expected_action == "work":
+            target_pdf_str = disk_info.get("latest_pdf_on_disk")
 
-    pdf_audit = _inspect_pdf_physical(Path(target_pdf_str)) if target_pdf_str else {"exists": False}
-
-    if expected_action == "work":
+    version_dir = db_info.get("version_dir")
+    round_dir = None
+    if version_dir and Path(_norm_slash(version_dir)).name == f"{version_no:02d}":
+        round_dir = project_root / "modeling" / _norm_slash(version_dir)
+    pdf_audit = {"exists": False}
+    produced = (project_root / "modeling" / ".almond" / "produced").resolve()
+    if target_pdf_str:
+        pdf = Path(target_pdf_str)
+        if expected_action != "work" and (
+            not pdf.is_absolute() or pdf.suffix.lower() != ".pdf" or not round_dir
+            or not pdf.resolve().is_relative_to(produced) or pdf.resolve().parent != round_dir.resolve()
+        ):
+            discrepancies.append("PDF_OUTSIDE_CURRENT_ROUND")
+        else:
+            pdf_audit = _inspect_pdf_physical(pdf)
+    if submission:
         if not save_val:
             discrepancies.append("MISSING_MANIFEST_SAVE_LINE")
-        elif not save_val.upper().startswith("OK"):
+        elif save_val.upper() != "OK":
             discrepancies.append(f"SAVE_NOT_OK: {save_val}")
         if not sheets_val:
             discrepancies.append("MISSING_MANIFEST_SHEETS_LINE")
         if not pdf_audit.get("exists"):
             discrepancies.append(f"PDF_NOT_FOUND_ON_DISK: {target_pdf_str}")
         else:
-            if sheets_val:
-                m_cnt = SHEET_COUNT_RE.search(sheets_val)
-                if m_cnt and pdf_audit.get("page_count") is not None:
-                    declared_pages = int(m_cnt.group(1))
-                    if declared_pages != pdf_audit["page_count"]:
-                        discrepancies.append(
-                            f"PAGE_COUNT_MISMATCH: declared {declared_pages} != actual {pdf_audit['page_count']}"
-                        )
-            if pdf_audit.get("all_a4") is False and "A3" not in (sheets_val or "").upper():
-                discrepancies.append(f"NON_A4_MEDIABOX_DETECTED: {pdf_audit.get('paper_sizes')}")
-            if target_pdf_str and db_output_refs:
-                pdf_name = Path(target_pdf_str).name.lower()
-                if not any(pdf_name in ref.lower() for ref in db_output_refs):
-                    discrepancies.append(f"DB_OUTPUT_REFS_NOT_UPDATED_WITH_PDF: {Path(target_pdf_str).name}")
-                if any("modeling/.almond/" in ref.replace("\\", "/").lower() for ref in db_output_refs):
-                    discrepancies.append("DB_OUTPUT_REFS_HAS_REDUNDANT_MODELING_PREFIX (`modeling/.almond/...`)")
+            match = SHEET_COUNT_RE.search(sheets_val or "")
+            if not match or not pdf_audit["page_count"] or int(match.group(1)) != pdf_audit["page_count"]:
+                discrepancies.append(f"PAGE_COUNT_MISMATCH: {sheets_val} vs {pdf_audit['page_count']}")
+            paper = "A3" if "A3" in (sheets_val or "").upper() else "A4"
+            if pdf_audit["paper_sizes"] != [paper]:
+                discrepancies.append(f"NON_{paper}_MEDIABOX_DETECTED: {pdf_audit['paper_sizes']}")
+            if pdf.stat().st_mtime < dispatched:
+                discrepancies.append("PDF_PREDATES_DISPATCH")
+            refs = [_norm_slash(ref.removeprefix("file:").strip()) for ref in db_output_refs]
+            if not any((project_root / "modeling" / ref).resolve() == pdf.resolve()
+                       for ref in refs if ref.lower().endswith(".pdf") and "://" not in ref):
+                discrepancies.append(f"DB_OUTPUT_REFS_NOT_UPDATED_WITH_PDF: {pdf.name}")
+            if any(ref.lower().startswith("modeling/.almond/") for ref in refs):
+                discrepancies.append("DB_OUTPUT_REFS_HAS_REDUNDANT_MODELING_PREFIX")
+            if expected_action == "execute" and version_no != b["version_no"] + int(b["next_draft"]):
+                discrepancies.append("UNREVIEWED_VERSION")
 
         if plan_dir and disk_info.get("latest_round"):
             rdir = plan_dir / str(disk_info["latest_round"])
@@ -1138,48 +1368,46 @@ def cmd_verify(args: argparse.Namespace) -> int:
                             f"FEEDBACK_INBOX_WRITTEN_DURING_RUN ({_norm_slash(fb_dir)}): {polluted}"
                         )
 
-    live_procs = _list_live_processes()
-    rhino_alive = len(live_procs["rhino_pids"]) > 0
-    if os.name == "nt" and not rhino_alive:
-        discrepancies.append("RHINO_GUI_NOT_RUNNING (reopen via connect_03-start_session if needed)")
-
-    if explicit_status == "BLOCKED_USER" or "STATUS: BLOCKED_USER" in output_text:
-        final_status = "BLOCKED_USER"
-    elif proc_id and not proc_data:
-        final_status = "FAILED"
-        discrepancies.append(f"PROCESS_RESULT_JSON_NOT_FOUND: {proc_id}")
-    elif exit_code not in (0, None):
+    rhino_alive = bool(live_procs["rhino_pids"])
+    if blocked:
+        final_status = explicit_status
+    elif exit_code != 0:
         final_status = "FAILED"
         discrepancies.append(f"NON_ZERO_EXIT_CODE: {exit_code}")
+    elif planning:
+        if not proposal or m_pdf or m_sheets or m_save:
+            final_status = "FAILED"
+            discrepancies.append("EXPECTED_PLAN_ONLY_RESPONSE_WITH_GROUNDING_GOAL_AND_INPUT_REFS")
+        else:
+            final_status = "PLAN_REVIEW"
+            b["review_digest"] = _review_digest(project_root, b, snapshot, proposal)
+    elif chores_done:
+        final_status = "CHORES_DONE"
     elif expected_action == "complete":
-        if db_status == "completed":
+        if db_status == "completed" and (not run_id or (save_val == "OK" and cleanup_val and plan_status_val == "completed")):
             final_status = "DONE"
         else:
             final_status = "FAILED"
-            discrepancies.append(f"COMPLETE_ACTION_DID_NOT_MARK_DB_COMPLETED (db_status={db_status!r})")
+            discrepancies.append(f"CHECK_COMPLETE_CLEANUP_AND_DB_STATUS: {db_status!r}")
+    elif expected_action == "work":
+        # Finish pre-upgrade runs under the original acceptance contract, retaining audit warnings.
+        final_status = "SUBMITTED" if pdf_audit["exists"] and (save_val or "").upper().startswith("OK") else "FAILED"
     else:
-        if pdf_audit.get("exists") and (save_val or "").upper().startswith("OK"):
-            final_status = "SUBMITTED"
-        else:
-            final_status = "FAILED"
+        final_status = "SUBMITTED" if submission and not discrepancies else "FAILED"
 
-    # 6. Write verification log `<NN>/verify/orch_verify_<YYYYMMDD_HHMMSS>.md`
-    round_str = disk_info.get("latest_round") or f"{int(version_no):02d}"
-    if target_pdf_str and Path(target_pdf_str).parent.name and ROUND_DIR_RE.match(Path(target_pdf_str).parent.name):
-        round_str = Path(target_pdf_str).parent.name
-        verify_dir = Path(target_pdf_str).parent / "verify"
-    elif plan_dir:
-        verify_dir = plan_dir / round_str / "verify"
-    else:
-        verify_dir = project_root / ".orchestrate" / "verify_fallback"
-
+    # Only an already bound, existing version may own a log. Never claim the next folder.
+    verify_dir = project_root / ".orchestrate" / "verify_fallback"
+    if (not planning and round_dir and round_dir.is_dir()
+            and (round_dir / "verify").resolve().is_relative_to(produced)):
+        verify_dir = round_dir / "verify"
     verify_dir.mkdir(parents=True, exist_ok=True)
-    ts_tag = _now_kst().strftime("%Y%m%d_%H%M%S")
+    ts_tag = _now_kst().strftime("%Y%m%d_%H%M%S_%f")
     verify_log_path = verify_dir / f"orch_verify_{ts_tag}.md"
 
     md_lines = [
         f"# Orchestration Verification — `{slug}` (`{plan_id}`)",
         "",
+        f"- Run: {run_id or proc_id}",
         f"- **Timestamp**: `{_iso_now()}`",
         f"- **Status**: `{final_status}` (`action={expected_action}`, `dispatch_mode=thin`)",
         f"- **Plan**: `{plan_id}({plan_title})` (DB `version_no={version_no}`, `status={db_status}`)",
@@ -1223,10 +1451,10 @@ def cmd_verify(args: argparse.Namespace) -> int:
     elif agy_id:
         b["agy_conversation_id"] = agy_id
 
-    if pdf_audit.get("exists") and target_pdf_str:
+    if final_status == "SUBMITTED" and target_pdf_str:
         b["last_pdf_path"] = target_pdf_str
 
-    cli_items: list[str] = []
+    cli_items: list[str] = [final_status]
     if final_status == "DONE":
         cli_items.append(f"완료 정리 확정 (DB status={db_status}, CLEANUP={cleanup_val or '확인'})")
     else:
@@ -1234,15 +1462,13 @@ def cmd_verify(args: argparse.Namespace) -> int:
             cli_items.append(f"SAVE: {save_val}")
         if sheets_val:
             cli_items.append(f"SHEETS: {sheets_val}")
-        if pdf_audit.get("exists") and target_pdf_str:
+        if final_status == "SUBMITTED" and target_pdf_str:
             cli_items.append(
                 f"PDF 검증 완료: {Path(target_pdf_str).name} ({pdf_audit['page_count']}p, {','.join(pdf_audit['paper_sizes']) or 'PDF'})"
             )
     if agy_id:
         cli_items.append(f"agy={agy_id[:8]} ({step_count} steps)")
-    for d in discrepancies:
-        if not d.startswith("RHINO_GUI_NOT_RUNNING"):
-            cli_items.append(f"경고: {d}")
+    cli_items.extend(f"경고: {d}" for d in discrepancies)
 
     progress = b.get("progress")
     if not isinstance(progress, list) or not progress:
@@ -1267,11 +1493,12 @@ def cmd_verify(args: argparse.Namespace) -> int:
         "exit_code": exit_code,
         "agy_conversation_id": b.get("agy_conversation_id"),
         "agy_step_count": step_count,
-        "rollover_next_round": step_count >= args.step_rollover_limit,
+        "rollover_next_round": final_status != "DONE" and session["rollover_recommended"],
+        "action": expected_action,
         "manifest": {
             "SAVE": save_val,
             "SHEETS": sheets_val,
-            "PDF": b.get("last_pdf_path") if pdf_audit.get("exists") else target_pdf_str,
+            "PDF": target_pdf_str if final_status == "SUBMITTED" else None,
         },
         "pdf_audit": pdf_audit,
         "verify_log": _norm_slash(verify_log_path),
@@ -1279,8 +1506,16 @@ def cmd_verify(args: argparse.Namespace) -> int:
         "rhino_gui_alive": rhino_alive,
         "discrepancies": discrepancies,
     }
+    if final_status == "PLAN_REVIEW":
+        result_summary.update(review_run=run_id, proposal=proposal)
+    elif final_status == "CHORES_DONE":
+        result_summary["verification"] = "\n".join(
+            line for line in lines if not line.startswith(("SAVE:", "CHORES_DONE:"))
+        )
+    elif final_status in ("BLOCKED_USER", "NEEDS_PLAN"):
+        result_summary["reason"] = output_text.strip()
     print(json.dumps(result_summary, indent=2, ensure_ascii=False))
-    return 0 if final_status in ("SUBMITTED", "DONE", "BLOCKED_USER") else 1
+    return 1 if final_status == "FAILED" else 0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -1302,9 +1537,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     sp_dp = sub.add_parser("dispatch", help="Validate locks/rollover, write OS temp thin prompt, and update state.json")
     sp_dp.add_argument("--building", required=True, help="Target building slug in state.json")
-    sp_dp.add_argument("--action", choices=("work", "complete"), default="work", help="Normal work round or plan completion cleanup")
+    sp_dp.add_argument("--action", choices=("plan", "execute", "chores", "complete"), default="plan",
+                       help="Plan only (default), reviewed execution, independent chores or approved cleanup")
+    sp_dp.add_argument("--reviewed-run", help="Latest PLAN_REVIEW review_run for this building (execute only)")
+    sp_dp.add_argument("--review-note", default="", help="Coordinator revision request or required execution scope")
     sp_dp.add_argument("--plan-id", default=None, help="Switch to a new plan_id (automatically starts a fresh agy session)")
-    sp_dp.add_argument("--plan-title", default=None, help="Optional plan title override if not yet in scene.sqlite3")
+    sp_dp.add_argument("--plan-title", default=None, help="Fallback title when not available in the database")
     sp_dp.add_argument("--instruction", default=None, help="Verbatim user instruction text")
     sp_dp.add_argument("--instruction-file", default=None, help="UTF-8 file containing verbatim user instruction")
     sp_dp.add_argument("--feedback", action="append", default=[], help="Feedback folder or image file path(s)")
