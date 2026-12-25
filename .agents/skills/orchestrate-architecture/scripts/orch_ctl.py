@@ -34,6 +34,9 @@ SAVE_RE = re.compile(r"^\s*(?:[-*]\s*)?(?:\*\*|`)?SAVE(?:\*\*|`)?\s*:\s*(.+?)\s*
 SHEETS_RE = re.compile(r"^\s*(?:[-*]\s*)?(?:\*\*|`)?SHEETS(?:\*\*|`)?\s*:\s*(.+?)\s*$", re.IGNORECASE | re.MULTILINE)
 PDF_RE = re.compile(r"^\s*(?:[-*]\s*)?(?:\*\*|`)?PDF(?:\*\*|`)?\s*:\s*(.+?)\s*$", re.IGNORECASE | re.MULTILINE)
 STATUS_LINE_RE = re.compile(r"^\s*(?:[-*]\s*)?(?:\*\*|`)?STATUS(?:\*\*|`)?\s*:\s*([A-Z_]+)\s*$", re.MULTILINE)
+CHECKPOINT_RE = re.compile(
+    r"^\s*(?:[-*]\s*)?(?:\*\*|`)?CHECKPOINT(?:\*\*|`)?\s*:\s*(.+?)\s*$", re.IGNORECASE | re.MULTILINE
+)
 CLEANUP_RE = re.compile(r"^\s*(?:[-*]\s*)?(?:\*\*|`)?CLEANUP(?:\*\*|`)?\s*:\s*(.+?)\s*$", re.IGNORECASE | re.MULTILINE)
 PLAN_STATUS_RE = re.compile(
     r"^\s*(?:[-*]\s*)?(?:\*\*|`)?PLAN_STATUS(?:\*\*|`)?\s*:\s*(.+?)\s*$", re.IGNORECASE | re.MULTILINE
@@ -342,6 +345,86 @@ def _review(root: Path, snapshot: dict[str, Any] | None, b: dict[str, Any], resu
     return None
 
 
+def _checkpoint_payload(
+    snapshot: dict[str, Any] | None,
+    b: dict[str, Any],
+    output: str,
+) -> dict[str, Any] | None:
+    if not snapshot or not b.get("run_id"):
+        return None
+    m_status = STATUS_LINE_RE.search(output)
+    m_save = SAVE_RE.search(output)
+    if not m_status or m_status.group(1).strip() != "CHECKPOINT":
+        return None
+    save_val = m_save.group(1).strip() if m_save else ""
+    if save_val.upper() != "OK":
+        return None
+    if SHEETS_RE.search(output) or PDF_RE.search(output):
+        return None
+    m_cp = CHECKPOINT_RE.search(output)
+    cp_summary = m_cp.group(1).strip() if m_cp else ""
+    body_lines = [
+        line.strip()
+        for line in output.splitlines()
+        if line.strip() and not STATUS_LINE_RE.match(line) and not SAVE_RE.match(line)
+    ]
+    worker_reply = "\n".join(body_lines).strip()
+    if not worker_reply:
+        return None
+    current = snapshot["current"]
+    return {
+        "plan_id": current["plan_id"],
+        "version_no": current["version_no"],
+        "db_status": current["status"],
+        "save": "OK",
+        "summary": cp_summary or body_lines[0],
+        "worker_reply": worker_reply,
+    }
+
+
+def _checkpoint_digest(
+    root: Path,
+    b: dict[str, Any],
+    snapshot: dict[str, Any],
+    checkpoint: dict[str, Any],
+) -> str:
+    stamps = []
+    for ref in [*(b.get("feedback_paths") or []), *(b.get("ref_paths") or []), b.get("rhino_file") or ""]:
+        if not ref or "://" in ref:
+            continue
+        path = Path(_norm_slash(ref.removeprefix("file:").strip()))
+        try:
+            if not path.is_absolute():
+                path = root / "modeling" / path
+            paths = sorted(p for p in path.iterdir() if p.is_file()) if path.is_dir() else [path]
+            for p in paths:
+                stat = p.stat()
+                stamps.append((str(p), stat.st_size, stat.st_mtime_ns))
+        except (OSError, ValueError):
+            stamps.append((ref, None))
+    return _digest([snapshot, checkpoint, stamps, b.get("instruction_digest")])
+
+
+def _checkpoint_review(
+    root: Path,
+    snapshot: dict[str, Any] | None,
+    b: dict[str, Any],
+    results: Path,
+) -> dict[str, Any] | None:
+    if not snapshot or b.get("status") != "CHECKPOINT_REVIEW":
+        return None
+    output = _read_result(results, b.get("last_proc_id")).get("output") or ""
+    cp = _checkpoint_payload(snapshot, b, output)
+    if cp and _checkpoint_digest(root, b, snapshot, cp) == b.get("checkpoint_digest"):
+        return cp
+    return None
+
+
+def _steer_queue_path(agy_home: Path, conversation_id: str) -> Path:
+    safe_id = Path(conversation_id.strip()).name
+    return agy_home / "steer" / f"{safe_id}.jsonl"
+
+
 def _resolve_plan_dir(
     project_root: Path,
     *,
@@ -456,9 +539,17 @@ def _inspect_agy_session(
         "db_bytes": 0,
         "wal_active_recently": False,
         "rollover_recommended": False,
+        "pending_steers": 0,
     }
     if not conversation_id:
         return res
+
+    qpath = _steer_queue_path(agy_home, conversation_id)
+    if qpath.is_file():
+        try:
+            res["pending_steers"] = sum(1 for ln in qpath.read_text(encoding="utf-8").splitlines() if ln.strip())
+        except OSError:
+            pass
 
     db_file = agy_home / "conversations" / f"{conversation_id}.db"
     if not db_file.is_file():
@@ -659,6 +750,7 @@ def _build_thin_prompt(
     reviewed_run: str | None,
     next_draft: bool,
     proposal: dict[str, Any] | None,
+    checkpoint: dict[str, Any] | None = None,
 ) -> str:
     plan_label = f"{plan_id}({plan_title})" if plan_title else plan_id
 
@@ -669,9 +761,9 @@ def _build_thin_prompt(
             f"RUN: {run_id}",
             f"- 대상 건물/모델: `{building}` · `{rhino_file}`",
             f"- 완료 대상 플랜: `{plan_label}` (현재 version_no={version_no or '?'}, status={db_status or '?'})",
-            "- 작업 시작 전 `rhinobeyond` 스킬(`SKILL.md` 4절 완료 게이트)을 확인하고 정확한 공개 도구명(`plan_03-set_working`, `script_04-save_document`)만 사용하라.",
+            "- 작업 시작 전 `rhinobeyond` 스킬(`SKILL.md` 4절 완료 게이트)을 확인하고 정확한 공개 도구명(`plan_03-set_working`, `script_04-save_document`, `connect_05-close_session`)만 사용하라.",
             "- 완료 처리만 수행하라: `plan_03-set_working(mode=\"complete\")` 1차 호출로 `cleanup_pending`/`cleanup_audit` 대상을 확인한 뒤, 해당 플랜 전용 Layout·Detail·NamedView·ClippingPlane·임시 검토 지오메트리를 정리하고 `script_04-save_document`로 저장한 다음, 2차 `cleanup_confirmed=true` + `completed_summary` + `cleanup_note`로 완료 확정하라.",
-            "- 완료 회고 인터뷰, 후속 플랜 재작성, 범위 밖 추가 설계 변경, 백그라운드 워처(`wait_for_reply`) 등록을 하지 마라. 저장 후 창 정리는 rhinobeyond의 문서 연결과 복구 지침을 따른다.",
+            "- 완료 회고 인터뷰, 후속 플랜 재작성, 범위 밖 추가 설계 변경, 백그라운드 워처(`wait_for_reply`) 등록을 하지 마라. 완료 확정 직후 응답 전에 반드시 `connect_05-close_session` tool로 해당 Rhino 창을 닫는다.",
         ]
         if instruction.strip():
             lines.extend(["", "[사용자 추가 지시 원문]", instruction.strip()])
@@ -706,7 +798,8 @@ def _build_thin_prompt(
         lines.extend([
             "이번 파견은 구상만 한다. 원문에 실행이나 단순 정리가 있어도 이번에는 구분해 계획에만 담는다.",
             "rhinobeyond/references/defining-goal.md를 읽고 원본과 현황을 조사·실측한다. "
-            "plan_03-set_working tool의 모든 모드, 모델·시트·참조 변경, 저장·출력·창 종료는 금지한다.",
+            "plan_03-set_working tool의 모든 모드, 모델·시트·참조 변경, 저장·출력은 금지하되, "
+            "조사를 위해 Rhino 창을 열거나 연결했다면 응답 직전 connect_05-close_session tool로 해당 Rhino 창을 닫는다.",
         ])
         if next_draft:
             lines.extend([
@@ -719,16 +812,30 @@ def _build_thin_prompt(
             lines.append("지정한 현 회차에서만 plan_12-update tool로 grounding·goal·input_refs를 작성 또는 보완하고 "
                          "plan_05-get tool로 다시 읽는다. 사용자 Feedback과 기존 결과는 보존한다.")
     elif action == "execute":
-        lines.append(f"총괄이 검토한 구상 {reviewed_run}을 별도로 실행한다. "
-                     "원문·근거·회차가 달라졌으면 변경 전에 총괄에 돌려보낸다.")
-        if next_draft:
-            lines.extend([
-                "이제 plan_03-set_working tool의 next_version으로 직전 제출의 사용자 feedback을 보존·반영하고 "
-                "새 회차를 한 번만 연다. plan_12-update tool로 검토한 구상을 기록하고 plan_05-get tool로 대조한다.",
-                json.dumps(proposal["plan"], ensure_ascii=False),
-            ])
+        if checkpoint:
+            lines.append(
+                f"총괄이 직전 체크포인트 {reviewed_run}을 검토하고 작업 계속 진행을 지시했다. "
+                "원문·근거·회차가 달라졌으면 변경 전에 총괄에 돌려보낸다."
+            )
+            if next_draft:
+                lines.append(
+                    "직전 체크포인트가 새 회차 개설 전이었으므로 이제 plan_03-set_working tool의 next_version으로 새 회차를 한 번만 열고 이어간다."
+                )
+                if checkpoint.get("approved_plan"):
+                    lines.append(json.dumps(checkpoint["approved_plan"], ensure_ascii=False))
+            else:
+                lines.append("이미 진행 중인 현 회차를 plan_03-set_working tool의 start로 바인딩해 이어간다. 새 회차를 열지 않는다.")
         else:
-            lines.append("검토한 현 회차를 start로 바인딩한다. 다음 회차를 열지 않는다.")
+            lines.append(f"총괄이 검토한 구상 {reviewed_run}을 별도로 실행한다. "
+                         "원문·근거·회차가 달라졌으면 변경 전에 총괄에 돌려보낸다.")
+            if next_draft:
+                lines.extend([
+                    "이제 plan_03-set_working tool의 next_version으로 직전 제출의 사용자 feedback을 보존·반영하고 "
+                    "새 회차를 한 번만 연다. plan_12-update tool로 검토한 구상을 기록하고 plan_05-get tool로 대조한다.",
+                    json.dumps(proposal["plan"], ensure_ascii=False),
+                ])
+            else:
+                lines.append("검토한 현 회차를 start로 바인딩한다. 다음 회차를 열지 않는다.")
     else:
         lines.append("대상과 해법이 확정된 독립 정리만 수행한다. 설계 선택이 필요하면 어떤 변경도 하기 전에 "
                      "STATUS: NEEDS_PLAN 과 이유를 총괄에 반환한다.")
@@ -739,6 +846,8 @@ def _build_thin_prompt(
         lines.extend(["", "[총괄의 검토 의견과 이번 지시 · 사용자 Feedback에 기록하지 않음]", review_note])
     if proposal:
         lines.extend(["[검토 대상인 직전 구상 요약 · 총괄 지시와 구별]", proposal["worker_reply"]])
+    if checkpoint:
+        lines.extend(["[검토 완료된 직전 체크포인트 요약 · 총괄 지시와 구별]", checkpoint["worker_reply"]])
     if proposal and action == "plan" and next_draft:
         lines.extend(["[직전 구상 초안 · 같은 회차 보완]", json.dumps(proposal["plan"], ensure_ascii=False)])
     if feedback_paths:
@@ -754,14 +863,26 @@ def _build_thin_prompt(
             f"구상을 작성·재확인했다면 마지막에 아래 한 줄을 그대로 쓴다. 차단 시에는 쓰지 않는다.\nPLAN_READY: {run_id}",
         ])
     else:
-        lines.append("실행·실측 검증 후 script_04-save_document tool로 저장한다. 창은 rhinobeyond의 정리 규칙을 따른다.")
+        lines.append(
+            "실행·실측 검증 후 script_04-save_document tool로 저장하고, 응답 직전 반드시 connect_05-close_session tool로 "
+            "해당 Rhino 창을 닫는다(다중 건물 병렬 실행 메모리 보호)."
+        )
+        if action == "execute":
+            lines.extend([
+                "한 번의 실행 턴에 최종 PDF까지 무리하게 모두 끝낼 필요 없다. 무가구 평면 골격·2.5D 구획 스터디를 마친 시점, "
+                "대안 선택이나 타 건물 정합 불일치를 발견한 시점, 또는 본 모델링·도면 작도 전 중간 확인이 유리한 시점에는 "
+                "저장 및 Rhino 창 종료 후 SHEETS:/PDF: 줄 없이 아래 형식으로 중간 체크포인트를 반환하라(총괄이 검토 후 같은 대화 세션으로 계속 진행을 지시한다):",
+                "SAVE: OK",
+                "STATUS: CHECKPOINT",
+                "CHECKPOINT: <이번 단계에서 수행한 모델링/스터디 요약, 검토할 work/ 경로, 다음 단계 계획>",
+            ])
         if action == "chores":
             lines.append(f"PDF 제출 지시가 없으면 수정과 검증 결과, SAVE: OK 및 CHORES_DONE: {run_id} 를 "
                          "각각 별도 줄에 쓰고 종료한다. 이전 제출을 재사용하지 않는다.")
         lines.extend([
-            "PDF 제출 시 이번 회차에 새로 출력한다. 기본 A4, 사용자 지정 시에만 A3를 쓴다. "
+            "최종 PDF 제출 시 이번 회차에 새로 출력한다. 기본 A4, 사용자 지정 시에만 A3를 쓴다. "
             "rhinobeyond의 검수·제출 절차와 references/defining-goal.md의 기록 기준을 따른다. "
-            "Feedback/에는 사본을 두지 않는다. 보고 첫 세 줄은 다음과 같다.",
+            "Feedback/에는 사본을 두지 않는다. 최종 제출 보고 첫 세 줄은 다음과 같다.",
             "SAVE: OK | ERR(<사유>)",
             "SHEETS: <N>매 · <PlanSection|ClippingView|Mixed> · A4 · <대상 플랜 시트만 포함 여부>",
             "PDF: <검증 완료된 제출 PDF 절대경로>",
@@ -856,6 +977,15 @@ def cmd_status(args: argparse.Namespace) -> int:
                         report_buildings[slug]["proposal"] = proposal
                 else:
                     warnings.append("PLAN_REVIEW_STALE")
+            elif b.get("status") == "CHECKPOINT_REVIEW":
+                snapshot = _plan_snapshot(db_conn, plan_id, rhino_file) if db_conn else None
+                cp = _checkpoint_review(project_root, snapshot, b, proc_results_dir)
+                if cp:
+                    report_buildings[slug]["review_run"] = b["run_id"]
+                    if args.building:
+                        report_buildings[slug]["checkpoint"] = cp
+                else:
+                    warnings.append("CHECKPOINT_REVIEW_STALE")
     finally:
         if db_conn is not None:
             db_conn.close()
@@ -954,12 +1084,20 @@ def cmd_dispatch(args: argparse.Namespace) -> int:
         print("PLAN_TARGET_REQUIRED: check active Plan, version and registered model.", file=sys.stderr)
         return 2
 
-    proposal = None if plan_changed else _review(project_root, snapshot, b, proc_results_dir)
+    is_checkpoint_resume = (not plan_changed and b.get("status") == "CHECKPOINT_REVIEW" and args.action == "execute")
+    proposal = None if (plan_changed or is_checkpoint_resume) else _review(project_root, snapshot, b, proc_results_dir)
+    checkpoint = _checkpoint_review(project_root, snapshot, b, proc_results_dir) if is_checkpoint_resume else None
+    if checkpoint and b.get("approved_proposal_plan"):
+        checkpoint = {**checkpoint, "approved_plan": b["approved_proposal_plan"]}
     if args.action == "execute":
         if not args.reviewed_run or args.reviewed_run != b.get("run_id") or not args.review_note.strip():
             print("PLAN_REVIEW_REQUIRED: supply --reviewed-run and explicit --review-note.", file=sys.stderr)
             return 2
-        if not proposal or _digest(instruction) != b.get("instruction_digest"):
+        if is_checkpoint_resume:
+            if not checkpoint or _digest(instruction) != b.get("instruction_digest"):
+                print("CHECKPOINT_REVIEW_STALE: checkpoint state changed; dispatch plan first.", file=sys.stderr)
+                return 2
+        elif not proposal or _digest(instruction) != b.get("instruction_digest"):
             print("PLAN_REVIEW_STALE: dispatch plan for these instructions first.", file=sys.stderr)
             return 2
 
@@ -1035,22 +1173,23 @@ def cmd_dispatch(args: argparse.Namespace) -> int:
     if args.auto_feedback and not feedback_paths and args.action != "complete" and plan_id:
         feedback_paths = [fb["path"] for fb in disk_info["feedback_files"]]
     ref_paths = [_norm_slash(p) for p in (args.ref or []) if str(p).strip()]
-    if proposal and (args.action == "execute" or args.review_note):
-        feedback_paths = feedback_paths or b["feedback_paths"]
-        ref_paths = ref_paths or b["ref_paths"]
-        if args.action == "execute" and (feedback_paths != b["feedback_paths"] or ref_paths != b["ref_paths"]):
+    if (proposal or checkpoint) and (args.action == "execute" or args.review_note):
+        feedback_paths = feedback_paths or b.get("feedback_paths") or []
+        ref_paths = ref_paths or b.get("ref_paths") or []
+        if args.action == "execute" and (feedback_paths != (b.get("feedback_paths") or []) or ref_paths != (b.get("ref_paths") or [])):
             print("PLAN_REVIEW_STALE: new feedback or references require planning.", file=sys.stderr)
             return 2
     # A previous SUBMITTED flag is consumed by dispatch. Carry that evidence through
     # review even if an older project omitted output_refs or moved its PDF.
     reviewed_submission = b.get("next_draft") and b.get("expected_action") == "plan"
+    carried_unopened_next = is_checkpoint_resume and b.get("next_draft") and b.get("version_no") == version_no
     next_draft = bool(snapshot and (
         db_info.get("output_refs")
         or (disk_info["latest_round"] == f"{version_no:02d}" and plan_dir and any((plan_dir / f"{version_no:02d}").glob("*.pdf")))
         or (not plan_changed and b.get("version_no") == version_no
-            and (b.get("status") == "SUBMITTED" or reviewed_submission))
+            and (b.get("status") == "SUBMITTED" or reviewed_submission or carried_unopened_next))
     ))
-    if args.action == "execute" and next_draft != b.get("next_draft"):
+    if args.action == "execute" and not is_checkpoint_resume and next_draft != b.get("next_draft"):
         print("PLAN_REVIEW_STALE: submission changed.", file=sys.stderr)
         return 2
 
@@ -1075,6 +1214,7 @@ def cmd_dispatch(args: argparse.Namespace) -> int:
         reviewed_run=args.reviewed_run,
         next_draft=next_draft,
         proposal=proposal,
+        checkpoint=checkpoint,
     )
     prompt_path.write_text(prompt_text, encoding="utf-8", newline="\n")
     norm_prompt_path = _norm_slash(prompt_path)
@@ -1098,7 +1238,12 @@ def cmd_dispatch(args: argparse.Namespace) -> int:
         b["last_pdf_path"] = None
         b["last_verify_log"] = None
     b.pop("review_digest", None)
+    b.pop("checkpoint_digest", None)
     b.pop("source_digest", None)
+    if proposal and args.action == "execute":
+        b["approved_proposal_plan"] = proposal["plan"]
+    elif args.action != "execute" or plan_changed:
+        b.pop("approved_proposal_plan", None)
     if args.action == "plan":
         b["source_digest"] = _protected_plan(snapshot, next_draft)
     b["next_draft"] = next_draft
@@ -1134,7 +1279,9 @@ def cmd_dispatch(args: argparse.Namespace) -> int:
         f"{args.action} 파견 ({plan_id}): {short_instr or '완료 정리'}"
         + (f" [롤오버: {existing_agy_id[:8]}->new]" if rollover_triggered and existing_agy_id else "")
     ]
-    if args.reviewed_run:
+    if is_checkpoint_resume and args.reviewed_run:
+        wrapper_entry.append(f"체크포인트 검토 후 계속 실행 ({args.reviewed_run})")
+    elif args.reviewed_run:
         wrapper_entry.append(f"총괄 검토 후 실행 ({args.reviewed_run})")
     elif args.review_note:
         wrapper_entry.append("총괄 보완 요청")
@@ -1265,7 +1412,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
     if scene_db.is_file():
         with closing(_connect_ro_sqlite(scene_db)) as conn:
             db_info = _query_scene_db_for_building(conn, plan_id=plan_id, rhino_file=rhino_file)
-            if planning and db_info.get("plan_exists"):
+            if (planning or expected_action == "execute") and db_info.get("plan_exists"):
                 snapshot = _plan_snapshot(conn, plan_id, rhino_file)
 
     plan_title = db_info.get("title") or b.get("plan_title") or ""
@@ -1299,12 +1446,26 @@ def cmd_verify(args: argparse.Namespace) -> int:
 
     discrepancies: list[str] = []
     proposal = _proposal(snapshot, b, output_text) if planning else None
+    is_checkpoint = expected_action == "execute" and explicit_status == "CHECKPOINT"
+    checkpoint_data = _checkpoint_payload(snapshot, b, output_text) if is_checkpoint else None
     lines = [line.strip() for line in output_text.splitlines() if line.strip()]
     chores_done = (expected_action == "chores" and run_id and not m_pdf and not m_sheets
                    and save_val == "OK" and f"CHORES_DONE: {run_id}" in lines
                    and any(not line.startswith(("SAVE:", "CHORES_DONE:")) for line in lines))
     blocked = explicit_status in ("BLOCKED_USER", "NEEDS_PLAN")
-    submission = expected_action in ("execute", "work", "chores") and not chores_done and not blocked
+    if is_checkpoint:
+        if not save_val:
+            discrepancies.append("MISSING_MANIFEST_SAVE_LINE")
+        elif save_val.upper() != "OK":
+            discrepancies.append(f"SAVE_NOT_OK: {save_val}")
+        if m_sheets or m_pdf:
+            discrepancies.append("CHECKPOINT_MUST_NOT_INCLUDE_FINAL_SHEETS_OR_PDF_MANIFEST")
+        allowed_versions = {b.get("version_no"), (b.get("version_no") or 1) + int(bool(b.get("next_draft")))}
+        if version_no not in allowed_versions:
+            discrepancies.append("UNREVIEWED_VERSION")
+        if not checkpoint_data:
+            discrepancies.append("INVALID_CHECKPOINT_RESPONSE")
+    submission = expected_action in ("execute", "work", "chores") and not chores_done and not blocked and not is_checkpoint
     target_pdf_str = pdf_val if submission else None
     if submission and not target_pdf_str:
         discrepancies.append("MISSING_MANIFEST_PDF_LINE")
@@ -1381,6 +1542,12 @@ def cmd_verify(args: argparse.Namespace) -> int:
         else:
             final_status = "PLAN_REVIEW"
             b["review_digest"] = _review_digest(project_root, b, snapshot, proposal)
+    elif is_checkpoint:
+        if checkpoint_data and not discrepancies:
+            final_status = "CHECKPOINT_REVIEW"
+            b["checkpoint_digest"] = _checkpoint_digest(project_root, b, snapshot, checkpoint_data)
+        else:
+            final_status = "FAILED"
     elif chores_done:
         final_status = "CHORES_DONE"
     elif expected_action == "complete":
@@ -1446,17 +1613,23 @@ def cmd_verify(args: argparse.Namespace) -> int:
     b["last_verify_log"] = _norm_slash(verify_log_path)
 
     if final_status == "DONE":
+        b.pop("approved_proposal_plan", None)
         b["last_completed_agy_id"] = agy_id
         b["agy_conversation_id"] = None
     elif agy_id:
         b["agy_conversation_id"] = agy_id
 
-    if final_status == "SUBMITTED" and target_pdf_str:
-        b["last_pdf_path"] = target_pdf_str
+    if final_status == "SUBMITTED":
+        b.pop("approved_proposal_plan", None)
+        if target_pdf_str:
+            b["last_pdf_path"] = target_pdf_str
 
     cli_items: list[str] = [final_status]
     if final_status == "DONE":
         cli_items.append(f"완료 정리 확정 (DB status={db_status}, CLEANUP={cleanup_val or '확인'})")
+    elif final_status == "CHECKPOINT_REVIEW" and checkpoint_data:
+        cli_items.append(f"SAVE: {save_val}")
+        cli_items.append(f"CHECKPOINT: {checkpoint_data['summary'][:120]}")
     else:
         if save_val:
             cli_items.append(f"SAVE: {save_val}")
@@ -1508,6 +1681,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
     }
     if final_status == "PLAN_REVIEW":
         result_summary.update(review_run=run_id, proposal=proposal)
+    elif final_status == "CHECKPOINT_REVIEW":
+        result_summary.update(review_run=run_id, checkpoint=checkpoint_data)
     elif final_status == "CHORES_DONE":
         result_summary["verification"] = "\n".join(
             line for line in lines if not line.startswith(("SAVE:", "CHORES_DONE:"))
@@ -1516,6 +1691,115 @@ def cmd_verify(args: argparse.Namespace) -> int:
         result_summary["reason"] = output_text.strip()
     print(json.dumps(result_summary, indent=2, ensure_ascii=False))
     return 1 if final_status == "FAILED" else 0
+
+
+def cmd_steer(args: argparse.Namespace) -> int:
+    project_root = Path(_norm_slash(args.project_root)).resolve()
+    state_path, state = _load_state(project_root)
+    buildings_cfg: dict[str, Any] = state.get("buildings") or {}
+    slug = args.building
+    if slug not in buildings_cfg:
+        print(f"Error: unknown building slug {slug!r}; available: {list(buildings_cfg.keys())}", file=sys.stderr)
+        return 2
+
+    b = buildings_cfg[slug]
+    agy_home = Path(_norm_slash(args.agy_home)) if args.agy_home else _default_agy_cli_home()
+    agy_id = (args.agy_id or b.get("agy_conversation_id") or "").strip()
+    if not agy_id and b.get("status") in {"DISPATCHING", "AGY_RUNNING"}:
+        since_epoch = float(b.get("dispatched_epoch") or 0)
+        needles = [str(x) for x in (b.get("run_id"), b.get("plan_id")) if x]
+        discovered = _find_matching_new_agy_session(agy_home, since_epoch=since_epoch, needles=needles)
+        if discovered:
+            agy_id = discovered
+            b["agy_conversation_id"] = agy_id
+            state["updated_at"] = _iso_now()
+            _atomic_write_json(state_path, state)
+
+    if not agy_id:
+        print(
+            f"ERR_NO_ACTIVE_AGY_SESSION: building {slug!r} has no bound agy_conversation_id yet; pass --agy-id or wait for step 1.",
+            file=sys.stderr,
+        )
+        return 2
+
+    qpath = _steer_queue_path(agy_home, agy_id)
+    if args.clear:
+        removed = False
+        if qpath.is_file():
+            qpath.unlink(missing_ok=True)
+            removed = True
+        print(json.dumps({"status": "STEER_CLEARED", "building": slug, "agy_conversation_id": agy_id, "removed": removed}, indent=2, ensure_ascii=False))
+        return 0
+
+    if args.list:
+        entries: list[Any] = []
+        if qpath.is_file():
+            for ln in qpath.read_text(encoding="utf-8").splitlines():
+                if ln.strip():
+                    try:
+                        entries.append(json.loads(ln))
+                    except json.JSONDecodeError:
+                        entries.append({"message": ln.strip()})
+        print(json.dumps({"status": "STEER_QUEUE", "building": slug, "agy_conversation_id": agy_id, "pending_count": len(entries), "entries": entries}, indent=2, ensure_ascii=False))
+        return 0
+
+    msg = ""
+    if args.message_file:
+        msg = Path(_norm_slash(args.message_file)).read_text(encoding="utf-8").strip()
+    elif args.message is not None:
+        msg = args.message.strip()
+    else:
+        msg = sys.stdin.read().strip()
+
+    if not msg:
+        print("Error: non-empty --message or --message-file is required for steer.", file=sys.stderr)
+        return 2
+
+    now_iso = _iso_now()
+    record = {
+        "ts": now_iso,
+        "building": slug,
+        "plan_id": b.get("plan_id"),
+        "sender": args.sender,
+        "message": msg,
+    }
+    qpath.parent.mkdir(parents=True, exist_ok=True)
+    with qpath.open("a", encoding="utf-8", newline="\n") as fh:
+        fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+    pending = sum(1 for ln in qpath.read_text(encoding="utf-8").splitlines() if ln.strip())
+    progress = b.get("progress")
+    if not isinstance(progress, list):
+        progress = []
+    short_msg = re.sub(r"\s+", " ", msg).strip()
+    if len(short_msg) > 90:
+        short_msg = short_msg[:87] + "..."
+    note = f"steer 주입 ({agy_id[:8]}): {short_msg}"
+    if progress and isinstance(progress[-1], dict) and b.get("status") == "AGY_RUNNING":
+        wrapper_list = progress[-1].setdefault("wrapper", [])
+        if isinstance(wrapper_list, list):
+            wrapper_list.append(note)
+    else:
+        progress.append({"wrapper": [note], "cli": []})
+    b["progress"] = progress
+    state["updated_at"] = now_iso
+    _atomic_write_json(state_path, state)
+
+    print(
+        json.dumps(
+            {
+                "status": "STEER_QUEUED",
+                "building": slug,
+                "agy_conversation_id": agy_id,
+                "building_status": b.get("status"),
+                "pending_count": pending,
+                "queue_file": _norm_slash(qpath),
+            },
+            indent=2,
+            ensure_ascii=False,
+        )
+    )
+    return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -1565,6 +1849,15 @@ def build_parser() -> argparse.ArgumentParser:
     sp_vf.add_argument("--proc-id", default=None, help="Finished Hermes proc_id (defaults to state.json proc_id)")
     sp_vf.add_argument("--agy-id", default=None, help="Explicit agy conversation UUID override")
 
+    sp_sr = sub.add_parser("steer", help="Queue a live mid-turn steering message into the active agy PreInvocation inbox")
+    sp_sr.add_argument("--building", required=True, help="Target building slug")
+    sp_sr.add_argument("--message", default=None, help="Steering instruction text")
+    sp_sr.add_argument("--message-file", default=None, help="UTF-8 file containing steering instruction")
+    sp_sr.add_argument("--sender", default="coordinator", help="Sender tag recorded in steer payload")
+    sp_sr.add_argument("--agy-id", default=None, help="Explicit agy conversation UUID override")
+    sp_sr.add_argument("--list", action="store_true", help="List pending unconsumed steering messages")
+    sp_sr.add_argument("--clear", action="store_true", help="Clear pending unconsumed steering messages")
+
     return p
 
 
@@ -1583,6 +1876,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_bind(args)
     if args.subcommand == "verify":
         return cmd_verify(args)
+    if args.subcommand == "steer":
+        return cmd_steer(args)
     return 2
 
 

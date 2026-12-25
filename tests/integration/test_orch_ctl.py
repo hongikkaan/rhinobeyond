@@ -367,3 +367,69 @@ def test_submission_with_missing_refs_still_requires_review_of_next_version(proj
     p.write_state(p.building() | {"status": "SUBMITTED", "version_no": 1})
     review = p.ready(p.dispatch(), DRAFT)
     assert "next_version" in prompt(p.execute(review["review_run"]))
+
+
+def test_checkpoint_requires_coordinator_review_and_continues_same_session(project):
+    p = project
+    p.session(25)
+    plan_run = p.dispatch()
+    assert "connect_05-close_session" in prompt(plan_run)
+    reviewed = p.ready(plan_run)
+    exec_run = p.execute(reviewed["review_run"])
+    exec_prompt = prompt(exec_run)
+    assert "STATUS: CHECKPOINT" in exec_prompt and "connect_05-close_session" in exec_prompt
+    assert exec_run["resume_agy_conversation_id"] == "session"
+
+    # Worker saves 2.5D bare-plan study, closes Rhino, and returns a checkpoint without final PDF
+    p.model.write_bytes(b"2.5d-study-saved")
+    cp_reply = p.finish(
+        "SAVE: OK\nSTATUS: CHECKPOINT\nCHECKPOINT: 무가구 2.5D 벽체·코어 구획 스터디 저장 완료 (work/study_2d.png)"
+    )
+    assert cp_reply["status"] == "CHECKPOINT_REVIEW"
+    assert cp_reply["review_run"] == exec_run["run_id"]
+    assert cp_reply["manifest"]["PDF"] is None
+    st = p.status()
+    assert st["orchestrate_status"] == "CHECKPOINT_REVIEW"
+    assert st["review_run"] == exec_run["run_id"]
+    assert "무가구 2.5D" in st["checkpoint"]["summary"]
+
+    # Cannot continue execution without coordinator's explicit reviewed_run + review_note
+    p.execute("wrong_run", code=2)
+    p.dispatch("--action", "execute", "--reviewed-run", cp_reply["review_run"], code=2)
+
+    # Coordinator reviews checkpoint and instructs worker to continue in the same session
+    cont_run = p.dispatch(
+        "--action",
+        "execute",
+        "--reviewed-run",
+        cp_reply["review_run"],
+        "--review-note",
+        "구획 스터디 검토 완료. 작업 이어서 계속 해 — 3D 본 모델링과 A4 도면 세트로 제출해.",
+    )
+    cont_prompt = prompt(cont_run)
+    assert cont_run["resume_agy_conversation_id"] == "session"
+    assert "직전 체크포인트" in cont_prompt and "작업 이어서 계속 해" in cont_prompt
+    assert "무가구 2.5D" in cont_prompt
+
+    # Final submission succeeds cleanly
+    pdf = p.pdf()
+    done = p.finish(manifest(pdf))
+    assert done["status"] == "SUBMITTED" and done["pdf_audit"]["page_count"] == 1
+
+
+def test_live_steer_queue_and_status_tracking(project):
+    p = project
+    p.session(10)
+    p.dispatch()
+    p.bind()
+    queued = p.call("steer", "--building", "museum", "--message", "서측 벽은 유지하고 코어 폭만 먼저 조정해")
+    assert queued["status"] == "STEER_QUEUED" and queued["pending_count"] == 1
+    assert queued["agy_conversation_id"] == "session"
+    assert p.status()["agy_session"]["pending_steers"] == 1
+
+    listed = p.call("steer", "--building", "museum", "--list")
+    assert listed["pending_count"] == 1 and "코어 폭만" in listed["entries"][0]["message"]
+
+    cleared = p.call("steer", "--building", "museum", "--clear")
+    assert cleared["status"] == "STEER_CLEARED" and cleared["removed"] is True
+    assert p.status()["agy_session"]["pending_steers"] == 0
