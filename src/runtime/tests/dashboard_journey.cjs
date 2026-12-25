@@ -36,9 +36,6 @@ async function checkJourney(page, { url, plan, phase, launch }) {
   await pdf.click({ modifiers: ["Control"] });
   await page.locator("#message.error").filter({ hasText: "존재하지 않습니다" }).waitFor();
   const lobby = rows.filter({ hasText: "Lobby.3dm" });
-  await lobby.locator("summary .artifact-link", { hasText: "Lobby.3dm" }).click();
-  await page.locator("#message").filter({ hasText: "Lobby.3dm" }).waitFor();
-  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), path.normalize("C:/modeling/Lobby.3dm"));
   await lobby.locator(".status-badge").click();
   await page.getByText("로비 메모").waitFor();
   const fields = lobby.locator(".status-fields");
@@ -94,9 +91,13 @@ async function checkJourney(page, { url, plan, phase, launch }) {
   await page.locator("#task-select:enabled").waitFor();
   assert.deepEqual(await page.locator("#task-select option").allTextContents(), ["안뜰 검토"]);
   assert.equal(await page.locator('[data-outline-plan="' + plan + '"]').count(), 0);
-  if (!(await file.isVisible())) await page.locator("#task-filters > summary").click();
-  await file.selectOption("Lobby.3dm");
+  await statusTab.click();
+  const beforeFileClick = await page.evaluate(() => navigator.clipboard.readText());
+  await lobby.locator("summary").getByRole("button", { name: /Lobby\.3dm$/ }).click();
   await page.locator('[data-task-group="' + plan + '"]').waitFor();
+  assert.equal(await taskTab.getAttribute("aria-pressed"), "true");
+  assert.equal(await file.inputValue(), "Lobby.3dm");
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), beforeFileClick);
   assert.equal(await page.locator("#task-select option").first().getAttribute("value"), plan);
   assert.equal(await page.locator("#task-outline [aria-current=true]").getAttribute("data-outline-plan"), plan);
   assert.equal(await page.locator("#task-select").inputValue(), plan);
@@ -104,7 +105,7 @@ async function checkJourney(page, { url, plan, phase, launch }) {
   await statusTab.click();
   assert.equal(await page.locator("#status-source").textContent(), ".orchestrate/state.json");
   assert.equal(page.url(), new URL(url).origin + "/");
-  await page.locator(".status-row").filter({ hasText: "Lobby.3dm" }).locator("summary button:not(.artifact-link)").click();
+  await lobby.locator("summary").getByRole("button", { name: "입구 설계", exact: true }).click();
   await page.locator("#project-status").waitFor({ state: "hidden" });
   assert.equal(await file.inputValue(), "Lobby.3dm");
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
@@ -146,11 +147,23 @@ async function checkJourney(page, { url, plan, phase, launch }) {
   assert.equal(await planDetails.getByRole("heading", { name: "snapshot_json", exact: true }).count(), 0);
 
   const comparison = page.locator(".adjacent-tasks");
-  const comparisonPicker = comparison.getByRole("combobox", { name: /연결된 Plan 나란히 읽기/ });
-  if (!(await comparisonPicker.isVisible())) {
+  const comparisonPicker = comparison.locator(".comparison-grid select");
+  if (!(await comparisonPicker.first().isVisible())) {
     await comparison.getByText("연결된 Plan 비교", { exact: true }).click();
   }
-  await comparison.getByRole("heading", { name: "안뜰 검토", exact: true }).waitFor();
+  assert.equal(await comparisonPicker.count(), 6);
+  const boxes = await comparisonPicker.evaluateAll(items => items.map(item => item.getBoundingClientRect().toJSON()));
+  for (const i of [0, 2, 4]) {
+    assert.equal(boxes[i].y, boxes[i + 1].y);
+    assert.ok(boxes[i].right <= boxes[i + 1].left);
+    if (i) assert.ok(boxes[i].y > boxes[i - 2].bottom);
+  }
+  for (const [index, title] of ["전체 배치", "입구 상세", "이전 설계", "안뜰 검토", "레벨 조사", "피난 검토"].entries()) {
+    await comparisonPicker.nth(index).selectOption({ label: title }, { timeout: 3000 });
+    await comparison.getByRole("heading", { name: title, exact: true }).waitFor();
+    assert.equal(await comparison.locator('.comparison-grid option:checked:not([value=""])').count(), 1);
+  }
+  await comparisonPicker.nth(3).selectOption({ label: "안뜰 검토" });
   await comparison.getByText("안뜰을 검토한다.", { exact: true }).waitFor();
   assert.equal(await comparison.getByRole("link", { name: "https://example.com/entrance" }).count(), 0);
 
@@ -313,13 +326,29 @@ async function main(fixtureName, check, report) {
       channel: "chrome", viewport: { width: 360, height: 760 },
     });
     const sample = JSON.parse(line);
+    let fresh;
     if (check === checkJourney) {
-      const fresh = await browser.newPage();
+      fresh = await browser.newPage();
       await fresh.goto(new URL(sample.url).origin + "/");
       await fresh.locator("#message.error").waitFor({ timeout: 5000 });
-      await fresh.close();
+      assert.match(await fresh.locator("#message").innerText(), /서버에 연결.*인증/);
+      assert.ok(await fresh.locator("#refresh").isEnabled());
+      assert.ok(await fresh.locator("#open-button").isDisabled());
     }
     await check(browser.pages()[0], sample);
+    if (fresh) {
+      await fresh.locator(".status-row").first().waitFor({ timeout: 5000 });
+      await fresh.route("**/api/schema", route => route.abort("connectionrefused"), { times: 1 });
+      await fresh.locator("#refresh").click();
+      await fresh.locator("#message.error").filter({ hasText: "서버에 연결할 수 없" }).waitFor();
+      await fresh.locator("#refresh").click();
+      await fresh.locator("#message.error").waitFor({ state: "hidden" });
+      await fresh.goto(new URL(sample.url).origin + "/?test=expired#invalid");
+      await fresh.locator("#message.error").filter({ hasText: "인증이 만료" }).waitFor({ timeout: 5000 });
+      await fresh.locator("#refresh").click();
+      await fresh.locator(".status-row").first().waitFor({ timeout: 5000 });
+      await fresh.close();
+    }
     const wide = await browser.newPage();
     await wide.setViewportSize({ width: 1280, height: 900 });
     // Type the plain address in an independent tab, without a fragment or opener.

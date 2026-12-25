@@ -556,10 +556,15 @@ window.DomainExplorer = class {
       const badge = this.node("span", stateName(state), "status-badge");
       badge.title = state;
       badge.dataset.state = state;
-      const model = record.rhino_file;
       const label = this.fileLabel(name);
-      summary.append(typeof model === "string" && model
-        ? this.artifactButton(model, label) : this.node("strong", label), plan,
+      const fileLink = file && this.schema.domain_views?.tasks
+        ? this.button(label, () => {
+            this.chooseFile(file);
+            this.notify();
+            this.select("tasks");
+          })
+        : this.node("strong", label);
+      summary.append(fileLink, plan,
         this.node("span", version_no == null ? "" : version_no + "회차", "hint"), badge,
         typeof last_pdf_path === "string" && last_pdf_path.trim()
           ? this.artifactButton(last_pdf_path.trim().replace(/^"(.+)"$/, "$1"))
@@ -1096,25 +1101,39 @@ window.DomainExplorer = class {
       this.save();
     });
     side.append(toggle);
-    const label = this.node("label", this.copy("comparison_choice"));
-    const select = this.node("select");
-    for (const [index, relation] of relations.entries())
-      select.add(
-        new Option(
-          `${this.label("plan_relations", relation.type)} · ${relation.name}`,
-          String(index),
-        ),
-      );
+    const grid = this.node("div", undefined, "comparison-grid");
+    grid.setAttribute("role", "group");
+    grid.setAttribute("aria-label", this.copy("comparison_choice"));
     const comparisons = (this.state.comparisons ||= {});
-    const saved = String(comparisons[group.id] ?? "").replace(/^(depends_on|dependent):/, "related:");
-    const remembered = relations.findIndex(
-      (relation) => `${relation.type}:${relation.id}` === saved,
-    );
-    if (remembered >= 0) select.value = String(remembered);
-    label.append(select);
+    const saved = comparisons[group.id];
+    const key = relation => relation.type + ":" + relation.id;
+    // Older dashboards stored both dependency directions as related.
+    let active = relations.find(r => key(r) === saved) ||
+      relations.find(r => ["depends_on", "dependent"].includes(r.type) && saved === "related:" + r.id) ||
+      relations[0];
+    const pickers = [];
+    for (const type of ["parent", "child", "previous", "next", "depends_on", "dependent"]) {
+      const options = relations.filter(r => r.type === type);
+      const label = this.node("label", this.label("plan_relations", type));
+      const select = this.node("select");
+      const placeholder = new Option(options.length ? "선택 · " + options.length : "없음", "");
+      placeholder.disabled = true;
+      select.add(placeholder);
+      for (const relation of options) select.add(new Option(relation.name, relation.id));
+      select.disabled = !options.length;
+      select.addEventListener("change", () => {
+        active = options.find(r => r.id === select.value);
+        comparisons[group.id] = key(active);
+        this.save();
+        show();
+      });
+      pickers.push({ type, select });
+      label.append(select);
+      grid.append(label);
+    }
     const content = this.node("div");
     side.append(
-      label,
+      grid,
       this.node(
         "p",
         this.copy("comparison_hint"),
@@ -1128,7 +1147,11 @@ window.DomainExplorer = class {
     let selection = 0;
     const show = async () => {
       const own = ++selection;
-      const relation = relations[Number(select.value)];
+      const relation = active;
+      for (const { type, select } of pickers) {
+        select.value = type === active.type ? active.id : "";
+        select.title = type === active.type ? active.name : "";
+      }
       content.replaceChildren(
         this.node("p", "연결된 작업을 읽고 있습니다…", "hint"),
       );
@@ -1160,12 +1183,6 @@ window.DomainExplorer = class {
           content.replaceChildren(this.node("p", error.message, "hint"));
       }
     };
-    select.addEventListener("change", () => {
-      const relation = relations[Number(select.value)];
-      comparisons[group.id] = `${relation.type}:${relation.id}`;
-      this.save();
-      show();
-    });
     // One bounded neighbour per visible Task; never recursively expand the graph.
     queueMicrotask(show);
     return frame;

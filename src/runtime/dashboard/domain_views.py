@@ -69,7 +69,7 @@ def task_links(record):
     if isinstance(previous, str) and previous:
         yield "previous", "next", previous
     for forward, reverse, field in (
-        ("related", "related", "depends_on_json"),
+        ("depends_on", "dependent", "depends_on_json"),
         ("parent", "child", "parent_plan_json"),
         ("child", "parent", "child_plan_json"),
     ):

@@ -135,7 +135,8 @@ LABELS = {
     },
     "file_relations": {"context": "Scene·Holon 맥락", "legacy_phase": "이관 전 Phase 연결"},
     "plan_relations": {
-        "previous": "직전 Plan", "next": "다음 Plan", "related": "관련 Plan",
+        "previous": "직전 Plan", "next": "다음 Plan",
+        "depends_on": "이 Plan이 의존하는 작업", "dependent": "이 Plan에 의존하는 작업",
         "parent": "부모 Plan", "child": "자식 Plan",
     },
     "history": {

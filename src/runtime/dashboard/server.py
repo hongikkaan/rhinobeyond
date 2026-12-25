@@ -234,7 +234,12 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._reply(403, {"error": "다른 사이트에서의 요청은 허용되지 않습니다."})
             return False
         if api and not secrets.compare_digest(self.headers.get("X-Dashboard-Token", "").encode("utf-8"), self.server.token.encode("utf-8")):
-            self._reply(403, {"error": "실행기가 연 탭을 같은 브라우저 프로필에 열어 두고 새로고침하세요."})
+            self._reply(403, {
+                "error_code": "dashboard_auth",
+                "error": ("서버에 연결됐지만 이 탭의 인증 정보가 없습니다. 같은 브라우저 프로필에서 실행기가 연 탭을 확인하세요. "
+                          "모두 닫았다면 Almond DB Dashboard.cmd를 다시 실행해 DB를 선택하세요."
+                          if self.server.tab_channel else "대시보드 인증이 만료되었습니다. 패널을 다시 열어 주세요."),
+            })
             return False
         return True
 

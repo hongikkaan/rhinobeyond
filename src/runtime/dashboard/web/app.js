@@ -18,25 +18,32 @@ const tabs = channelId && window.BroadcastChannel
   ? new BroadcastChannel("dashboard:" + channelId)
   : null;
 
-async function startDashboard() {
-  if (!token && tabs) {
-    token = await new Promise((resolve) => {
-      // The launcher may still be loading its first schema.
-      const retry = setTimeout(() => tabs.postMessage("request-token"), 750);
-      const timeout = setTimeout(() => resolve(""), 2000);
-      tabs.onmessage = ({ data }) => {
-        if (typeof data?.token !== "string") return;
-        clearTimeout(retry);
-        clearTimeout(timeout);
-        resolve(data.token);
-      };
-      tabs.postMessage("request-token");
-    });
-    tabs.onmessage = null;
-  }
-  await loadSchema();
+let authenticated = false;
+let retryTimer;
+
+function startDashboard() {
+  if (token || !tabs) return loadSchema();
+  $("open-button").disabled = true;
+  tabs.postMessage("request-token");
+  // Probe the server if no peer answers. Keep listening after a 403.
+  retryTimer = setTimeout(() => loadSchema(), 1500);
 }
+
+if (tabs) {
+  tabs.onmessage = ({ data }) => {
+    if (authenticated && data === "request-token") tabs.postMessage({ token });
+    if (token) return;
+    if (data === "ready") tabs.postMessage("request-token");
+    if (typeof data?.token === "string" && data.token) {
+      clearTimeout(retryTimer);
+      token = data.token;
+      if (!loading) loadSchema();
+    }
+  };
+}
+
 async function api(path, body) {
+  const probing = !token;
   const response = await fetch(path, {
     method: body === undefined ? "GET" : "POST",
     headers: {
@@ -44,8 +51,18 @@ async function api(path, body) {
       ...(body === undefined ? {} : { "Content-Type": "application/json" }),
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  }).catch(() => {
+    throw new Error("대시보드 서버에 연결할 수 없습니다. 실행기가 켜져 있는지 확인한 뒤 새로고침하세요.");
   });
   const result = await response.json();
+  if (response.status === 403 && result.error_code === "dashboard_auth" && channelId && !probing) {
+    authenticated = false;
+    sessionStorage.removeItem(tokenKey);
+    token = "";
+    $("open-button").disabled = true;
+    $("refresh").disabled = false;
+    throw new Error("현재 서버에서 이 탭의 인증이 만료되었습니다. 새로고침을 눌러 다시 연결하세요.");
+  }
   if (!response.ok) throw new Error(result.error || "조회하지 못했습니다.");
   return result;
 }
@@ -58,6 +75,7 @@ const explorer = new DomainExplorer({ api, node, notify: message });
 let loading = false;
 async function loadSchema(pick = false) {
   if (loading) return;
+  const probing = !token;
   loading = true;
   $("open-button").disabled = $("refresh").disabled = true;
   try {
@@ -68,10 +86,9 @@ async function loadSchema(pick = false) {
     if (schema.cancelled) return;
     // Share only credentials accepted by this server.
     sessionStorage.setItem(tokenKey, token);
-    if (tabs) {
-      tabs.onmessage = ({ data }) => {
-        if (data === "request-token") tabs.postMessage({ token });
-      };
+    if (!authenticated) {
+      authenticated = true;
+      tabs?.postMessage("ready");
     }
     message();
     $("database-name").textContent = schema.name || "DB를 선택하세요";
@@ -84,12 +101,17 @@ async function loadSchema(pick = false) {
     message(error.message, true);
   } finally {
     loading = false;
-    $("open-button").disabled = false;
-    $("refresh").disabled = !explorer.schema?.name;
+    $("open-button").disabled = !authenticated;
+    $("refresh").disabled = false;
+    // A peer may have answered while the unauthenticated probe was in flight.
+    if (probing && token) loadSchema();
   }
 }
 $("open-button").addEventListener("click", () => loadSchema(true));
-$("refresh").addEventListener("click", () => loadSchema());
+$("refresh").addEventListener("click", () => {
+  if (channelId && !token) return location.replace(location.pathname + location.search);
+  loadSchema();
+});
 $("close-detail").addEventListener("click", () => $("detail").close());
 $("detail").addEventListener("click", (event) => {
   const rect = $("detail").getBoundingClientRect();

@@ -114,7 +114,14 @@ if __name__ == "__main__":
     database = project / "design" / "data" / Path(sys.argv[1]).name
     database.parent.mkdir(parents=True)
     plan, phase, _ = create_sample(database)
-    AlmondStore(database).create_plan(title="A · 로비 검토", goal="로비 검토", grounding="현황", file_name=["Lobby.3dm"])
+    store = AlmondStore(database)
+    store.create_plan(title="A · 로비 검토", goal="로비 검토", grounding="현황", file_name=["Lobby.3dm"])
+    parent = store.create_plan(title="전체 배치", goal="배치")["plan_id"]
+    previous = store.create_plan(title="이전 설계", goal="이전")["plan_id"]
+    source = store.create_plan(title="레벨 조사", goal="조사")["plan_id"]
+    store.edit_plan(plan, parent_plan=[parent], previous_id=previous, depends_on=[source])
+    store.create_plan(title="입구 상세", goal="상세", parent_plan=[plan])
+    store.create_plan(title="피난 검토", goal="피난", depends_on=[plan])
     add_version_display_sample(database, plan)
     (database.parent / ".almond" / "produced").mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(database)) as db, db:
