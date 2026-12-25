@@ -22,7 +22,7 @@ def fixture(tmp_path):
                    model_path=str(tmp_path / "model.3dm"), token="a" * 32,
                    session_dir=str(tmp_path / "session"), ready_path=str(tmp_path / "ready.json"))
     Path(binding["model_path"]).write_bytes(b"existing model")
-    behavior = dict(before={}, after={}, save=dict(completed=True, status="success", request_id="b" * 32,
+    behavior = dict(before={}, after={}, save=dict(completed=True, status="executed", request_id="b" * 32,
                     result=dict(command_accepted=True, last_command_result=0)),
                     evidence=dict(guard_state="exit_dispatched", rhino_closed=True, cli_closed=True))
     async def request(action, **_):
@@ -39,7 +39,7 @@ def fixture(tmp_path):
         actions.append("control_closed")
     async def state():
         return dict(pending=False, uncertain=False, native_uncertain=False, pid=321, process_start_ticks="654")
-    async def call(name, arguments):
+    async def call(name, arguments, *, caller_request_id=None):
         assert name == "script_02-run_rhino"
         assert arguments["language"] == "command" and arguments["script"] == "_Save"
         actions.append("save")
@@ -104,10 +104,10 @@ def test_preflight_rejection_sends_neither_save_nor_exit(tmp_path, changed):
 @pytest.mark.parametrize("save,after,expected", [
     (dict(completed=True, status="error"), {}, "save_failed"),
     (dict(completed=False, status="pending", request_id="b" * 32), {}, "unconfirmed"),
-    (dict(completed=True, status="success", request_id="b" * 32, result=dict(command_accepted=True, last_command_result=0)), dict(modified=True), "rejected"),
-    (dict(completed=True, status="success", request_id="b" * 32, result=dict(command_accepted=True, last_command_result=0)), dict(document_serial="8"), "rejected"),
-    (dict(completed=True, status="success", request_id="b" * 32, result=dict(command_accepted=False, last_command_result=0)), {}, "save_failed"),
-    (dict(completed=True, status="success", request_id="b" * 32, result=dict(command_accepted=True, last_command_result=2)), {}, "save_failed"),
+    (dict(completed=True, status="executed", request_id="b" * 32, result=dict(command_accepted=True, last_command_result=0)), dict(modified=True), "rejected"),
+    (dict(completed=True, status="executed", request_id="b" * 32, result=dict(command_accepted=True, last_command_result=0)), dict(document_serial="8"), "rejected"),
+    (dict(completed=True, status="executed", request_id="b" * 32, result=dict(command_accepted=False, last_command_result=0)), {}, "save_failed"),
+    (dict(completed=True, status="executed", request_id="b" * 32, result=dict(command_accepted=True, last_command_result=2)), {}, "save_failed"),
 ])
 def test_unsuccessful_or_changed_save_never_exits(tmp_path, save, after, expected):
     async def run():
@@ -206,7 +206,7 @@ def test_exit_guard_checks_live_identity_and_dirty_state_in_same_callback(tmp_pa
 
 
 def test_close_schema_is_explicit():
-    tool = next(t for t in exposed_tools(CATALOG)[0] if t.name == "connect_05-close_session")
+    tool = next(t for t in exposed_tools(CATALOG) if t.name == "connect_05-close_session")
     assert tool.input_schema["required"] == ["request_id"]
     assert set(tool.input_schema["properties"]) == {"request_id"}
     assert "saved" in tool.output_schema["properties"]
@@ -217,10 +217,10 @@ def test_concurrent_brokers_cannot_reuse_request_id_for_another_rhino(tmp_path):
         broker, conn, actions, behavior = fixture(tmp_path)
         entered, finish = asyncio.Event(), asyncio.Event()
         original = conn.worker.call
-        async def saving(name, arguments):
+        async def saving(name, arguments, *, caller_request_id=None):
             entered.set()
             await finish.wait()
-            return await original(name, arguments)
+            return await original(name, arguments, caller_request_id=caller_request_id)
         conn.worker.call = saving
         first = asyncio.create_task(broker.call("connect_05-close_session", {"request_id": "same-id"}))
         await entered.wait()
@@ -338,7 +338,7 @@ def test_foreign_guard_rejection_still_restores_original_owner_on_its_later_read
 def test_settled_worker_error_before_save_journal_does_not_strand_connection(tmp_path):
     async def run():
         broker, conn, actions, behavior = fixture(tmp_path)
-        async def fail_before_execution(name, arguments):
+        async def fail_before_execution(name, arguments, *, caller_request_id=None):
             return error_result("ScriptServer unavailable before dispatch")
         conn.worker.call = fail_before_execution
         value = (await broker.call("connect_05-close_session", {"request_id": "save-not-dispatched"})).structured_content
@@ -362,7 +362,7 @@ def test_exact_late_save_completion_is_read_without_automatically_exiting(tmp_pa
         (folder / "rhinocode.json").write_text(json.dumps(dict(
             request_id="b" * 32, token=conn.token, source_hash=hashlib.sha256(b"_Save").hexdigest(),
             target=conn.binding)))
-        monkeypatch.setattr("session_close.read_bound_execution", lambda *_: dict(completed=True, status="success"))
+        monkeypatch.setattr("session_close.read_bound_execution", lambda *_: dict(completed=True, status="executed"))
         value = (await broker.call("connect_05-close_session", {"request_id": "late-save"})).structured_content
         assert value["status"] == "rejected" and value["stage"] == "save_completed_without_exit"
         assert actions.count("save") == 1 and "exit" not in actions

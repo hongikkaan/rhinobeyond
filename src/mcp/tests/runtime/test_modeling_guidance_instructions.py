@@ -4,7 +4,7 @@ import asyncio
 from fastmcp import Client, FastMCP
 
 import mcp_server
-from almond_mcp.modeling_guidance import BASIC_GUIDE, startup_instructions
+from almond_mcp.modeling_guidance import BASIC_SUMMARY, startup_instructions
 
 
 def test_rhino_session_instructions_are_discoverable_without_a_server_description():
@@ -16,8 +16,8 @@ def test_rhino_session_instructions_are_discoverable_without_a_server_descriptio
 
         async with Client(server) as client:
             assert client.instructions == startup_instructions()
-            assert "Use context_01-get_policy tool for activity policies" in client.instructions
-            assert client.instructions.count(BASIC_GUIDE.read_text(encoding="utf-8-sig")) == 1
+            assert "Use context_01-get_policy tool for technical references" in client.instructions
+            assert BASIC_SUMMARY not in client.instructions
             assert "guide_version=" in client.instructions
             assert client.server_info.description is None
 

@@ -28,7 +28,7 @@ Set-Location C:\TOOL\Rhino\mcp\almond-mcp
 Codex 직접 연결의 MCP 서버 이름은 `beyond`, CoS 경유 연결은 `CoS`다.
 CoS 앱 등록용 `cos-plugin.json`의 표시 이름도 `CoS`다. 두 경로는 `AlmondRhino` 플러그인을 사용한다.
 Codex의 기존 등록 키 `rhino`와 클라이언트가 붙이는 namespace는 별도로 유지한다.
-공통 소개는 `SERVER-DESCRIPTION.md`에서 수정하며, `{server_name}`을 각 경로의 이름으로 치환해 초기화 응답의 서버 설명과 첫 안내에 전달한다.
+공통 소개는 `external_host.py`의 서버 설명에서 수정하며, `{server_name}`을 각 경로의 이름으로 치환해 초기화 응답의 서버 설명과 첫 안내에 전달한다.
 
 설정 후 **실제로 사용할 Codex 대화에서 등록된 `rhino` MCP의 `connect_01-list_up` tool를 직접 호출**해 확인한다. 터미널에서 별도 MCP 클라이언트를 실행한 결과는 서버 검사일 뿐, 그 대화에 도구가 전달된 증거가 아니다. 도구를 상속하지 않는 위임 실행 환경은 일반 로컬 Codex 대화와 구분한다. 도구가 없을 때 CoS 터널 호출로 대신 성공 처리하지 않는다.
 
@@ -40,6 +40,7 @@ Codex의 기존 등록 키 `rhino`와 클라이언트가 붙이는 namespace는 
 ```
 
 Codex 설정은 Python/host의 절대 경로, UTF-8, 시작 제한 120초·호출 제한 600초, AppData·TEMP와 명시적인 라이브러리 경로 전달을 포함한다. 표준 입출력은 MCP 전용이다.
+`script_01-run_project_python` tool과 `script_02-run_rhino` tool은 외부 연결에서 첫 완료 대기를 최대 60초로 제한한다. 더 짧은 timeout_seconds는 그대로 사용한다. 실행이 계속되면 pending과 정확한 request_id를 받아 `script_03-get_execution` tool로 같은 ID를 조회한다. 클라이언트의 600초 설정을 늘리거나 코드를 재실행하지 않는다. 준비·응답 회수가 지연될 때도 현재 실행의 저장 근거가 확인되어야 pending을 반환하며, 근거가 없으면 결과 미확인 오류로 알린다.
 [Codex 공식 MCP 명령 안내](https://learn.chatgpt.com/docs/developer-commands#codex-mcp).
 
 도구 호출명은 `context_04-get_project_info`, `connect_03-start_session`, `inspect_03-get_document_context`처럼 `<category>_<NN>-<name>` 형식이다. 이전 이름의 별칭은 제공하지 않는다.
@@ -66,7 +67,7 @@ RhinoTerminal·전용 시작기의 CLI 설정은 전역 등록과 충돌하지 �
 2. 등록된 Codex 앱이나 외부 Codex CLI에서 "Almond 연결 목록을 확인하고 이 문서에 연결해 줘"라고 요청한다. 클라이언트가 `connect_01-list_up` tool를 호출한다.
 3. 목록의 정확한 `host_id`와 `model_path`로 `connect_02-session` tool를 호출한다.
    이후 도구는 선택한 문서를 자동으로 사용한다. 다른 문서로 전환하려면 목록의 host_id/model_path로 connect_02-session tool를 다시 호출한다. 기존 연결은 유지된다.
-4. 필요할 때 `context_04-get_project_info` tool에서 프로젝트·live 문서를 함께 조회한다. 같은 확인을 위해 `inspect_03-get_document_context` tool를 반복 호출하지 않는다. 자료 작성 전 `plan_10-set_working` tool으로 폴더를 선택하고, 모델링에는 [Rhino 모델링 지침](../mcp/BASIC-INSTRUCTIONS.md)을 따른다.
+4. 필요할 때 `context_04-get_project_info` tool에서 프로젝트·live 문서를 함께 조회한다. 같은 확인을 위해 `inspect_03-get_document_context` tool를 반복 호출하지 않는다. 자료 작성 전 `plan_10-set_working` tool으로 폴더를 선택하고, 설계 작업 지침이 필요하면 별도로 설치한 [RhinoBeyond 스킬](../../skill/SKILL.md)을 사용한다.
 5. 저장·정상 종료는 `connect_05-close_session tool(request_id=...)`, 창을 유지한 연결 해제는 `connect_04-disconnect` tool를 사용한다. 문서 변경 후에는 재연결한다.
 
 `connect_05-close_session` tool이 지연되거나 결과가 불확실하면 같은 `request_id`로 다시 조회한다. 이 조회는 Save·Exit를 반복하지 않는다. 저장 실패·읽기 전용 문서·저장 뒤 새 변경이 있으면 문서를 닫지 않고 사유를 반환한다. `completed`는 저장 확인, 실제 Rhino 프로세스 종료, worker 종료와 연결 소유권 해제를 모두 확인한 결과다. 같은 문서의 다른 연결이나 다른 Rhino 창은 종료하지 않는다.
@@ -82,7 +83,7 @@ Rhino가 없으면 MCP 초기화와 도구 목록은 정상이고 연결 가능�
 
 ## 공통 도구를 수정했을 때
 
-이 파일은 설치·사용·개발 참고 문서이며 MCP의 server description이나 tool description에 주입되지 않는다. `SERVER-DESCRIPTION.md`는 서버 역할로 노출되고, `*-explain.md`의 도구 역할 본문은 description, `Args` 항목은 각 inputSchema 필드의 description으로 분리된다. outputSchema는 `output_contracts.py`, 실행 결과의 후속 안내는 `tool_guidance.py`와 각 실행기의 상태별 응답에서 제공한다.
+이 파일은 설치·사용·개발 참고 문서이며 MCP의 server description이나 tool description에 주입되지 않는다. `external_host.py`의 서버 설명은 서버 역할로 노출되고, 구현 docstring의 도구 역할 본문은 description, `Args` 항목은 각 inputSchema 필드의 description으로 분리된다. outputSchema는 `output_contracts.py`, 실행 결과의 후속 안내는 `tool_guidance.py`와 각 실행기의 상태별 응답에서 제공한다.
 
 외부 연결기의 `Broker`는 `connect_02-session` tool이나 `connect_03-start_session` tool에서 선택한 연결을 기억하고, 일반 호출·연결 해제·새 종료 요청에 접수 시점의 연결을 사용한다. 해제 후에는 다음 문서를 직접 선택한다. `script_03-get_execution` tool에 실행 `request_id`를 입력하면 원래 실행 연결을 찾으며, 연결이 끝난 뒤에도 해당 실행 파일이 남아 있으면 결과를 읽는다.
 
