@@ -17,6 +17,25 @@ def identifier(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
 
 
+class SchemaInfo:
+    """Metadata shared only by readers of the same short transaction."""
+
+    def __init__(self, db):
+        self.db = db
+        self.entries = {row[1]: (row[2], row[3]) for row in db.execute("PRAGMA table_list") if row[0] == "main"}
+        self._columns = {}
+
+    @staticmethod
+    def read_columns(db, name):
+        return [dict(zip(("index", "name", "type", "not_null", "default", "pk", "hidden"), row))
+                for row in db.execute("SELECT * FROM pragma_table_xinfo(?)", (name,))]
+
+    def columns(self, name):
+        if name not in self._columns:
+            self._columns[name] = self.read_columns(self.db, name)
+        return self._columns[name]
+
+
 class Database:
     def __init__(self, path: str | Path):
         self.path = Path(path).expanduser().resolve(strict=True)
@@ -41,33 +60,28 @@ class Database:
             db.close()
 
     @staticmethod
-    def _columns(db, name):
-        return [dict(zip(("index", "name", "type", "not_null", "default", "pk", "hidden"), row))
-                for row in db.execute("SELECT * FROM pragma_table_xinfo(?)", (name,))]
-
-    @staticmethod
     def _relations(db, name):
         return [dict(zip(("id", "sequence", "target", "from", "to", "on_update", "on_delete", "match"), row))
                 for row in db.execute("SELECT * FROM pragma_foreign_key_list(?)", (name,))]
 
-    def _table(self, db, name):
+    def _table(self, db, name, schema=None):
         result = db.execute("SELECT type, sql FROM sqlite_schema WHERE name=? AND type IN ('table','view')", (name,)).fetchone()
         if not result:
             raise ValueError("테이블이 없거나 구조가 바뀌었습니다. 구조 새로고침을 눌러 주세요.")
         return {"name": name, "type": result[0], "sql": result[1],
-                "columns": self._columns(db, name), "relations": self._relations(db, name)}
+                "columns": schema.columns(name) if schema else SchemaInfo.read_columns(db, name), "relations": self._relations(db, name)}
 
     def schema(self):
         with self.connect() as db:
-            kinds = {row[1]: (row[2], row[3]) for row in db.execute("PRAGMA table_list") if row[0] == "main"}
+            schema = SchemaInfo(db)
             tables = []
             for name, kind, sql in db.execute("SELECT name,type,sql FROM sqlite_schema WHERE type IN ('table','view') ORDER BY name COLLATE NOCASE"):
-                storage_kind, column_count = kinds.get(name, (kind, None))
+                storage_kind, column_count = schema.entries.get(name, (kind, None))
                 if kind == "view" and column_count == 0:
                     # SQLite lists orphaned views but cannot resolve their columns.
                     table = {"name": name, "type": kind, "sql": sql, "columns": [], "relations": [], "readable": False}
                 else:
-                    table = self._table(db, name)
+                    table = self._table(db, name, schema)
                 table["kind"] = storage_kind
                 table["internal"] = name.startswith("sqlite_") or table["kind"] == "shadow"
                 tables.append(table)
@@ -76,7 +90,7 @@ class Database:
             from .display import browser_display
             return {"path": str(self.path), "name": self.path.name, "project": parent.name, "bytes": self.path.stat().st_size,
                     "schema_version": db.execute("PRAGMA schema_version").fetchone()[0],
-                    "tables": tables, "read_only": True, "domain_views": DomainViews(db).capabilities(),
+                    "tables": tables, "read_only": True, "domain_views": DomainViews(db, schema).capabilities(),
                     "display": browser_display()}
 
     def domain_page(self, kind, **options):

@@ -7,7 +7,11 @@ from __future__ import annotations
 
 import json
 
-from .database import Database, identifier
+from .database import Database, MAX_COLUMNS, SchemaInfo, identifier
+from .plan_relations import (
+    PHASE_FILES, PLAN_FILES, adjacent, incoming_task_relations, json_list, label,
+    membership_source, outline, task_ref, text,
+)
 from .display import PLAN_STORAGE, detail_fields, stored_columns
 from .plan_fields import current_fields, historical_fields
 from .version_history import current_snapshot, read_history, version_numbers, version_row
@@ -16,8 +20,6 @@ PAGE_SIZE = 20
 RELATED_LIMIT = 200
 LINK_LIMIT = 2000
 KINDS = ("files", "scenes", "holons", "phases", "tasks")
-PLAN_FILES = "generation_plan_files"
-PHASE_FILES = "generation_phase_files"
 PLAN_OUTLINE_FIELDS = (
     "plan_id", "title", "name", "status", "version_no", "previous_id",
     "parent_plan_json", "child_plan_json", "phase_id", "scene_id",
@@ -43,47 +45,13 @@ def public_ref_fields(record):
     return fields
 
 
-def text(value):
-    if value is None:
-        return ""
-    if isinstance(value, dict):
-        return str(value.get("value", ""))
-    return str(value)
-
-
-def label(record, *fields):
-    return next((text(record.get(field)).strip() for field in fields if text(record.get(field)).strip()), "이름 미기록")
-
-
-def json_list(value):
-    try:
-        result = json.loads(value) if isinstance(value, str) else value
-    except (ValueError, TypeError):
-        return []
-    return result if isinstance(result, list) else []
-
-
-def task_links(record):
-    """Yield each stored link with its meaning when viewed from either end."""
-    previous = record.get("previous_id")
-    if isinstance(previous, str) and previous:
-        yield "previous", "next", previous
-    for forward, reverse, field in (
-        ("depends_on", "dependent", "depends_on_json"),
-        ("parent", "child", "parent_plan_json"),
-        ("child", "parent", "child_plan_json"),
-    ):
-        for target in json_list(record.get(field)):
-            if isinstance(target, str) and 0 < len(target) <= 200:
-                yield forward, reverse, target
-
-
 class DomainViews:
-    def __init__(self, connection):
+    def __init__(self, connection, schema=None):
         self.db = connection
         self.columns = {}
         self.notes = []
-        entries = {row[1]: (row[2], row[3]) for row in connection.execute("PRAGMA table_list") if row[0] == "main"}
+        schema = schema or SchemaInfo(connection)
+        entries = schema.entries
         for name in (
             "project_files", PLAN_FILES, PHASE_FILES, "generation_plan_ontological",
             "scenes", "ontological_holons", "components", "generation_phases",
@@ -98,7 +66,8 @@ class DomainViews:
             if kind == "view" and column_count == 0:
                 self.notes.append(f"참조를 해석할 수 없는 뷰({name})는 조회에 사용하지 않습니다.")
                 continue
-            self.columns[name] = [row[1] for row in connection.execute("SELECT * FROM pragma_table_xinfo(?)", (name,))]
+            self.columns[name] = [column["name"] for column in schema.columns(name)]
+        self.membership = membership_source(self.columns)
         self.holon_table, self.holon_key = None, None
         for name, key in (("ontological_holons", "ontological_id"), ("components", "component_id")):
             if self.has(name, key, "name") and (
@@ -129,7 +98,7 @@ class DomainViews:
         names = self.columns[table]
         if fields is not None:
             names = [field for field in fields if field in names]
-        columns = [{"name": name} for name in names[:128]]
+        columns = [{"name": name} for name in names[:MAX_COLUMNS]]
         query = f"SELECT {Database._selection(columns)} FROM {identifier(table)} WHERE {where}"
         if order:
             query += " ORDER BY " + order
@@ -139,13 +108,22 @@ class DomainViews:
     def order(self, table, *fields):
         return ",".join(identifier(field) + " COLLATE NOCASE" for field in fields if self.has(table, field))
 
+    def _version_join(self, *fields):
+        if self.has("generation_plans", "plan_id", "version_no") and self.has("plan_versions", "plan_id", "version_no", *fields):
+            return True
+        if "plan_versions" in self.columns:
+            note = "현재 버전을 연결할 열이 없어 해당 버전 정보는 미기록으로 표시합니다."
+            if note not in self.notes:
+                self.notes.append(note)
+        return False
+
     def search_clause(self, table, fields, search):
         fields = [field for field in fields if self.has(table, field)]
         if not search:
             return "1", ()
         parts = [f"instr(lower(CAST({identifier(field)} AS TEXT)),lower(?))>0" for field in fields]
         params = [search] * len(fields)
-        if table == "generation_plans" and self.has("plan_versions", "plan_id", "version_no", "grounding", "goal"):
+        if table == "generation_plans" and self._version_join("grounding", "goal"):
             parts.append(
                 "EXISTS (SELECT 1 FROM plan_versions v WHERE v.plan_id=generation_plans.plan_id "
                 "AND v.version_no=generation_plans.version_no "
@@ -260,7 +238,7 @@ class DomainViews:
             self.notes.append(f"tasks: 선택 목록은 처음 {LINK_LIMIT}개만 표시합니다. 필터나 검색으로 범위를 좁혀 주세요.")
         tasks = tasks[:LINK_LIMIT]
         file_relations = self._file_relations(tasks, file)
-        result["tasks"] = [self._task_ref(row, file_relations) for row in tasks]
+        result["tasks"] = [task_ref(row, file_relations) for row in tasks]
         result["statuses"] = self.plan_statuses()
         result["has_execution_history"] = self.has_execution_history()
         result["plan_outline"] = self.plan_outline(tasks, file_relations)
@@ -315,7 +293,7 @@ class DomainViews:
         )
 
     def _current_statuses(self, plan_ids):
-        if not plan_ids or not self.has("plan_versions", "plan_id", "version_no", "status"):
+        if not plan_ids or not self._version_join("status"):
             return {}
         placeholders = ",".join("?" for _ in plan_ids)
         rows = self.db.execute(
@@ -330,51 +308,14 @@ class DomainViews:
         return {row[0]: row[1] for row in rows}
 
     def plan_outline(self, matches, file_relations):
-        if not matches:
-            return {"items": [], "truncated": False}
-        # Relationships do not confer file membership.
-        catalogue = {row["plan_id"]: row for row in matches}
-        parents = {key: set() for key in catalogue}
-        children_map = {key: set() for key in catalogue}
-        for key, row in catalogue.items():
-            for value in json_list(row.get("parent_plan_json")):
-                if isinstance(value, str) and 0 < len(value) <= 200:
-                    parents[key].add(value)
-                    if value in children_map and value != key:
-                        children_map[value].add(key)
-            for child in json_list(row.get("child_plan_json")):
-                if isinstance(child, str) and child in parents and child != key:
-                    parents[child].add(key)
-                    children_map[key].add(child)
-
-        statuses = self._current_statuses(list(catalogue))
-        items = []
-        for key in sorted(catalogue, key=lambda key: (label(catalogue[key], "title", "name"), key)):
-            row = catalogue[key]
-            previous = row.get("previous_id")
-            previous_ref = None
-            if isinstance(previous, str) and 0 < len(previous) <= 200:
-                previous_ref = {
-                    "id": previous,
-                    "name": label(catalogue[previous], "title", "name") if previous in catalogue else None,
-                }
-            item = {
-                **self._task_ref(row, file_relations),
-                "status": statuses.get(key, row.get("status")),
-                "version_no": row.get("version_no"),
-                "child_count": len(children_map[key]),
-                "matches": True,
-                "parents": sorted(parents[key]),
-                "previous": previous_ref,
-            }
-            items.append(item)
-        return {"items": items, "truncated": False}
+        statuses = self._current_statuses([row["plan_id"] for row in matches])
+        return outline(matches, statuses, file_relations)
 
     def task_filter(self, *, file="", phase="", scene="", status="", execution=""):
         clauses, params = [], []
         plan_id = '"generation_plans"."plan_id"'
         if status:
-            if self.has("plan_versions", "plan_id", "version_no", "status") and self.has("generation_plans", "version_no"):
+            if self._version_join("status"):
                 clauses.append(
                     f"EXISTS (SELECT 1 FROM plan_versions v WHERE v.plan_id={plan_id} "
                     "AND v.version_no=generation_plans.version_no AND v.status COLLATE BINARY=?)"
@@ -408,10 +349,16 @@ class DomainViews:
             else:
                 clauses.append("0")
         if file:
-            explicit_match, _ = self._stored_file_filter()
-            if explicit_match or PLAN_FILES in self.columns:
-                clauses.append(explicit_match or "0")
-                if explicit_match:
+            if self.membership != "context":
+                if self.membership == "incomplete":
+                    clauses.append("0")
+                else:
+                    if self.membership == "assigned":
+                        table, key = PLAN_FILES, "plan_id"
+                    else:
+                        table = PHASE_FILES if PHASE_FILES in self.columns else "generation_phases"
+                        key = "phase_id"
+                    clauses.append(f"EXISTS (SELECT 1 FROM {table} f WHERE f.{key}=generation_plans.{key} AND f.file_name=?)")
                     params.append(file)
                 return " AND ".join(clauses), tuple(params)
             # Only legacy schemas without file assignment support use scene context.
@@ -437,32 +384,8 @@ class DomainViews:
             params.extend(values)
         return " AND ".join(clauses) or "1", tuple(params)
 
-    def _stored_file_filter(self):
-        if PLAN_FILES in self.columns:
-            if self.has(PLAN_FILES, "plan_id", "file_name"):
-                return f"EXISTS (SELECT 1 FROM {PLAN_FILES} f WHERE f.plan_id=generation_plans.plan_id AND f.file_name=?)", "assigned"
-            return "", ""
-        if not self.has("generation_plans", "phase_id"):
-            return "", ""
-        if PHASE_FILES in self.columns:
-            if self.has(PHASE_FILES, "phase_id", "file_name"):
-                return f"EXISTS (SELECT 1 FROM {PHASE_FILES} f WHERE f.phase_id=generation_plans.phase_id AND f.file_name=?)", "legacy_phase"
-            return "", ""
-        if self.has("generation_phases", "phase_id", "file_name"):
-            return "EXISTS (SELECT 1 FROM generation_phases f WHERE f.phase_id=generation_plans.phase_id AND f.file_name=?)", "legacy_phase"
-        return "", ""
-
     def _file_relations(self, records, file):
-        if not records or not file:
-            return {}
-        _, relation = self._stored_file_filter()
-        return {row["plan_id"]: relation or "context" for row in records}
-
-    def _task_ref(self, row, file_relations):
-        result = self.ref(row, "plan_id", "title", "name")
-        if result["id"] in file_relations:
-            result["file_relation"] = file_relations[result["id"]]
-        return result
+        return {row["plan_id"]: self.membership for row in records} if file else {}
 
     def phase_file_filter(self, file):
         if PLAN_FILES in self.columns:
@@ -502,7 +425,7 @@ class DomainViews:
                 "scenes": [self.ref(item, "scene_id", "name") for item in self.limited(scenes, "파일 Scene")],
                 "holons": [self.ref(item, self.holon_key, "name") for item in self.limited(holons, "파일 Holon")],
                 "phases": [self.ref(item, "phase_id", "name") for item in self.limited(phases, "파일 Phase")],
-                "tasks": [self._task_ref(item, file_relations) for item in tasks],
+                "tasks": [task_ref(item, file_relations) for item in tasks],
                 "plan_outline": self.plan_outline(tasks, file_relations),
             })
         return result
@@ -681,8 +604,10 @@ class DomainViews:
             holons = self.indexed(self.holon_table, self.holon_key, ids)
             context_files.update(row["file_name"] for row in holons.values() if isinstance(row.get("file_name"), str) and row["file_name"])
         membership = assigned_files
-        if PLAN_FILES not in self.columns:
-            membership = legacy_files if self._stored_file_filter()[0] else context_files
+        if self.membership == "legacy_phase":
+            membership = legacy_files
+        elif self.membership == "context":
+            membership = context_files
         return {
             "phase": self.ref(phase, "phase_id", "name") if phase else None,
             "scenes": [self.ref(row, "scene_id", "name") for row in scenes.values()],
@@ -692,18 +617,8 @@ class DomainViews:
             "file_names": sorted(membership),
         }
 
-    @staticmethod
-    def incoming_task_relations(records, catalogue):
-        incoming = {row["plan_id"]: [] for row in records}
-        for row in catalogue:
-            matches = {(reverse, target) for _, reverse, target in task_links(row) if target in incoming}
-            for reverse, target in matches:
-                incoming[target].append((reverse, row["plan_id"]))
-        return incoming
-
     def task_relations(self, record, incoming):
-        links = {(forward, target) for forward, _, target in task_links(record)}
-        wanted = sorted(links.union(incoming))
+        wanted = adjacent(record, incoming)
         if len(wanted) > RELATED_LIMIT:
             self.notes.append(f"인접 Plan 관계는 처음 {RELATED_LIMIT}개만 표시합니다.")
         wanted = wanted[:RELATED_LIMIT]
@@ -723,19 +638,21 @@ class DomainViews:
 
     def tasks(self, records, version_no=None, *, include_detail=False):
         result = []
-        catalogue = self.rows("generation_plans", order=self.order("generation_plans", "plan_id")) if records else []
+        # Restrict the reverse index to edges already visible in the original column window.
+        edge_keys = {"plan_id", "previous_id", "depends_on_json", "parent_plan_json", "child_plan_json"}
+        fields = [key for key in self.columns["generation_plans"][:MAX_COLUMNS] if key in edge_keys]
+        catalogue = self.rows("generation_plans", order=self.order("generation_plans", "plan_id"),
+                              fields=fields) if records else []
         if len(catalogue) > LINK_LIMIT:
             self.notes.append(f"다른 Plan에 기록된 순서·관련·상하위 관계는 처음 {LINK_LIMIT}개 기록에서 찾습니다.")
-        incoming = None
+        incoming = incoming_task_relations(records, catalogue[:LINK_LIMIT])
         for row in records:
             numbers = version_numbers(self, row, LINK_LIMIT)
             selected = version_no if version_no is not None else row.get("version_no")
-            if version_no is None and numbers and selected not in numbers:
+            if version_no is None and numbers and "version_no" not in self.columns["generation_plans"]:
                 selected = numbers[-1]
             if version_no is not None and version_no not in numbers:
                 raise ValueError("이 Plan에 선택한 버전 기록이 없습니다.")
-            if incoming is None:
-                incoming = self.incoming_task_relations(records, catalogue[:LINK_LIMIT])
             navigation = {
                 "version_numbers": numbers,
                 "current_version": row.get("version_no"),
@@ -756,6 +673,8 @@ class DomainViews:
                 })
                 continue
             version = version_row(self, row["plan_id"], selected)
+            if not version and "plan_versions" in self.columns and "version_no" in row:
+                self.notes.append("현재 회차의 버전 기록이 없어 해당 항목은 미기록으로 표시합니다.")
             snapshot = current_snapshot(self, row, version)
             card_fields = public_ref_fields(current_fields(row, version, snapshot, self._plan_columns()))
             detail = {"detail_fields": card_fields} if include_detail else {}

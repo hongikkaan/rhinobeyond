@@ -20,7 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from .database import Database
+from .selection import Selection, SelectionChanged
 
 WEB = Path(__file__).with_name("web")
 if sys.platform == "win32":
@@ -151,10 +151,9 @@ class DashboardServer(ThreadingHTTPServer):
         super().server_bind()
 
     def __init__(self, database=None, port=0):
-        selected = Database(database) if database else None
-        self.database = selected
-        self.token = secrets.token_urlsafe(32)
         self.open_lock = threading.Lock()
+        self.selection = Selection(database, self.open_lock)
+        self.token = secrets.token_urlsafe(32)
         self.tab_channel = None
         self.launch_code = None
         self.launch_path = None
@@ -276,6 +275,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         assets = {"/app.js": ("app.js", "text/javascript; charset=utf-8"),
                   "/vendor/markdown-it.min.js": ("vendor/markdown-it.min.js", "text/javascript; charset=utf-8"),
                   "/markdown.js": ("markdown.js", "text/javascript; charset=utf-8"),
+                  "/state.js": ("state.js", "text/javascript; charset=utf-8"),
                   "/domain.js": ("domain.js", "text/javascript; charset=utf-8"),
                   "/style.css": ("style.css", "text/css; charset=utf-8")}
         if request.path == "/favicon.ico":
@@ -288,16 +288,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
         params = parse_qs(request.query)
         get = lambda key, default="": params.get(key, [default])[0]
         try:
-            database = self.server.database
             if request.path == "/api/schema":
-                self._reply(200, database.schema() if database else {"tables": [], "name": None})
+                self._reply(200, self.server.selection.schema())
             elif request.path in ("/api/project-status", "/api/rows", "/api/filters", "/api/values", "/api/domain", "/api/domain-detail", "/api/domain-options"):
-                if database is None:
-                    raise ValueError("먼저 DB 파일을 선택해 주세요.")
-                # Stale requests cannot accidentally display rows from a newly selected file.
-                if get("database") != str(database.path):
-                    self._reply(409, {"error": "선택한 DB가 바뀌었습니다. 구조 새로고침을 눌러 주세요."})
-                    return
+                database = self.server.selection.snapshot(get("database"))
                 if request.path == "/api/project-status":
                     result = project_status(database.path)
                 elif request.path == "/api/domain":
@@ -327,6 +321,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self._reply(200, result)
             else:
                 self._reply(404, {"error": "페이지가 없습니다."})
+        except SelectionChanged:
+            self._reply(409, {"error": "선택한 DB가 바뀌었습니다. 구조 새로고침을 눌러 주세요."})
         except (ValueError, OSError, sqlite3.Error) as exc:
             self._error(exc)
 
@@ -361,13 +357,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
             if not isinstance(body, dict):
                 raise ValueError("파일 선택 요청이 올바르지 않습니다.")
             if self.path == "/api/open-artifact":
-                database = self.server.database
-                if database is None:
-                    raise ValueError("먼저 DB 파일을 선택해 주세요.")
+                selection = self.server.selection
+                database = selection.snapshot(body["database"]) if "database" in body else selection.snapshot()
                 root = project_root_for_database(database.path)
-                if body.get("database", str(database.path)) != str(database.path):
-                    self._reply(409, {"error": "선택한 DB가 바뀌었습니다. 새로고침해 주세요."})
-                    return
                 if body.get("action") == "copy":
                     self._reply(200, {"copy": str(artifact_path(body.get("path"), root))})
                     return
@@ -383,17 +375,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     return
                 self._reply(200, {"opened": str(opened)})
                 return
-            with self.server.open_lock:
-                path = pick_database_file() if self.path == "/api/pick" else body.get("path")
-                if self.path == "/api/pick" and path is None:
-                    self._reply(200, {"cancelled": True})
-                    return
-                if not isinstance(path, str) or not path.strip():
-                    raise ValueError("DB 파일을 선택해 주세요.")
-                candidate = Database(path.strip().strip('"'))
-                schema = candidate.schema()
-                self.server.database = candidate
-            self._reply(200, schema)
+            picker = pick_database_file if self.path == "/api/pick" else None
+            self._reply(200, self.server.selection.choose(body.get("path"), picker=picker))
+        except SelectionChanged:
+            self._reply(409, {"error": "선택한 DB가 바뀌었습니다. 새로고침해 주세요."})
         except (ValueError, OSError, sqlite3.Error) as exc:
             self._error(exc)
 

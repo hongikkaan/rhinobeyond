@@ -7,6 +7,107 @@ const { createInterface } = require("node:readline");
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 
 const repo = path.resolve(__dirname, "../../..");
+const evidence = process.env.DASHBOARD_EVIDENCE || path.join(repo, "data");
+
+async function checkLinkedPlan(page, lobby, statusTab, plan, phase) {
+  const picker = page.locator("#task-select");
+  const card = page.locator("#domain-results [data-task-group]");
+  const search = page.locator("#domain-search");
+  const phases = page.locator("#filter-phase");
+  const ready = page.locator('#domain-results[aria-busy="false"]');
+  const filter = async text => {
+    await search.fill(text);
+    await search.press("Enter");
+    await ready.waitFor();
+  };
+  const follow = async body => {
+    await statusTab.click();
+    if (body && !(await lobby.evaluate(row => row.open))) await lobby.locator(".status-badge").click();
+    await lobby.locator(body ? ".status-fields dt:has-text('작업 메모') + dd" : "summary")
+      .getByRole("button", { name: body ? plan : "입구 설계", exact: true }).click();
+    await page.locator("#project-status").waitFor({ state: "hidden" });
+    await ready.waitFor({ state: "attached" });
+  };
+  const assertTarget = async () => {
+    assert.equal(await picker.inputValue(), plan);
+    assert.equal(await card.getAttribute("data-task-group"), plan);
+    assert.equal(await page.locator("#task-outline [aria-current=true]").getAttribute("data-outline-plan"), plan);
+    assert.equal(await search.inputValue(), "");
+    assert.equal(await phases.inputValue(), "");
+  };
+
+  await filter("로비 검토");
+  const other = await picker.inputValue();
+  assert.ok(other && other !== plan);
+  assert.equal(await card.getAttribute("data-task-group"), other);
+  await follow(false);
+  await assertTarget();
+
+  if (!(await phases.isVisible())) await page.locator("#task-filters > summary").click();
+  await phases.selectOption(phase);
+  await ready.waitFor();
+  await filter("absent-plan-42");
+  assert.equal(await card.count(), 0);
+  await follow(true);
+  await assertTarget();
+
+  const assertMissing = async id => {
+    await ready.waitFor({ state: "attached" });
+    assert.equal(await picker.inputValue(), "");
+    assert.equal(await card.count(), 0);
+    assert.ok((await page.locator("#domain-note").innerText()).includes(id));
+  };
+  // B disappears on navigation, then C disappears when selected from the remaining A and C.
+  const third = "plan_C";
+  const candidates = includeThird => page.route("**/api/domain-options?*", async route => {
+    const response = await route.fetch();
+    const options = await response.json();
+    options.tasks = options.tasks.filter(item => item.id !== plan);
+    if (includeThird) options.tasks.push({ id: third, name: "C · 변경 예정" });
+    await route.fulfill({ response, json: options });
+  }, { times: 1 });
+  await candidates(true);
+  await follow(false);
+  await assertMissing(plan);
+  if (process.env.DASHBOARD_SCREENSHOTS)
+    await page.screenshot({ path: path.join(evidence, "missing-plan-" + page.viewportSize().width + ".png") });
+  await candidates(false);
+  const requests = [];
+  const record = request => {
+    const url = new URL(request.url());
+    if (url.pathname === "/api/domain") requests.push(url.searchParams.get("focus"));
+  };
+  page.on("request", record);
+  await picker.selectOption(third);
+  await ready.waitFor({ state: "attached" });
+  page.off("request", record);
+  assert.deepEqual(requests, []);
+  await assertMissing(third);
+  if (process.env.DASHBOARD_SCREENSHOTS)
+    await page.screenshot({ path: path.join(evidence, "missing-picker-" + page.viewportSize().width + ".png") });
+  await filter("로비 검토");
+  assert.equal(await picker.inputValue(), other);
+  assert.equal(await card.getAttribute("data-task-group"), other);
+  await filter("");
+
+  // The candidate may still exist when the final card has already changed.
+  for (const change of ["deleted", "different-id", "reassigned"]) {
+    await page.route("**/api/domain?*", async route => {
+      const response = await route.fetch();
+      const data = await response.json();
+      if (change === "deleted") data.groups = [];
+      if (change === "different-id") data.groups[0].id = other;
+      if (change === "reassigned") data.groups[0].file_names = ["Courtyard.3dm"];
+      await route.fulfill({ response, json: data });
+    }, { times: 1 });
+    await picker.selectOption(plan);
+    await assertMissing(plan);
+    await picker.selectOption(other);
+    await ready.waitFor();
+    assert.equal(await picker.inputValue(), other);
+    assert.equal(await card.getAttribute("data-task-group"), other);
+  }
+}
 
 async function checkJourney(page, { url, plan, phase, launch }) {
   page.setDefaultTimeout(8_000);
@@ -26,7 +127,6 @@ async function checkJourney(page, { url, plan, phase, launch }) {
   assert.equal(await page.locator(".status-row[open]").count(), 0);
   await rows.getByText("안뜰 작업", { exact: true }).waitFor();
   await rows.getByText("입구 설계", { exact: true }).waitFor();
-  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   const pdf = rows.locator("summary .artifact-link", { hasText: "로비_01.pdf" });
   await pdf.click();
   await page.getByRole("status").filter({ hasText: "로비_01.pdf" }).first().waitFor();
@@ -83,6 +183,18 @@ async function checkJourney(page, { url, plan, phase, launch }) {
     }
   }
   await empty.locator(".status-badge").click();
+  if (page.viewportSize().width === 1280) {
+    for (const width of [460, 461, 800, 801, 900, 901, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      const positions = await tabs.locator("[data-view]").evaluateAll(items =>
+        items.map(item => item.getBoundingClientRect().top));
+      assert.equal(positions.length, 6);
+      assert.equal(new Set(positions).size, width <= 460 ? 2 : width <= 900 ? 1 : 6);
+      const body = await lobby.locator(".status-body").boundingBox();
+      const progress = await lobby.locator(".status-progress").boundingBox();
+      assert.ok(Math.abs(progress.width - body.width * (width <= 800 ? 1 : 0.7)) < 1);
+    }
+  }
   await page.getByRole("button", { name: "AGY 작업 중 1" }).click();
   assert.equal(await page.locator(".status-row:visible").count(), 1);
   await page.getByRole("button", { name: "전체 2", exact: true }).click();
@@ -106,13 +218,13 @@ async function checkJourney(page, { url, plan, phase, launch }) {
   assert.equal(await page.locator("#task-outline [aria-current=true]").getAttribute("data-outline-plan"), plan);
   assert.equal(await page.locator("#task-select").inputValue(), plan);
   assert.equal(await page.locator("#task-select option").count(), 2);
+  await checkLinkedPlan(page, lobby, statusTab, plan, phase);
   await statusTab.click();
   assert.equal(await page.locator("#status-source").textContent(), ".orchestrate/state.json");
   assert.equal(page.url(), new URL(url).origin + "/");
   await lobby.locator("summary").getByRole("button", { name: "입구 설계", exact: true }).click();
   await page.locator("#project-status").waitFor({ state: "hidden" });
   assert.equal(await file.inputValue(), "Lobby.3dm");
-  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.locator(".task-group > .task-card .plan-id").first().click();
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), plan);
   const directory = page.locator(".task-group > .task-card .artifact-link").filter({ hasText: ".almond/produced" }).first();
@@ -125,7 +237,7 @@ async function checkJourney(page, { url, plan, phase, launch }) {
   if (process.env.DASHBOARD_SCREENSHOTS) {
     await statusTab.click();
     await page.evaluate(() => window.scrollTo(0, 0));
-    await page.screenshot({ path: path.join(repo, "data", "status-pdf-" + page.viewportSize().width + ".png") });
+    await page.screenshot({ path: path.join(evidence, "status-pdf-" + page.viewportSize().width + ".png") });
     await taskTab.click();
   }
   const phasePicker = page.getByRole("combobox", { name: "Phase", exact: true });
@@ -226,6 +338,20 @@ async function checkJourney(page, { url, plan, phase, launch }) {
   await page.keyboard.press("Escape");
   await detail.waitFor({ state: "hidden" });
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+
+  const search = page.locator("#domain-search");
+  await search.fill("absent-plan-42");
+  await search.press("Enter");
+  await page.locator("#task-select:disabled option").filter({ hasText: "조건에 맞는 Plan 없음" }).waitFor({ state: "attached" });
+  await page.locator("#refresh").click();
+  await page.locator("#refresh:enabled").waitFor();
+  assert.equal(await search.inputValue(), "absent-plan-42");
+  assert.equal(await phasePicker.inputValue(), phase);
+  assert.equal(await file.inputValue(), "Lobby.3dm");
+  await file.selectOption("Courtyard.3dm");
+  await page.locator("#task-select:enabled").waitFor();
+  assert.equal(await search.inputValue(), "");
+  assert.equal(await phasePicker.inputValue(), "");
 }
 
 async function checkPlanTree(page) {
@@ -313,7 +439,15 @@ async function checkDisplay(page, { url, plan }) {
   assert.equal(await grounding.locator("p").first().innerText(), "기존 입구 폭 1200mm\n1F~2F YM5~YM7");
   assert.equal(await grounding.locator("ol ul code").innerText(), "A-101");
   assert.equal(await grounding.locator("blockquote").innerText(), "보행 축 유지");
-  await grounding.getByRole("columnheader", { name: "위치" }).waitFor();
+  // Playwright 1.56 infers "cell" for an unscoped th. Check Chromium's actual role.
+  await grounding.locator("thead th").filter({ hasText: /^위치$/ }).waitFor();
+  const session = await page.context().newCDPSession(page);
+  try {
+    const { nodes } = await session.send("Accessibility.getFullAXTree");
+    assert(nodes.some(item => item.role.value === "columnheader" && item.name?.value === "위치"));
+  } finally {
+    await session.detach();
+  }
   assert.equal(await grounding.getByRole("cell", { name: "1.2m" }).count(), 1);
   const link = grounding.getByRole("link", { name: "도면 검토" });
   assert.equal(await link.getAttribute("href"), "https://example.com/review");
@@ -323,7 +457,7 @@ async function checkDisplay(page, { url, plan }) {
   assert.equal(await rationale.locator("pre code").textContent(), "**원문**\n");
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   if (process.env.DASHBOARD_SCREENSHOTS) {
-    await grounding.screenshot({ path: path.join(repo, "data", "markdown-" + page.viewportSize().width + ".png") });
+    await grounding.screenshot({ path: path.join(evidence, "markdown-" + page.viewportSize().width + ".png") });
   }
   await card.locator("summary").filter({ hasText: "Plan 상세" }).click();
   await field(card, "plan_evidence").getByText("Live plan only", { exact: true }).waitFor();
@@ -337,18 +471,75 @@ async function checkDisplay(page, { url, plan }) {
   assert.deepEqual(errors, []);
 }
 
+async function checkPanel(page, { url }) {
+  page.setDefaultTimeout(8000);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const file = "로비 A+#&=.3dm";
+  const target = new URL(url);
+  target.search = "?file=" + encodeURIComponent(file);
+  // Pause authentication to verify the fragment has already left the address bar.
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  await page.route("**/api/schema", async route => { await gate; await route.continue(); }, { times: 1 });
+  const probe = page.waitForRequest(request => new URL(request.url()).pathname === "/api/schema");
+  let clean;
+  try {
+    await page.goto(target.href, { waitUntil: "domcontentloaded" });
+    await probe;
+    clean = new URL(page.url());
+  } finally {
+    release();
+  }
+  assert.equal(clean.hash.length, 0);
+  assert.equal(clean.searchParams.get("file"), file);
+  await page.locator("#refresh:enabled").waitFor();
+  await page.locator('[data-view="tasks"]').click();
+  const files = page.locator("#filter-file");
+  assert.equal(await files.inputValue(), file);
+  await files.selectOption("Lobby.3dm");
+  await page.locator(".task-card").first().waitFor();
+  await page.locator("#refresh").click();
+  await page.locator("#refresh:enabled").waitFor();
+  assert.equal(await files.inputValue(), "Lobby.3dm");
+  assert.equal(new URL(page.url()).searchParams.get("file"), file);
+  // A delayed action from a prior selection must neither copy nor announce its result.
+  const outcome = await page.evaluate(async () => {
+    const notifications = [];
+    const old = explorer.api;
+    const pending = [];
+    explorer.api = () => new Promise((resolve, reject) => pending.push({ resolve, reject }));
+    const button = explorer.artifactButton("old.pdf");
+    const notify = explorer.notify;
+    explorer.notify = text => notifications.push(text);
+    button.click();
+    button.dispatchEvent(new MouseEvent("click", { ctrlKey: true }));
+    button.click();
+    explorer.api = old;
+    await explorer.setSchema({ name: null, path: "other" });
+    pending[0].resolve({ copy: "old.pdf" });
+    pending[1].resolve({ opened: "old.pdf" });
+    pending[2].reject(new Error("previous selection"));
+    await new Promise(done => setTimeout(done, 0));
+    explorer.notify = notify;
+    return { copied: await navigator.clipboard.readText(), notifications };
+  });
+  assert.deepEqual(outcome, { copied: "", notifications: [] });
+  console.log("Panel fragment, document query, manual override and delayed results passed.");
+}
+
 async function main(fixtureName, check, report) {
-  const data = path.join(repo, "data");
+  const data = process.env.ALMOND_TEST_ROOT || path.join(repo, "data");
   mkdirSync(data, { recursive: true });
+  if (process.env.DASHBOARD_SCREENSHOTS) mkdirSync(evidence, { recursive: true });
   const scratch = mkdtempSync(path.join(data, "dashboard-"));
   const python = process.env.DASHBOARD_TEST_PYTHON ||
     path.join(repo, "data", "development", ".venv", "Scripts", "python.exe");
   const fixture = spawn(python, [
-    "-B", "-X", "utf8", path.join(__dirname, fixtureName), path.join(scratch, "design.sqlite3"),
+    "-E", "-s", "-B", "-X", "utf8", "-c",
+    "import runpy,sys; sys.argv.pop(0); sys.path[:0]=sys.argv[1:3]; del sys.argv[1:3]; runpy.run_path(sys.argv[0],run_name='__main__')",
+    path.join(__dirname, fixtureName), __dirname, path.resolve(__dirname, ".."), path.join(scratch, "design.sqlite3"),
   ], {
     stdio: ["pipe", "pipe", "inherit"],
-    env: { ...process.env, PYTHONPATH: [path.resolve(__dirname, ".."), process.env.PYTHONPATH]
-      .filter(Boolean).join(path.delimiter) },
   });
   const closed = once(fixture, "close");
   const lines = createInterface({ input: fixture.stdout });
@@ -359,9 +550,27 @@ async function main(fixtureName, check, report) {
       closed.then(([code]) => { throw new Error(`Dashboard fixture exited with code ${code}`); }),
     ]);
     browser = await chromium.launchPersistentContext(path.join(scratch, "profile"), {
-      channel: "chrome", viewport: { width: 360, height: 760 },
+      channel: "chrome", serviceWorkers: "block",
+      args: ["--disable-background-networking", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"],
+      viewport: { width: 360, height: 760 },
     });
     const sample = JSON.parse(line);
+    const origin = new URL(sample.url).origin;
+    assert.equal(new URL(origin).hostname, "127.0.0.1");
+    let blocked = 0;
+    await browser.route("**/*", route => {
+      const url = route.request().url();
+      if (new URL(url).origin === origin || url === sample.launch) return route.continue();
+      blocked++;
+      return route.abort();
+    });
+    // Keep synthetic paths and Plan IDs off the user's clipboard.
+    await browser.addInitScript(() => {
+      let copied = "";
+      Object.defineProperty(navigator, "clipboard", { value: {
+        writeText: async value => { copied = value; }, readText: async () => copied,
+      } });
+    });
     let fresh;
     if (check === checkJourney) {
       fresh = await browser.newPage();
@@ -391,6 +600,9 @@ async function main(fixtureName, check, report) {
     const url = check === checkJourney ? new URL(sample.url).origin + "/" : sample.url;
     await check(wide, { ...sample, url, launch: undefined });
     if (check === checkJourney) await checkPlanTree(wide);
+    else await checkPanel(await browser.newPage(), sample);
+    assert.equal(blocked, 0, "unexpected external request");
+    console.log(fixtureName + ": no external requests");
   } finally {
     if (!fixture.stdin.destroyed) {
       fixture.stdin.end();

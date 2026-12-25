@@ -6,12 +6,16 @@ const node = (tag, text, className) => {
   if (className) result.className = className;
   return result;
 };
-const launch = document.querySelector('meta[name="dashboard-token"]');
 const channelId = document.querySelector('meta[name="dashboard-channel"]')?.content;
 const tokenKey = channelId ? "dashboard-token:" + channelId : "dashboard-token";
-let token = launch?.content || location.hash.slice(1) || sessionStorage.getItem(tokenKey) || "";
-launch?.remove();
-history.replaceState(null, "", location.pathname + location.search);
+function readLaunchToken() {
+  const launch = document.querySelector('meta[name="dashboard-token"]');
+  const fragment = location.hash.slice(1);
+  history.replaceState(null, "", location.pathname + location.search);
+  launch?.remove();
+  return launch?.content || fragment || sessionStorage.getItem(tokenKey) || "";
+}
+let token = readLaunchToken();
 
 // Only standalone windows in the same origin and browser profile can join.
 const tabs = channelId && window.BroadcastChannel

@@ -28,14 +28,11 @@ window.DomainExplorer = class {
   constructor({ api, node, notify }) {
     Object.assign(this, { api, node, notify });
     this.schema = null;
-    this.schemaVersion = 0;
+    this.requests = new DashboardRequests();
     this.optionNotes = [];
-    this.version = 0;
-    this.request = 0;
-    this.detailRequest = 0;
-    this.linkRequest = 0;
+    this.lastPlans = new Map();
     this.tabs = [...document.querySelectorAll("[data-view]")];
-    this.reset();
+    this.state = dashboardContext(null, [], "status");
     for (const tab of this.tabs) {
       tab.addEventListener("click", () => this.select(tab.dataset.view));
     }
@@ -86,28 +83,17 @@ window.DomainExplorer = class {
       });
     this.wideFilters = window.matchMedia("(min-width: 901px)");
     this.wideFilters.addEventListener("change", () => this.updateFilterPanel());
-    this.$("task-select").addEventListener("change", () => {
-      Object.assign(this.current, {
-        task: this.$("task-select").value,
-        focus: "",
-        parent: "",
-        offset: 0,
-      });
-      this.save();
-      this.chrome();
-      this.load();
-    });
+    this.$("task-select").addEventListener("change", () => this.selectPlan(this.$("task-select").value));
+  }
+  selectPlan(id) {
+    if (!id) return;
+    Object.assign(this.current, { task: id, focus: "", parent: "", offset: 0 });
+    this.save();
+    this.chrome();
+    this.load(id);
   }
   $(id) {
     return document.getElementById(id);
-  }
-  reset() {
-    this.state = {
-      view: "status",
-      views: {},
-      filters: {},
-      expanded: [],
-    };
   }
   get view() {
     return this.state.view;
@@ -306,24 +292,26 @@ window.DomainExplorer = class {
     }
   }
   artifactButton(path, label = path.split(/[\\/]/).pop() || path) {
-    const database = this.schema.path;
+    const schema = this.schema;
+    const database = schema.path;
     const button = this.button(label, async (event) => {
       event.preventDefault();
       try {
         const action = event.ctrlKey ? "open" : "copy";
         const result = await this.api("/api/open-artifact", { path, database, action });
+        if (schema !== this.schema) return;
         if (result.copy) await this.copyText(result.copy);
         else this.notify("열기 요청 · " + result.opened);
       } catch (error) {
-        this.notify(error.message, true);
+        if (schema === this.schema) this.notify(error.message, true);
       }
     }, "record-link artifact-link");
     button.title = path + "\n클릭 · 절대경로 복사 / Ctrl+클릭 · 열기";
     return button;
   }
   async setSchema(schema) {
-    this.version++;
-    const schemaVersion = ++this.schemaVersion;
+    this.requests.reset();
+    const current = this.requests.begin("schema");
     this.optionNotes = [];
     this.$("task-outline").replaceChildren();
     const sameDatabase = this.schema?.path === schema.path;
@@ -336,21 +324,12 @@ window.DomainExplorer = class {
     this.filters = {};
     this.$("domain-filters").replaceChildren();
     this.$("detail").close();
-    this.reset();
+    let stored;
     try {
-      const stored = JSON.parse(
-        sessionStorage.getItem("dashboard-context:" + schema.path) || "null",
-      );
-      if (
-        stored &&
-        this.tabs.some((tab) => tab.dataset.view === stored.view) &&
-        stored.views &&
-        stored.filters &&
-        Array.isArray(stored.expanded)
-      )
-        this.state = stored;
+      stored = JSON.parse(sessionStorage.getItem("dashboard-context:" + schema.path) || "null");
     } catch {}
-    this.state.view = schema.domain_views?.[initialView] ? initialView : "status";
+    this.state = dashboardContext(stored, this.tabs.map(tab => tab.dataset.view),
+      schema.domain_views?.[initialView] ? initialView : "status");
     this.$("status-source").textContent = "현황을 읽고 있습니다…";
     this.chrome();
     if (!schema.name) return;
@@ -358,52 +337,31 @@ window.DomainExplorer = class {
       const options = await this.api(
         "/api/domain-options?" + new URLSearchParams({ database: schema.path }),
       );
-      if (schemaVersion !== this.schemaVersion) return;
+      if (!current()) return;
       this.optionNotes = options.notes || [];
-      const queryFile = this.queryFile();
-      if (queryFile) {
-        const storedDefault = this.readFileDefault(schema.path);
-        const lastAppliedDefaultFile = storedDefault?.file || "";
-        const overridden = Boolean(storedDefault?.overridden);
-        if (queryFile !== lastAppliedDefaultFile || !overridden) {
-          if (queryFile !== lastAppliedDefaultFile) {
-            for (const viewState of Object.values(this.state.views)) {
-              Object.assign(viewState, { offset: 0, focus: "", parent: "" });
-            }
-          }
-          const availableFiles = (options.files || []).map((item) =>
-            typeof item === "string" ? item : item.id,
-          );
-          if (availableFiles.includes(queryFile)) {
-            this.state.filters.file = queryFile;
-          } else if (queryFile !== lastAppliedDefaultFile) {
-            delete this.state.filters.file;
-          }
-          this.writeFileDefault(schema.path, {
-            file: queryFile,
-            overridden: false,
-          });
-          this.save();
-        }
+      const fileDefault = this.queryFile();
+      if (applyDocumentFile(this.state, fileDefault, this.readFileDefault(schema.path), options.files || [])) {
+        this.writeFileDefault(schema.path, { file: fileDefault, overridden: false });
+        this.save();
       }
       this.buildFilters(options);
       const status = await this.api(this.path("project-status"));
-      if (schemaVersion !== this.schemaVersion) return;
+      if (!current()) return;
       this.renderStatus(status, options.files || []);
       const file = this.state.filters.file;
-      if (file && (!this.state.views.tasks?.task || this.state.views.tasks.file !== file)) {
+      if (file && this.state.views.tasks?.file !== file) {
         this.chooseFile(file, "", false);
       }
     } catch (error) {
-      if (schemaVersion === this.schemaVersion) {
+      if (current()) {
         this.$("status-source").textContent = "현황을 읽지 못했습니다.";
         this.notify(error.message, true);
       }
     }
-    if (schemaVersion === this.schemaVersion) {
+    if (current()) {
       this.chrome();
       await this.load();
-      if (schemaVersion === this.schemaVersion && this.view === initialView)
+      if (current() && this.view === initialView)
         window.scrollTo(0, scroll);
     }
   }
@@ -414,12 +372,6 @@ window.DomainExplorer = class {
       host.append(this.node("p", message, "hint"));
       return;
     }
-    const names = new Map(files.map(({ id }) => [id.toLowerCase(), id]));
-    const match = value => {
-      if (typeof value !== "string") return "";
-      const name = value.split(/[\\/]/).pop().toLowerCase();
-      return names.get(name) || names.get(name + ".3dm") || "";
-    };
     const linkText = (text, file) => {
       const line = this.node("span");
       let start = 0;
@@ -481,28 +433,8 @@ window.DomainExplorer = class {
       }
       return history;
     };
-    const rows = [];
-    // Separate file records from shared metadata, including filename -> Plan maps.
-    const collect = (entry, key, depth = 0) => {
-      const path = entry?.rhino_file || entry?.file_name || entry?.file || entry?.model;
-      const file = match(path) || match(key);
-      if (file || typeof path === "string" && /\.3dm$/i.test(path)) {
-        const record = typeof entry === "string" && /^plan_\w+$/i.test(entry)
-          ? { plan_id: entry } : entry && typeof entry === "object" ? entry : { value: entry };
-        const id = record.current_plan_id || record.active_plan_id || record.plan_id || record.last_plan_id;
-        const last = record.last_plan_id || id;
-        if (file && typeof last === "string" && last && (!this.lastPlans.has(file) || record.last_plan_id))
-          this.lastPlans.set(file, last);
-        rows.push({ file, name: file || path.split(/[\\/]/).pop(), key, record, id });
-        return undefined;
-      }
-      if (!entry || typeof entry !== "object" || depth >= 12) return entry;
-      const items = Object.entries(entry).map(([k, v]) => [k, collect(v, k, depth + 1)])
-        .filter(([, value]) => value !== undefined);
-      if (!items.length && Object.keys(entry).length) return undefined;
-      return Array.isArray(entry) ? items.map(([, value]) => value) : Object.fromEntries(items);
-    };
-    const common = collect(status, "");
+    const { rows, common, fileCounts, lastPlans } = collectStatus(status, files, name => this.fileNumber(name));
+    this.lastPlans = lastPlans;
     const heading = this.node("div", undefined, "status-heading");
     heading.append(this.node("h2", status.project_slug || "프로젝트 현황"));
     if (status.updated_at) heading.append(this.node("span", "갱신 " + status.updated_at, "hint"));
@@ -522,9 +454,6 @@ window.DomainExplorer = class {
         this.save();
       });
     };
-    const fileCounts = new Map();
-    for (const { name } of rows) fileCounts.set(name, (fileCounts.get(name) || 0) + 1);
-    rows.sort((a, b) => this.fileNumber(a.name) - this.fileNumber(b.name));
     for (const { file, name, key, record, id } of rows) {
       const { note, last_pdf_path, status: code, version_no, plan_title, progress, ...rest } = record;
       const state = String(code || "상태 미기록");
@@ -610,26 +539,25 @@ window.DomainExplorer = class {
     for (let i = 0; i < Math.min(3, missing.size); i++) resolveTitles();
   }
   async openLinkedPlan(file, id) {
-    const version = this.version, request = ++this.linkRequest;
+    const current = this.requests.begin("link");
     try {
       const data = await this.api(this.path("domain", { view: "tasks", focus: id, limit: 1 }));
-      if (version !== this.version || request !== this.linkRequest) return;
+      if (!current()) return;
       const plan = data.groups[0];
-      if (!plan) return this.notify("현재 DB에 없는 Plan입니다 · " + id, true);
+      if (!id || plan?.id !== id) return this.notify("현재 DB에서 Plan을 확인할 수 없습니다 · " + id, true);
       const linked = plan.file_names || [];
       const target = (file ? [file] : [this.state.filters.file, ...(plan.assigned_file_names || []), ...linked])
         .find(name => linked.includes(name) && [...this.filters.file.select.options].some(o => o.value === name));
       if (!target) return this.notify(file ? file + "에 연결된 Plan이 아닙니다." : "이 Plan에 연결된 등록 파일이 없습니다.", true);
       this.chooseFile(target, id);
       this.notify();
-      this.select("tasks");
+      this.select("tasks", "", "", id);
     } catch (error) {
-      if (version === this.version && request === this.linkRequest) this.notify(error.message, true);
+      if (current()) this.notify(error.message, true);
     }
   }
   chooseFile(file, plan = "", override = true) {
-    this.state.filters = { file };
-    this.state.views.tasks = { file, offset: 0, search: "", focus: "", parent: "", task: plan || this.lastPlans?.get(file) || "" };
+    selectPlanFile(this.state, file, plan, this.lastPlans);
     const query = this.queryFile();
     if (query && override) this.writeFileDefault(this.schema.path, { file: query, overridden: true });
   }
@@ -770,19 +698,19 @@ window.DomainExplorer = class {
   filterKeys() {
     return Object.keys(this.filters).filter((key) => this.filters[key].spec.views.includes(this.view));
   }
-  select(view, focus = "", parent = "") {
+  select(view, focus = "", parent = "", linkedPlan = "") {
     if (view !== "status" && !this.schema?.domain_views?.[view]) return;
     if (view === "tasks" && focus) {
       return this.openLinkedPlan("", focus);
     }
-    this.version++;
+    this.requests.closeDetail();
     this.$("detail").close();
     this.state.view = view;
     if (focus || parent)
       Object.assign(this.current, { focus, parent, offset: 0 });
     this.save();
     this.chrome();
-    this.load();
+    this.load(linkedPlan);
   }
   path(route, extra = {}) {
     return (
@@ -796,12 +724,10 @@ window.DomainExplorer = class {
       })
     );
   }
-  async load() {
-    this.linkRequest++;
+  async load(linkedPlan = "") {
+    const currentPage = this.requests.changePage();
     if (this.view === "status") return;
-    const version = this.version,
-      request = ++this.request,
-      result = this.$("domain-results");
+    const result = this.$("domain-results");
     const outlineHost = this.$("task-outline");
     result.replaceChildren();
     result.setAttribute("aria-busy", "true");
@@ -832,7 +758,7 @@ window.DomainExplorer = class {
             search: this.current.search,
           }),
         );
-        if (version !== this.version || request !== this.request) return;
+        if (!currentPage()) return;
         const candidates = options.tasks || [];
         const last = this.lastPlans.get(filters.file);
         const index = candidates.findIndex(item => item.id === last);
@@ -840,9 +766,10 @@ window.DomainExplorer = class {
         outline = options.plan_outline;
         taskNotes = options.notes || [];
         this.current.focus = "";
-        task = candidates.some((item) => item.id === this.current.task)
-            ? this.current.task
-            : candidates[0]?.id || "";
+        // Only this navigation requires an exact match. Later searches may pick the first result.
+        const preferred = linkedPlan || this.current.task;
+        task = candidates.some(item => item.id === preferred) ? preferred : "";
+        if (!task && !linkedPlan) task = candidates[0]?.id || "";
         const names = new Map();
         for (const item of candidates)
           names.set(item.name, (names.get(item.name) || 0) + 1);
@@ -857,13 +784,20 @@ window.DomainExplorer = class {
             return option;
           }),
         );
-        if (!task) select.add(new Option("조건에 맞는 Plan 없음", ""));
+        if (!task) select.add(new Option(linkedPlan ? "연결한 Plan 없음" : "조건에 맞는 Plan 없음", ""));
         select.value = task;
-        select.disabled = !task;
+        select.disabled = !candidates.length;
         this.$("task-count").textContent = `${candidates.length}개`;
         this.current.file = filters.file;
         this.current.task = task;
         this.save();
+        if (linkedPlan && !task) {
+          this.$("domain-note").textContent = [
+            `현재 파일의 조회 목록에 연결한 Plan이 없습니다 · ${linkedPlan}. 검색하거나 새로고침하세요.`,
+            ...this.optionNotes, ...taskNotes,
+          ].join("\n");
+          return;
+        }
       }
       const data =
         this.view === "tasks" && !task
@@ -879,8 +813,15 @@ window.DomainExplorer = class {
                 limit: this.view === "tasks" ? 1 : 20,
               }),
             );
-      if (version !== this.version || request !== this.request) return;
+      if (!currentPage()) return;
       if (this.view === "tasks") {
+        if (linkedPlan && (data.groups[0]?.id !== linkedPlan || !data.groups[0].file_names?.includes(filters.file))) {
+          this.$("task-select").selectedIndex = -1;
+          this.current.task = "";
+          this.save();
+          this.$("domain-note").textContent = `Plan 또는 파일 배정이 변경되었습니다 · ${linkedPlan}. 새로고침하세요.`;
+          return;
+        }
         const active = outlineHost.contains(document.activeElement)
           ? document.activeElement.dataset.outlinePlan
           : "";
@@ -903,19 +844,20 @@ window.DomainExplorer = class {
       this.$("domain-previous").disabled = data.offset === 0;
       this.$("domain-next").disabled = !data.has_more;
     } catch (error) {
-      if (version === this.version && request === this.request)
+      if (currentPage())
         this.$("domain-note").textContent = error.message;
     } finally {
-      if (version === this.version && request === this.request)
+      if (currentPage())
         result.setAttribute("aria-busy", "false");
     }
   }
   async copyText(text) {
+    const schema = this.schema;
     try {
       await navigator.clipboard.writeText(text);
-      this.notify("복사했습니다 · " + text);
+      if (schema === this.schema) this.notify("복사했습니다 · " + text);
     } catch {
-      this.notify("클립보드 권한을 확인해 주세요. 복사할 값 · " + text, true);
+      if (schema === this.schema) this.notify("클립보드 권한을 확인해 주세요. 복사할 값 · " + text, true);
     }
   }
   button(title, action, className = "record-link") {
@@ -989,13 +931,9 @@ window.DomainExplorer = class {
       const line = this.node("div", undefined, "plan-outline-line");
       const button = this.button(item.name, () => {
         if (this.view === "files") {
-          this.chooseFile(showCountFile, id);
-          this.select("tasks");
+          this.openLinkedPlan(showCountFile, id);
         } else {
-          Object.assign(this.current, { task: id, focus: "", parent: "", offset: 0 });
-          this.save();
-          this.chrome();
-          this.load();
+          this.selectPlan(id);
         }
       });
       button.dataset.outlinePlan = id;
@@ -1114,11 +1052,9 @@ window.DomainExplorer = class {
       content,
     );
     frame.append(side);
-    const version = this.version,
-      request = this.request;
-    let selection = 0;
+
     const show = async (relation) => {
-      const own = ++selection;
+      const active = this.requests.begin("comparison");
       for (const { type, select } of pickers) {
         select.value = type === relation?.type ? relation.id : "";
         select.title = type === relation?.type ? relation.name : "";
@@ -1131,13 +1067,7 @@ window.DomainExplorer = class {
         const data = await this.api(
           this.path("domain", { view: "tasks", focus: relation.id, limit: 1 }),
         );
-        if (
-          version !== this.version ||
-          request !== this.request ||
-          own !== selection ||
-          !frame.isConnected
-        )
-          return;
+        if (!active() || !frame.isConnected) return;
         content.replaceChildren(
           data.groups.length
             ? this.task(data.groups[0], true, "adjacent:" + group.id)
@@ -1146,12 +1076,7 @@ window.DomainExplorer = class {
         if (data.notes?.length)
           content.append(this.node("p", data.notes.join("\n"), "hint"));
       } catch (error) {
-        if (
-          version === this.version &&
-          request === this.request &&
-          own === selection &&
-          frame.isConnected
-        )
+        if (active() && frame.isConnected)
           content.replaceChildren(this.node("p", error.message, "hint"));
       }
     };
@@ -1172,7 +1097,6 @@ window.DomainExplorer = class {
       select.add(new Option(title + (n === group.current_version ? " · " + this.copy("version_live") : ""), String(n)));
     }
     select.value = String(group.version_no);
-    let serial = 0;
     const previous = this.button("←", () => change(select.selectedIndex - 1, "previous"), "version-arrow");
     const next = this.button("→", () => change(select.selectedIndex + 1, "next"), "version-arrow");
     previous.setAttribute("aria-label", this.copy("previous_version"));
@@ -1183,12 +1107,11 @@ window.DomainExplorer = class {
     };
     const change = async (index, trigger) => {
       if (index < 0 || index >= numbers.length) return;
-      const own = ++serial;
+      const current = this.requests.begin(adjacent ? "comparison-version" : "primary-version");
       this.$("detail").close();
-      const version = this.version, request = this.request;
       select.selectedIndex = index;
       sync();
-      const active = () => card.isConnected && own === serial && version === this.version && request === this.request;
+      const active = () => card.isConnected && current();
       card.setAttribute("aria-busy", "true");
       try {
         const data = await this.api(this.path("domain", { view: "tasks", focus: group.id, version_no: numbers[index], limit: 1 }));
@@ -1346,8 +1269,7 @@ window.DomainExplorer = class {
     this.$("domain-results").append(wrap);
   }
   async detail(kind, id, parent = "", versionNo = null) {
-    const version = this.version,
-      request = ++this.detailRequest,
+    const current = this.requests.begin("detail"),
       dialog = this.$("detail");
     this.$("detail-title").textContent = "상세 조회";
     this.$("detail-fields").replaceChildren(
@@ -1358,12 +1280,7 @@ window.DomainExplorer = class {
       const data = await this.api(
         this.path("domain-detail", { view: kind, id, parent, ...(versionNo == null ? {} : { version_no: versionNo }) }),
       );
-      if (
-        version !== this.version ||
-        request !== this.detailRequest ||
-        !dialog.open
-      )
-        return;
+      if (!current() || !dialog.open) return;
       this.$("detail-title").textContent = data.title;
       this.$("detail-fields").replaceChildren();
       if (versionNo != null)
@@ -1373,11 +1290,7 @@ window.DomainExplorer = class {
       this.appendFields(this.$("detail-fields"), data.fields,
         { className: "detail-field record-field" }, [...this.layout(kind, "detail"), ...this.layout(kind, "body")]);
     } catch (error) {
-      if (
-        version === this.version &&
-        request === this.detailRequest &&
-        dialog.open
-      )
+      if (current() && dialog.open)
         this.$("detail-fields").replaceChildren(this.node("p", error.message));
     }
   }

@@ -126,7 +126,7 @@ def test_dashboard_project_status_tracks_the_selected_project(tmp_path):
     assert path.read_bytes() == original
 
 
-def test_dashboard_serves_only_the_current_file_to_an_authorized_client(tmp_path):
+def test_dashboard_serves_only_the_current_file_to_an_authorized_client(tmp_path, monkeypatch):
     first, second = tmp_path / "Current.sqlite3", tmp_path / "Reviewed.sqlite3"
     for path in (first, second):
         with closing(sqlite3.connect(path)) as writer, writer:
@@ -146,11 +146,16 @@ def test_dashboard_serves_only_the_current_file_to_an_authorized_client(tmp_path
         def open_db(path):
             return _request(server, "/api/open", headers=authenticated, body=json.dumps({"path": str(path)}))
 
+        monkeypatch.setattr("dashboard.server.pick_database_file", lambda: None)
+        assert _request(server, "/api/pick", headers=authenticated, body="{}") == (200, {"cancelled": True})
+        assert _request(server, route, headers=authenticated)[1]["rows"] == [["Current"]]
         assert open_db(missing)[0] == HTTPStatus.BAD_REQUEST
         assert not missing.exists()
         assert _request(server, route, headers=authenticated)[1]["rows"] == [["Current"]]
         assert open_db(second)[0] == HTTPStatus.OK
         assert _request(server, route, headers=authenticated)[0] == HTTPStatus.CONFLICT
+        stale = json.dumps({"action": "copy", "database": str(first), "path": "old.pdf"})
+        assert _request(server, "/api/open-artifact", headers=authenticated, body=stale)[0] == HTTPStatus.CONFLICT
         updated = "/api/rows?" + urlencode({"database": str(second), "table": "notes"})
         assert _request(server, updated, headers=authenticated)[1]["rows"] == [["Reviewed"]]
         assert _request(server, "/api/rows", headers=authenticated, body="{}")[0] == HTTPStatus.NOT_FOUND
@@ -390,3 +395,99 @@ def test_dashboard_exposes_completed_summary_and_accepts_file_query_route(tmp_pa
         assert [g["id"] for g in searched["groups"]] == [plan]
 
     assert path.read_bytes() == original
+
+
+def test_exclusive_lock_and_compatibility_view_survive_reads(tmp_path):
+    path = tmp_path / "locked.db"
+    with closing(sqlite3.connect(path)) as writer:
+        writer.executescript("CREATE TABLE data(x); CREATE VIEW legacy AS SELECT x FROM data;")
+        original = path.read_bytes()
+        db = Database(path)
+        before = db.schema()
+        writer.execute("BEGIN EXCLUSIVE")
+        with pytest.raises(sqlite3.OperationalError, match="locked"):
+            db.schema()
+        assert writer.in_transaction
+        writer.rollback()
+        assert db.schema() == before
+        assert db.rows("legacy")["rows"] == []
+        assert path.read_bytes() == original
+
+
+def test_partial_version_schema_keeps_legacy_history_without_invalid_join(tmp_path):
+    path = tmp_path / "partial.db"
+    with closing(sqlite3.connect(path)) as writer:
+        writer.executescript("""
+            CREATE TABLE generation_plans(plan_id, title, phase_id);
+            INSERT INTO generation_plans VALUES ('p','Lobby','phase');
+            CREATE TABLE generation_phase_files(phase_id);
+            CREATE TABLE scenes(scene_id, name, file_name);
+            INSERT INTO scenes VALUES ('s','Lobby','A.3dm');
+            CREATE TABLE generation_plan_scenes(plan_id, scene_id);
+            INSERT INTO generation_plan_scenes VALUES ('p','s');
+            CREATE TABLE plan_versions(plan_id, version_no, status, grounding, goal);
+            INSERT INTO plan_versions VALUES ('p',1,'old','past','previous');
+        """)
+        db = Database(path)
+        options = db.domain_options(file="A.3dm", search="Lobby")
+        assert [x["id"] for x in options["plan_outline"]["items"]] == ["p"]
+        assert options["plan_outline"]["items"][0]["status"] is None
+        assert any("미기록" in note for note in options["notes"])
+        legacy = db.domain_page("tasks", file="A.3dm")["groups"][0]
+        assert legacy["current_version"] is None and legacy["version_no"] == 1
+        assert legacy["file_names"] == ["A.3dm"]
+        writer.execute("ALTER TABLE generation_plans ADD COLUMN version_no INTEGER DEFAULT 2")
+        now = db.domain_page("tasks", file="A.3dm")["groups"][0]
+        assert now["version_no"] == 2 and now["current_version"] == 2
+        assert not now.get("goal") and not now.get("status")
+        assert db.domain_page("tasks", focus="p", version_no=1)["groups"][0]["goal"] == "previous"
+        writer.execute("UPDATE generation_plans SET version_no=NULL")
+        writer.commit()
+        missing = db.domain_page("tasks", focus="p")
+        assert missing["groups"][0]["version_no"] is None
+        assert not missing["groups"][0].get("goal")
+        assert any("미기록" in note for note in missing["notes"])
+
+
+def test_plan_edges_do_not_grant_membership_or_merge_opposite_directions(tmp_path):
+    path = tmp_path / "edges.db"
+    with closing(sqlite3.connect(path)) as writer:
+        writer.executescript("""
+            CREATE TABLE generation_plans(plan_id, title, previous_id, child_plan_json, depends_on_json);
+            INSERT INTO generation_plans VALUES
+              ('P','Lobby','Q','["U"]','["Q","Q"]'),
+              ('Q','Hall','P',NULL,'["P"]'), ('U','Unassigned',NULL,NULL,NULL);
+            CREATE TABLE generation_plan_files(plan_id, file_name);
+            INSERT INTO generation_plan_files VALUES ('P','A.3dm');
+        """)
+    db = Database(path)
+    outline = db.domain_options(file="A.3dm")["plan_outline"]["items"]
+    assert [(item["id"], item["child_count"]) for item in outline] == [("P", 0)]
+    group = db.domain_page("tasks", focus="P")["groups"][0]
+    assert [(link["type"], link["id"]) for link in group["relations"]] == [
+        ("child", "U"), ("dependent", "Q"), ("depends_on", "Q"), ("next", "Q"), ("previous", "Q")
+    ]
+
+
+def test_reverse_index_respects_column_and_row_boundaries(tmp_path):
+    path = tmp_path / "limits.db"
+    with closing(sqlite3.connect(path)) as writer, writer:
+        padding = ", ".join(f"c{i}" for i in range(MAX_COLUMNS - 2))
+        writer.execute(f"CREATE TABLE generation_plans(plan_id, {padding}, previous_id, depends_on_json)")
+        writer.executemany("INSERT INTO generation_plans(plan_id) VALUES (?)", [(f"p{i:04}",) for i in range(2001)])
+        writer.execute("UPDATE generation_plans SET previous_id='p2000' WHERE plan_id IN ('p0000','p1999')")
+        writer.execute("UPDATE generation_plans SET previous_id='p0000' WHERE plan_id='p2000'")
+        writer.execute("UPDATE generation_plans SET depends_on_json=? WHERE plan_id='p0001'", ('["p2000"]',))
+    db = Database(path)
+    page = db.domain_page("tasks", focus="p2000")
+    assert any("2000" in note for note in page["notes"])
+    assert [(item["type"], item["id"]) for item in page["groups"][0]["relations"]] == [
+        ("next", "p0000"), ("next", "p1999"), ("previous", "p0000"),
+    ]
+    assert [item["type"] for item in db.domain_page("tasks", focus="p0000")["groups"][0]["relations"]] == ["previous"]
+    with closing(sqlite3.connect(path)) as writer, writer:
+        writer.execute("UPDATE generation_plans SET previous_id='p2000' WHERE plan_id<'p0201'")
+    page = db.domain_page("tasks", focus="p2000")
+    assert len(page["groups"][0]["relations"]) == 200
+    assert page["groups"][0]["relations"][-1]["id"] == "p0199"
+    assert any("인접 Plan" in note for note in page["notes"])
