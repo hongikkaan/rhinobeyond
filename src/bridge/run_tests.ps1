@@ -26,8 +26,10 @@ try {
     $node = Get-Command node.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1
     $artifacts = Join-Path $work 'artifacts'
 
-    foreach ($scenario in @('NativeBehavior', 'CapsuleRecovery', 'AssetVisibility', 'AssetPlacement', 'InspectionScope', 'CaptureLabels', 'MaterialUserText', 'IntersectionDecision', 'HolonRegistry', 'DrawingStyle')) {
-        $project = Join-Path $PSScriptRoot "tests/$scenario/$scenario.csproj"
+    foreach ($scenario in @('TerminalProbe', 'NativeBehavior', 'CapsuleRecovery', 'AssetVisibility', 'AssetPlacement', 'InspectionScope', 'CaptureLabels', 'MaterialUserText', 'IntersectionDecision', 'HolonRegistry', 'DrawingStyle')) {
+        $project = if ($scenario -eq 'TerminalProbe') {
+            Join-Path $repo 'src/runtime/tests/terminal/TerminalProbe.csproj'
+        } else { Join-Path $PSScriptRoot "tests/$scenario/$scenario.csproj" }
         & $sdk build $project -c Release --artifacts-path $artifacts --nologo `
             -p:UseSharedCompilation=false -p:NuGetAudit=false -nodeReuse:false
         if ($LASTEXITCODE) { throw "Native test build failed: $scenario" }
