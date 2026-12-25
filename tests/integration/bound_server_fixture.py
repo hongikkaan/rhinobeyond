@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import time
 from uuid import UUID, uuid4
 
 from PIL import Image
@@ -51,6 +52,29 @@ def extract_asset(operation):
     Path(operation["output_path"]).write_bytes(mesh)
     return {**operation, **artifact, "status": "success", "complete": True,
             "triangles_sha256": hashlib.sha256(mesh).hexdigest()}
+
+
+def _publish_native_receipt(session, receipt):
+    """Mirror Engine SessionFiles.WriteJson without replaying the simulated request."""
+    path = session / "native.json"
+    stage = session / ("native.json.new-" + uuid4().hex)
+    stream = stage.open("x", encoding="utf-8", newline="\n")
+    try:
+        with stream:
+            json.dump(receipt, stream)
+            stream.flush()
+            os.fsync(stream.fileno())
+        deadline = time.monotonic() + 0.2
+        while True:
+            try:
+                os.replace(stage, path)
+                return
+            except OSError as exc:
+                if getattr(exc, "winerror", None) not in (5, 32, 33) or time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.01)
+    finally:
+        stage.unlink(missing_ok=True)
 
 
 def native_transport(model, token, session):
@@ -282,6 +306,8 @@ def native_transport(model, token, session):
                         if scene_id in holons[holon_id].get("scene_transfer_tokens", {}):
                             removed_holon_links[holon_id] = scene_id
                     holons[holon_id]["scene_ids"] = sorted(scene_ids)
+                    with (model.parent / "fixture-membership-calls").open("ab") as log:
+                        log.write(b"1" if scene_ids != before else b"0")
                     value = {"status": "success", "component_id": holon_id, "rhino_group_id": holons[holon_id]["rhino_group_id"],
                              "model_path": str(model), "scene_id": scene_id, "operation": change,
                              "scene_ids": sorted(scene_ids), "changed": scene_ids != before,
@@ -356,8 +382,8 @@ def native_transport(model, token, session):
         # The bound worker requires a receipt for the exact completed frame.
         sequence += 1
         identity = {key: request[key] for key in ("token", "operation_id", "request_id", "storage_protocol")}
-        write_json(session / "native.json", {**identity, "schema": "almond-native", "pending": 0,
-                   "sequence": sequence, "completion_status": "completed"})
+        _publish_native_receipt(session, {**identity, "schema": "almond-native", "pending": 0,
+                                         "sequence": sequence, "completion_status": "completed"})
         marker = {"cleanup_temp": "fixture-drop-temp-reply",
                   "cleanup_step_temp": "fixture-drop-temp-reply",
                   "save_rhino_document": "fixture-drop-save-reply"}.get(operation["type"])

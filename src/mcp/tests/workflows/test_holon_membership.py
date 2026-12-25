@@ -108,6 +108,7 @@ def test_edit_only_one_scene_link_and_keep_last_unlinked_holon(tmp_path, monkeyp
     store = AlmondStore(tmp_path / 'project.sqlite3')
     first, second, third = (store.create_scene(name)['scene_id'] for name in ('Canopy', 'Hall', 'Garden'))
     archive = {}
+    writes = []
     lose_reply = False
 
     def bridge(request):
@@ -122,6 +123,7 @@ def test_edit_only_one_scene_link_and_keep_last_unlinked_holon(tmp_path, monkeyp
             return {'status': 'success', 'components': [archive], 'model_path': request['expected_model_path'],
                     'complete': True, 'editing': {'stable': True}}
         assert request['action'] == 'change_membership'
+        writes.append((request['scene_id'], request['operation']))
         assert 'scene_ids' not in request
         previous = set(archive['scene_ids'])
         if set(request['expected_scene_ids']) != previous:
@@ -159,6 +161,10 @@ def test_edit_only_one_scene_link_and_keep_last_unlinked_holon(tmp_path, monkeyp
                              operation='remove')
     assert uncertain['mutation_applied'] is None and uncertain['requires_reconciliation'] is True
     assert {key: uncertain['next_step_guide'][key] for key in recovery} == recovery
+    assert writes.count((first, 'remove')) == 1
+    reopened = AlmondStore(tmp_path / 'project.sqlite3')
+    assert reopened.get_component(holon_id)['scene_ids'] == sorted([first, third])
+    assert reopened.get_scene(first)['revision'] == 1
     lose_reply = False
     _, rejected = call_tool(server, 'scene_14-change_holon_membership', scene_id=third, holon_id=holon_id,
                              operation='remove')
@@ -166,6 +172,9 @@ def test_edit_only_one_scene_link_and_keep_last_unlinked_holon(tmp_path, monkeyp
     assert {key: rejected['next_step_guide'][key] for key in recovery} == recovery
     assert store.get_component(holon_id)['scene_ids'] == sorted([first, third])
     assert store.sync_component(model, holon_id, native_inspect=bridge)['scene_ids'] == [third]
+
+    assert reopened.get_component(holon_id)['scene_ids'] == [third]
+    assert writes.count((first, 'remove')) == 1
 
     change(third, 'remove')
     holon = store.get_component(holon_id)

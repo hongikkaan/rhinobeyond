@@ -3,8 +3,7 @@
 from fastmcp.server.middleware import Middleware
 from fastmcp.tools import ToolResult
 
-from almond_mcp.tool_declarations import public_result
-from almond_mcp.tool_response import document_required
+from almond_mcp.tool_response import document_required, public_result
 
 
 def needs_document(_arguments):

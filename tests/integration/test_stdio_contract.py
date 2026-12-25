@@ -178,7 +178,11 @@ def test_catalog_tools_reject_in_structured_json(tmp_path, route):
         async with open_stdio(stdio_parameters(route, tmp_path)) as (client, _):
             listed = (await client.list_tools()).tools
             names = {tool.name for tool in listed}
-            assert len(listed) == len(names) == (83 if route == "beyond" else 78)
+            expected = set(json.loads(SCHEMA_BASELINE.read_text(encoding="utf-8")))
+            if route == "beyond":
+                expected.update(CONNECT_TOOLS)
+            assert len(listed) == len(names)
+            assert names == expected
             # Never dispatch a valid call: reject at the schema or missing-connection gate.
             arguments = {"unexpected_response_audit_field": True}
             for tool in listed:

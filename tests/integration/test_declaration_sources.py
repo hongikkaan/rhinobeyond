@@ -27,6 +27,16 @@ def test_root_declaration_source(tmp_path):
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / relative, target)
 
+    # Static discovery also works before installing server or database dependencies.
+    registration = subprocess.check_output([
+        sys.executable, "-I", "-S", "-B", str(tmp_path / "tests/integration/tool_registration.py"),
+    ], cwd=tmp_path)
+    scopes = json.loads(registration)
+    assert scopes["document"]["scene_04-get"]
+    assert scopes["document"]["script_03-get_execution"]
+    assert scopes["management"]["connect_02-session"] == "connect"
+    assert not (tmp_path / PACKAGE).exists()
+
     def build(*args):
         return subprocess.run(["node", str(tmp_path / COMPILER), *args], cwd=tmp_path,
                               env={**os.environ, "ALMOND_TEST_PYTHON": sys.executable},

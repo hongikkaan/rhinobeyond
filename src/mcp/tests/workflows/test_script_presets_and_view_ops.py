@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from almond_mcp.capture import manipulation
 from almond_mcp.drawing import plan_section
+from almond_mcp.script import source as script_source
 from almond_mcp.script import tools as script_tools
 
 
@@ -37,11 +38,11 @@ def test_script_presets_resolve_and_inject_default_pat_dir(call_tool, tmp_path, 
         "preset:clipping/create_clipping_plane.cs",
         "preset:modeling/bake_elements.cs",
     ):
-        source = script_tools._read_script_path(rel)
-        assert script_tools._CS_PRESET_MARKER in source
+        source = script_source._read_script_path(rel)
+        assert script_source._CS_PRESET_MARKER in source
 
     # A fresh checkout has no local hatch library. Built-in presets still work.
-    monkeypatch.setattr(script_tools, "__file__", str(tmp_path / "script" / "tools.py"))
+    monkeypatch.setattr(script_source, "__file__", str(tmp_path / "script" / "tools.py"))
     patterns_dir = tmp_path.resolve() / "drawing" / "patterns"
     assert not patterns_dir.exists()
 
@@ -65,6 +66,36 @@ def test_script_presets_resolve_and_inject_default_pat_dir(call_tool, tmp_path, 
     assert '/*__DEFAULT_PAT_DIR_JSON__*/""' not in injected_src
     assert json.dumps(str(patterns_dir), ensure_ascii=False) in injected_src
     assert json.dumps(json.dumps(params, ensure_ascii=False, allow_nan=False), ensure_ascii=False) in injected_src
+
+
+def test_bake_input_preserves_omission_and_false_and_rejects_links(call_tool, monkeypatch):
+    from fastmcp import FastMCP
+
+    executions = []
+    server = FastMCP("Preset inputs")
+
+    def execute(source, language, timeout):
+        executions.append((source, language))
+        return {"status": "success", "request_id": "r1", "result": {}}
+
+    script_tools.register(server, SimpleNamespace(_execute_rhinocode=execute))
+    name = "script_02-run_rhino"
+    path = "preset:modeling/bake_elements.cs"
+    inputs = {"elements": [{"id": "벽"}], "jsonl_path": "more.jsonl"}
+    for params in (inputs, dict(inputs, prune_missing=False)):
+        _, body = call_tool(server, name, language="csharp", script_path=path, preset_params=params)
+        assert body["status"] == "executed"
+        source, language = executions[-1]
+        assert language == "csharp-script"
+        literal = source.split("var p = JObject.Parse(", 1)[1].split(");", 1)[0]
+        assert json.loads(json.loads(literal)) == params
+
+    monkeypatch.setattr(Path, "is_symlink", lambda self: self.name == "bake_elements.cs")
+    for args in ({"script_path": path}, {"script_path": "preset:../escape.cs"},
+                 {"script": "1", "script_path": path}, {"script": "1", "unexpected": True}):
+        _, body = call_tool(server, name, **args)
+        assert body["error_code"] == "invalid_arguments"
+    assert len(executions) == 2
 
 
 def test_view_manipulation_new_operations_payload_and_validation(monkeypatch):

@@ -2,6 +2,7 @@
 import asyncio
 import json
 import os
+import re
 from typing import Any
 from uuid import UUID
 
@@ -11,6 +12,33 @@ import pytest
 from render_tool_declarations import ROOT, open_stdio, stdio_parameters
 
 SCENE_GROUP_ID = "01020304-0000-0000-0000-000000000005"
+
+
+def _failure(tool, stage, body):
+    # Select diagnostics only. Native messages may contain paths and serialized requests.
+    fields = [tool, stage]
+    if isinstance(body, dict):
+        code = body.get("error_code")
+        if isinstance(code, str) and re.fullmatch(r"[a-z][a-z0-9_]{0,63}", code):
+            fields.append(f"error_code={code}")
+        message = body.get("message")
+        if isinstance(message, str):
+            if re.search(r"""(?:^|[\\/'"\s])operation\.json(?=$|['"\s])""", message):
+                fields.append("operation.json")
+            match = re.search(r"\[WinError ([0-9]{1,5})\]", message)
+            if match:
+                fields.append(f"WinError {match[1]}")
+    pytest.fail(" ".join(fields), pytrace=False)
+
+
+def test_scene_failure_does_not_print_request():
+    with pytest.raises(pytest.fail.Exception) as failure:
+        _failure("scene_04-get", "reply", {
+            "error_code": "tool_call_failed", "arguments": {"token": "private"},
+            "message": r"[WinError 5] 'X:\private\operation.json' token=private",
+        })
+    assert str(failure.value) == "scene_04-get reply error_code=tool_call_failed operation.json WinError 5"
+
 
 @pytest.mark.parametrize("route", ["terminal", "beyond"])
 def test_scene_and_holon_contract(tmp_path, route):
@@ -26,16 +54,23 @@ def test_scene_and_holon_contract(tmp_path, route):
                 result = await client.call_tool("connect_02-session", {
                     "host_id": "disposable", "model_path": str(tmp_path / "model" / "disposable.3dm"),
                 })
-                assert not result.is_error, result.content
+                if result.is_error:
+                    _failure("connect_02-session", "connect", result.structured_content)
                 routing = {"connection_id": result.structured_content["connection_id"]}
 
+            step = 0
+
             async def call(tool, *, error=False, **arguments):
+                nonlocal step
+                step += 1
+                if tool not in tools:
+                    pytest.fail("Unknown scene guide tool", pytrace=False)
                 reply = await client.call_tool(tool, {**routing, **arguments})
-                assert reply.is_error == error, reply.content
                 result = reply.structured_content
-                schema = tools[tool].output_schema
-                Draft202012Validator(schema).validate(result)
-                assert reply.content == []
+                if reply.is_error != error or reply.content != []:
+                    _failure(tool, f"reply-{step}", result)
+                if not Draft202012Validator(tools[tool].output_schema).is_valid(result):
+                    _failure(tool, f"schema-{step}", result)
                 return result
 
             description = r"Z:\records\gallery"
@@ -60,20 +95,29 @@ def test_scene_and_holon_contract(tmp_path, route):
             upsert, change = "scene_13-upsert_holon", "scene_14-change_holon_membership"
             object_ids = [str(UUID(int=1))]
             rejected = await call(upsert, error=True, name="Bridge", object_ids=object_ids, scene_ids=[scene_id])
-            assert rejected["error_code"] == "invalid_arguments"
+            if rejected.get("error_code") != "invalid_arguments":
+                _failure(upsert, "invalid-input", rejected)
             registered = await call(upsert, name="Bridge", object_ids=object_ids, meaning=meaning)
             assert registered["display_sync"]["status"] == "not_applied"
             holon_id = registered["holon"]["holon_id"]
+            model_root = tmp_path / "model" if route == "beyond" else tmp_path
+            writes = model_root / "fixture-membership-calls"
             added = await call(change, scene_id=scene_id, holon_id=holon_id, operation="add")
             assert added["changed"] is True
             assert added["display_sync"]["status"] == "not_applied"
             aligned = await call("scene_11-sync_holon", holon_id=holon_id)
             assert aligned["changed"] == 0 and aligned["display_sync"]["status"] == "not_applied"
             guide = added["next_step_guide"]
-            assert guide["arguments"] == {**routing, "scene_id": scene_id}
+            if guide["arguments"] != {**routing, "scene_id": scene_id}:
+                _failure(change, "guide", added)
             detail = (await call(guide["tool"], **guide["arguments"]))["scene"]
             assert detail["description"] == description
             assert detail["direct_holons"] == [{"holon_id": holon_id, "name": "Bridge", "meaning": meaning}]
+            assert writes.read_bytes() == b"1"
+            repeated = await call(change, scene_id=scene_id, holon_id=holon_id, operation="add")
+            assert repeated["changed"] is False
+            assert (await call("scene_04-get", scene_id=scene_id))["scene"] == detail
+            assert writes.read_bytes() == b"10"
             other = (await call("scene_02-create", name="Stair landing"))["scene"]["scene_id"]
             await call(change, scene_id=other, holon_id=holon_id, operation="add")
             focus = await call("scene_03-focus_holons", holon_ids=[holon_id])
@@ -96,7 +140,6 @@ def test_scene_and_holon_contract(tmp_path, route):
             assert registered["direct_holons"][0]["holon_id"] == canopy
 
             # Only the private transport fixture simulates Rhino's native Undo/Redo.
-            model_root = tmp_path / "model" if route == "beyond" else tmp_path
             undo = model_root / "fixture-registration-undone"
             undo.touch()
             aligned = await call("scene_11-sync_holon", scene_id=scene_id)
@@ -132,10 +175,11 @@ def test_scene_and_holon_contract(tmp_path, route):
             before = (await call(get_scene, scene_id=scene_id))["scene"]
             undo.touch()
             limit = await call(sync, scene_id=scene_id)
-            assert limit["status"] == "error" and limit["error_code"] == "scene_group_limit"
-            assert limit["mutation_applied"] is False and scene_id in limit["message"]
-            assert str(model_root / "disposable.3dm").lower() in limit["message"].lower()
-            assert "inspect_02-get_objects tool" in limit["next_action"]
+            if not (limit.get("status") == "error" and limit.get("error_code") == "scene_group_limit"
+                    and limit.get("mutation_applied") is False and scene_id in limit.get("message", "")
+                    and str(model_root / "disposable.3dm").lower() in limit["message"].lower()
+                    and "inspect_02-get_objects tool" in limit.get("next_action", "")):
+                _failure(sync, "group-limit", limit)
             assert (await call(get_scene, scene_id=scene_id))["scene"] == before
             await call("scene_10-remove_objects", scene_id=scene_id, group_ids=fillers[:1])
             await call(sync, scene_id=scene_id)
@@ -149,7 +193,8 @@ def test_scene_and_holon_contract(tmp_path, route):
             before = (await call(get_scene, scene_id=scene_id))["scene"]
             undo.unlink()
             conflict = await call(sync, scene_id=scene_id)
-            assert conflict["error_code"] == "scene_group_redo_conflict" and conflict["mutation_applied"] is False
+            if conflict.get("error_code") != "scene_group_redo_conflict" or conflict.get("mutation_applied") is not False:
+                _failure(sync, "redo-conflict", conflict)
             assert (await call(get_scene, scene_id=scene_id))["scene"] == before
             unrelated = await call(sync, holon_id=holon_id)
             assert unrelated["checked"] == 1 and unrelated["changed"] == 0 and unrelated["live_verified"] is True
@@ -193,7 +238,9 @@ def test_scene_and_holon_contract(tmp_path, route):
                     missing_proof.touch()
                     before = (await call(get_scene, scene_id=hall))["scene"]
                     failed = await call(upsert, holon_id=active, **inputs)
-                    assert failed["error_code"] == "component_reconciliation_required" and failed["requires_reconciliation"]
+                    if (failed.get("error_code") != "component_reconciliation_required"
+                            or not failed.get("requires_reconciliation")):
+                        _failure(upsert, "missing-proof", failed)
                     assert before["direct_group_ids"] == [group] and (await call(get_scene, scene_id=hall))["scene"] == before
                     missing_proof.unlink()
                     await call(sync, holon_id=active)
@@ -226,7 +273,8 @@ def test_scene_and_holon_contract(tmp_path, route):
                     before = (await call(get_scene, scene_id=hall))["scene"]
                     active_undo.unlink()
                     conflict = await call(sync, scene_id=hall)
-                    assert conflict["error_code"] == "scene_group_redo_conflict" and conflict["mutation_applied"] is False
+                    if conflict.get("error_code") != "scene_group_redo_conflict" or conflict.get("mutation_applied") is not False:
+                        _failure(sync, "redo-conflict", conflict)
                     assert (await call(get_scene, scene_id=hall))["scene"] == before
 
     asyncio.run(run())

@@ -23,6 +23,20 @@ BEAM_ID = str(UUID(int=1))
 SECOND_MEMBER_ID = str(UUID(int=2))
 
 
+def test_export_rejection_can_be_reviewed_again_without_mutating_native_evidence():
+    from almond_mcp.analysis.model_export import classify_export
+
+    model = {"status": "error", "error_code": "invalid_structure_inputs", "message": "Shell",
+             "can_fallback_to_karamba": True,
+             "invalid_objects": [{"guid": BEAM_ID, "reason": "unsupported_shell", "message": "Shell"}]}
+    rejected, note = classify_export(model, [BEAM_ID], "native")
+    assert note is None and "can_fallback_to_karamba" not in rejected
+    assert rejected["invalid_objects"][0]["reason"] == "unsupported"
+    assert classify_export(model, [BEAM_ID], "auto") == (None, "Shell Fell back to the Karamba route.")
+    with pytest.raises(ValueError, match="invalid shell-only"):
+        classify_export(model, [SECOND_MEMBER_ID], "auto")
+
+
 def test_panel_buckling_keeps_report_result():
     base, top = [0, 0, 0], [0, 0, 3]
     model = {"status": "ok", "anchor_points": [base],

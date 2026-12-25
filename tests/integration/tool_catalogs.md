@@ -2,8 +2,8 @@
 
 beyond와 RhinoTerminal의 `tools/list`에서 읽은 설명과 입출력 스키마다. 공통 값은 한 번만 표시한다. 각 해시는 도구를 이름순으로 정렬하고 객체 키를 정렬한 뒤, 공백과 유니코드 이스케이프 없이 UTF-8 JSON으로 직렬화한 전체 배열에서 계산한다.
 
-- beyond 도구 83개, 선언 SHA-256 `484feda5a20487b71db4e2ba3549d5e82f0ef44fe2b86246ef0d1a6a27ffb746`
-- RhinoTerminal 도구 78개, 선언 SHA-256 `b56ed62d38a1ef69b459d4bd0620fc12a8123982679b4adf0a5dbb90db2ffb74`
+- beyond 도구 83개, 선언 SHA-256 `1d82c4401c17076bacb1da6c9a45a636fbfca46f77066fcfc029778eff9de637`
+- RhinoTerminal 도구 78개, 선언 SHA-256 `65c63a24b8d0691c9b5b98d32f7ad65f7d81b671b34b26ea43ff8fdc6338af08`
 
 ### 1. analysis_01-list_design_codes
 
@@ -19603,7 +19603,7 @@ OpenGateway `/v1/decisions` 엔드포인트(`sionic-ai/decider-4b` 또는 `sioni
 **beyond · RhinoTerminal**
 
 ```txt
-최종 출력된 제출 PDF의 용지 규격(A4 여부)·도면 바운딩박스 점유율·본문 암부 비율·SHA-256 해시를 로컬에서 결정론적으로 계측하고, 주 에이전트 이미지 컨텍스트를 소비하지 않고 우하단 축척 표기 및 문자 밀집 영역을 300dpi 벡터 클립으로 추출해 `sionic-ai/jev-omni`로 사전 판독한다. `previous_pdf_path`를 함께 지정하면 시트 추가·삭제로 페이지 번호가 밀린 경우에도 순서 보존 정렬로 대응 시트를 찾아 이전·현재 300dpi 차분 크롭 쌍의 벽체 소실·흑화 회귀를 점검한다. 확률값으로 자동 합격·불합격을 단정하지 않으며, `review_queue`에 오른 크롭 경로와 핵심 시트는 반드시 capture_05-zoom_image tool 및 이미지 읽기 도구로 직접 픽셀을 확인해야 한다(PDF 재출력 시 기존 `receipt_path` 영수증은 무효화됨).
+제출 PDF의 A4 여부·도면 바운딩박스 점유율·본문 암부 비율·SHA-256 해시를 로컬에서 측정한다. 각 시트의 전체 이미지와 우하단 축척·문자 밀집 영역의 300dpi 크롭을 OpenGateway의 `sionic-ai/jev-omni`에 보내 판독한다. `previous_pdf_path`를 지정하면 시트 순서를 고려해 대응 페이지를 찾고 이전·현재 300dpi 차분 크롭을 함께 보내 벽체 소실·흑화 여부를 점검한다. 영수증의 `evaluated_pages`는 판독 응답을 확인한 페이지다. 직접 확대 확인한 페이지는 `inspected_pages`로 따로 지정한다. 판독 도중 실패하면 영수증을 갱신하지 않으며 PDF를 재출력하면 이전 영수증은 무효다. 확률값만으로 합격·불합격을 판단하지 않는다. `review_queue`의 크롭과 핵심 시트는 capture_05-zoom_image tool 및 이미지 읽기 도구로 직접 확인한다.
 ```
 
 <details><summary>beyond 입력 스키마</summary>
@@ -19652,7 +19652,7 @@ OpenGateway `/v1/decisions` 엔드포인트(`sionic-ai/decider-4b` 또는 `sioni
           "type": "null"
         }
       ],
-      "description": "검사할 1-based 페이지 번호 목록. 생략 시 전체 페이지를 검사한다."
+      "description": "생략하거나 null이면 전체를 검사한다. 지정할 때는 1부터 시작하는 페이지 번호를 1~64개 입력한다."
     },
     "pdf_path": {
       "description": "검수할 제출 PDF의 프로젝트 상대 경로.",
@@ -19737,7 +19737,7 @@ OpenGateway `/v1/decisions` 엔드포인트(`sionic-ai/decider-4b` 또는 `sioni
           "type": "null"
         }
       ],
-      "description": "검사할 1-based 페이지 번호 목록. 생략 시 전체 페이지를 검사한다."
+      "description": "생략하거나 null이면 전체를 검사한다. 지정할 때는 1부터 시작하는 페이지 번호를 1~64개 입력한다."
     },
     "pdf_path": {
       "description": "검수할 제출 PDF의 프로젝트 상대 경로.",
@@ -20700,7 +20700,7 @@ OpenGateway `/v1/decisions` 엔드포인트(`sionic-ai/decider-4b` 또는 `sioni
 **beyond · RhinoTerminal**
 
 ```txt
-완료 보고 직전 또는 다중 지시 수령 시 현재 프로젝트 `.almond/scene.sqlite3`의 읽기 전용 Plan 기록(`output_refs` 실존·`.3dm` 혼입·`takeaways` 성격), 최종 제출 PDF의 SHA-256 영수증 일치 및 미검수 페이지, intersect_01-find tool의 미판정 쌍(`unassessed_pairs`), 레이어 명명 규약(`M::*`, `D::*`, `ASSETS::ASSETS`), 플롯박스 초과 치수를 결정론적으로 대조하고, 텍스트 입력(`plan_id`/`candidate_items`/`agent_report`)이 있으면 `sionic-ai/decider-4b`로 지시 항목별 적용 범위와 과장 보고 여부를 교차 감사한다.
+완료 보고 직전 또는 여러 지시를 받았을 때 현재 프로젝트 `.almond/scene.sqlite3`의 Plan 기록(`output_refs` 실존·`.3dm` 혼입·`takeaways` 성격)을 읽기 전용으로 확인한다. 최종 PDF의 SHA-256 영수증과 미검수 페이지, intersect_01-find tool의 미판정 쌍(`unassessed_pairs`), 레이어 명명 규약(`M::*`, `D::*`, `ASSETS::ASSETS`), 플롯박스 초과 치수를 대조한다. 후보 항목·보고문·조회한 회차에서 질문이 생기면 지시 맥락, 후보 항목, 보고문, 로컬 대조 결과와 해당 Plan 요약을 OpenGateway의 `sionic-ai/decider-4b`에 보내 적용 범위와 과장 보고 여부를 점검한다. Plan에 지정한 회차나 활성 회차가 없으면 `plan_version_not_found`와 회차 번호를 알리고 그 회차의 질문과 요약을 제외한다. 남은 질문이 없으면 전송 없이 `local_only`로 반환한다.
 ```
 
 <details><summary>beyond 입력 스키마</summary>
@@ -20835,7 +20835,7 @@ OpenGateway `/v1/decisions` 엔드포인트(`sionic-ai/decider-4b` 또는 `sioni
           "type": "null"
         }
       ],
-      "description": "검증할 Plan 회차 번호. 생략 시 활성 회차를 읽는다."
+      "description": "검증할 Plan 회차 번호. 생략하면 활성 회차를 조회한다. 실제로 읽은 회차만 plan_record.inspected_version_no에 표시한다."
     }
   },
   "required": [
@@ -20973,7 +20973,7 @@ OpenGateway `/v1/decisions` 엔드포인트(`sionic-ai/decider-4b` 또는 `sioni
           "type": "null"
         }
       ],
-      "description": "검증할 Plan 회차 번호. 생략 시 활성 회차를 읽는다."
+      "description": "검증할 Plan 회차 번호. 생략하면 활성 회차를 조회한다. 실제로 읽은 회차만 plan_record.inspected_version_no에 표시한다."
     }
   },
   "type": "object"

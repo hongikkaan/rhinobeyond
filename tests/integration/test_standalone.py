@@ -64,7 +64,10 @@ def test_default_server_requires_document(tmp_path, standalone_tool_names):
 
     async def check():
         async with open_stdio(params) as (client, _):
-            assert {tool.name for tool in (await client.list_tools()).tools} == standalone_tool_names
+            listed = (await client.list_tools()).tools
+            assert len(listed) == len(standalone_tool_names)
+            assert {tool.name for tool in listed} == standalone_tool_names
+            assert f"공용 도구 {len(listed)}개" in (ROOT / "src/mcp/SPEC.md").read_text(encoding="utf-8")
             assert len((await client.list_resources()).resources) == 1
             assert len((await client.list_resource_templates()).resource_templates) == 6
             catalogue = await client.read_resource("almond://assets/catalogue")

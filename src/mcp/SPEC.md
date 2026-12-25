@@ -36,11 +36,11 @@ runtime 메타데이터 도구는 `context_04-get_project_info` tool, beyond 내
 
 ### 기능별 Python 모듈
 
-도면 구현은 [drawing](drawing/SPEC.md), 다이어그램 조회·배치는 [diagram](diagram/SPEC.md)에 있다. 프로젝트·정책은 `context/`, 설계 조사는 `research/`에서 등록한다. 구조·피난은 `analysis/`에 있다. 나머지 기능의 등록 원본은 `tool_declarations.py`의 `FEATURE_MODULES`에서 찾는다.
+도면 구현은 [drawing](drawing/SPEC.md), 다이어그램 조회·배치는 [diagram](diagram/SPEC.md)에 있다. 프로젝트·정책은 `context/`, 설계 조사는 `research/`에서 등록한다. 구조·피난은 `analysis/`에 있다. 나머지 기능의 등록 원본은 `registration.py`의 `FEATURE_MODULES`에서 찾는다.
 배포 검증은 `release_validation/`에 둔다.
 자산 생성·변환·출처 기록은 `asset/generation/`, 구조해석 검증은 `analysis/validation/`, 시공 기준 문서 생성은 `research/`가 소유한다.
 이 개발 스크립트들은 공개 MCP 도구 등록 코드와 구분한다.
-인자 없는 `almond-mcp`와 `almond-mcp serve`는 문서 연결 없이 공용 도구 65개와 자산 리소스를 제공한다. 정책·라이브러리·저장 자료 조회와 로컬 계산은 그대로 실행한다. Rhino가 필요한 분기에서는 전송·변경 전에 문서 연결 방법을 안내한다. 저장된 문서에서 `RhinoTerminal On` 후 `almond`를 실행하거나, 열린 Rhino의 저장 문서를 beyond(`connect_01-list_up` → `connect_02-session`)에서 선택한다.
+인자 없는 `almond-mcp`와 `almond-mcp serve`는 문서 연결 없이 공용 도구 71개와 자산 리소스를 제공한다. 정책·라이브러리·저장 자료 조회와 로컬 계산은 그대로 실행한다. Rhino가 필요한 분기에서는 전송·변경 전에 문서 연결 방법을 안내한다. 저장된 문서에서 `RhinoTerminal On` 후 `almond`를 실행하거나, 열린 Rhino의 저장 문서를 beyond(`connect_01-list_up` → `connect_02-session`)에서 선택한다.
 `almond-mcp doctor`는 라이브러리 경로·manifest·상태 DB 위치의 쓰기 가능 여부를 검사해 성공 0, 실패 1을 반환한다. 플러그인 등록은 `src/rhp/tools/install_runtime.ps1 -VerifyOnly`로 확인한다.
 
 각 기능의 `register(mcp, context)`는 명시적으로 도구·resource를 등록한다. `startup.create_server`는 전달받은 경로·전송 함수로 서비스와 기능을 조립하고 `ServerApplication`을 반환한다. `server.py`와 CLI는 이 생성 경계를 호출하는 진입점이다. 모듈 import만으로 DB·라이브러리를 초기화하지 않는다.
@@ -100,7 +100,12 @@ GHX 파서의 실행과 가져오기 경로는 [Grasshopper 명세](grasshopper/
 비공개 generated-asset helper는 기능 모듈의 내부 인터페이스로 사용하며 새 공개 MCP 도구로 노출하지 않는다. 기존 resource URI·등록을 유지한다.
 
 기능 검사는 [공개 호출 결과와 DB 재조회](tests/workflows/), 런타임 검사는 [프로젝트 공유·연결별 격리](../runtime/tests/)를 확인한다. 두 연결에서 실제 stdio로 공개한 설명과 스키마는 [통합 검사](../../tests/integration/test_stdio_contract.py)에서 대조한다. 실제 Rhino의 Undo/Redo는 별도 통합 검수 대상이다.
-변경 종류별 실행기와 전제는 [개발 검사 안내](../../tests/README.md)를 따른다. `tool_declarations.py`는 실행 서버와 같은 기능 목록의 AST에서 등록된 도구 이름과 등록 옵션을 읽는다. 카탈로그와 실제 worker는 같은 생성 스키마를 사용한다. beyond의 카탈로그 판독은 서버·기능 실행 코드·DB를 열지 않는다. 소스 fingerprint는 package 파일의 이동·추가·삭제와 생성 스키마의 변경을 감지한다.
+변경 종류별 실행기와 전제는 [개발 검사 안내](../../tests/README.md)를 따른다. `registration.py`는 실행 서버와 같은 기능 목록의 AST에서 도구 이름·실행명·등록 옵션을 읽는다. 문서 전용 등록 7개와 외부 연결 관리 5개는 단독 목록에 포함하지 않는다. 단독 목록에 있는 도구도 실행 분기에 따라 문서 연결이 필요하다.
+`output_contracts.py`는 실행 경로별 스키마 복사본을 제공한다. `tool_declarations.py`는 실행 함수 등록과 입력 검증을 맡고, `tool_response.py`는 원래 실패 여부를 보존하며 공개 필드를 고르고 표시 모드를 적용한다. 카탈로그와 실제 worker는 같은 생성 스키마를 사용한다. beyond의 카탈로그 판독은 서버·기능 실행 코드·DB를 열지 않는다. 소스 fingerprint는 package 파일의 이동·추가·삭제와 생성 스키마의 변경을 감지한다.
+
+스크립트 입력 검증·경로 확인·프리셋 조립은 `script/source.py`가 맡는다. `script/tools.py`는 준비된 소스만 한 번 전송한다. `analysis/model_export.py`는 원본 응답을 바꾸지 않고 엄격한 구조 모델과 대체 경로 허용 여부를 판정한다. `analysis/tools.py`가 내보내기와 해석을 실행한다.
+
+`scene/membership.py`는 명시적 링크 하나의 변경 전후와 응답의 대상·연산·적용 여부를 대조한다. `scene/holons.py`는 기존 쓰기 트랜잭션 안에서 모델·그룹·등록 Scene과 관련 연결을 검증하며, 실제 변경이 확인된 경우에만 링크와 revision을 갱신한다. 응답이 유실되면 변경을 다시 보내지 않고 `scene_11-sync_holon` tool로 확인한다.
 
 ## 실행·관측 계약
 

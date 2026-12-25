@@ -79,3 +79,23 @@ def test_format_tool_result_supports_structured_only_and_include_text(result_typ
 
     with pytest.raises(ValueError, match="Unsupported response_mode"):
         format_tool_result(structured_only_result, response_mode="invalid")
+
+
+@pytest.mark.parametrize("mode", (RESPONSE_STRUCTURED_ONLY, RESPONSE_INCLUDE_TEXT))
+def test_asset_error_marked_before_projection_preserves_evidence(mode):
+    from almond_mcp.tool_response import publish_result
+
+    body = {"status": "error", "message": "missing", "error_code": "not_found", "private": 1}
+    text = TextContent(type="text", text=json.dumps(body))
+    tagged = text.model_copy(update={"meta": {"source": "receipt"}, "annotations": Annotations(audience=["user"])})
+    image = ImageContent(type="image", data="AA==", mimeType="image/png")
+    result = ToolResult(content=[text, image, tagged], structured_content=body)
+    reply = publish_result("asset_00-search_list", without_duplicate_text(result), response_mode=mode)
+    assert reply.is_error
+    assert reply.structured_content == {"message": "missing", "error_code": "not_found"}
+    assert len(reply.content) == (3 if mode == RESPONSE_INCLUDE_TEXT else 2)
+    if mode == RESPONSE_INCLUDE_TEXT:
+        assert json.loads(reply.content[0].text) == reply.structured_content
+    assert reply.content[-2] == image
+    assert reply.content[-1].annotations == tagged.annotations and reply.content[-1].meta == tagged.meta
+    assert json.loads(reply.content[-1].text) == reply.structured_content

@@ -11,6 +11,7 @@ import uuid
 from contextlib import contextmanager
 from typing import Any, Callable, cast
 
+from almond_mcp.scene.membership import MembershipChange
 from almond_mcp.store_common import ComponentReconciliationError, _NativeRejected, _utc_now
 
 
@@ -651,13 +652,8 @@ class ComponentsStore:
                                                  requires_reconciliation=True)
                     raise failure
 
-                scenes = prior['scene_ids']
-                updated = set(scenes)
-                if operation == 'add':
-                    updated.add(scene_id)
-                else:
-                    updated.discard(scene_id)
-                changed = sorted(updated) != scenes
+                change = MembershipChange(component_id, scene_id, operation, tuple(prior['scene_ids']))
+                changed = change.changed
                 group_id = prior['rhino_group_id']
                 scope = set(self._component_descendant_ids(connection, component_id))
                 scope.update(self._component_ancestor_ids(connection, component_id))
@@ -665,13 +661,11 @@ class ComponentsStore:
                 attempted = True
                 reply = self._component_native(native_apply, dict(type='design_component', action=CHANGE_MEMBERSHIP,
                     expected_model_path=model_path, component_id=component_id, rhino_group_id=group_id,
-                    scene_id=scene_id, operation=operation, expected_scene_ids=scenes, expected_related=expected))
-                if (reply.get('component_id') != component_id or reply.get('scene_id') != scene_id
-                        or reply.get('operation') != operation or reply.get('changed') is not changed
-                        or reply.get('mutation_applied') is not changed
+                    scene_id=scene_id, operation=operation, expected_scene_ids=list(change.before), expected_related=expected))
+                if (not change.acknowledged(reply)
                         or self._component_model_path(reply.get('model_path')) != model_path
                         or self._component_guid(reply.get('rhino_group_id')) != group_id
-                        or self._component_scene_ids(connection, reply.get('scene_ids')) != sorted(updated)):
+                        or self._component_scene_ids(connection, reply.get('scene_ids')) != list(change.after)):
                     raise ValueError('Native Scene membership acknowledgement differs from the requested change.')
 
                 if changed:

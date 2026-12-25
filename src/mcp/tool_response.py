@@ -1,7 +1,7 @@
 """Common response fields and explicit error propagation at the MCP boundary."""
 
 from decimal import Decimal, InvalidOperation
-from functools import wraps
+from functools import lru_cache, wraps
 import json
 
 
@@ -184,3 +184,54 @@ def adapt_tool_result(function, error_mode):
         return ToolResult(content=[], is_error=True, structured_content=error_payload(
             "Tool returned a result that was not an object.", error_code="invalid_tool_result"))
     return invoke
+
+
+@lru_cache(maxsize=None)
+def _payload_schema(name):
+    from almond_mcp.output_contracts import public_output_schema
+    return public_output_schema(name)
+
+
+def _project(value, schema):
+    """Keep declared fields, descending into records but leaving opaque user JSON intact."""
+    from jsonschema import Draft202012Validator
+
+    variants = schema.get("anyOf", schema.get("oneOf", ()))
+    if variants:
+        for branch in variants:
+            if Draft202012Validator(branch).is_valid(value):
+                return _project(value, branch)
+    if isinstance(value, dict):
+        properties = schema.get("properties")
+        additional = schema.get("additionalProperties")
+        if properties is None:
+            if isinstance(additional, dict) and additional:
+                return {key: _project(item, additional) for key, item in value.items()}
+            return value
+        required = schema.get("required", ())
+        projected = {}
+        for key, item in value.items():
+            field = properties.get(key)
+            if field is None:
+                continue
+            if item is None and key not in required and not Draft202012Validator(field).is_valid(None):
+                continue
+            projected[key] = _project(item, field)
+        return projected
+    if isinstance(value, list) and schema.get("items"):
+        return [_project(item, schema["items"]) for item in value]
+    return value
+
+
+def public_result(name: str, payload: dict) -> dict:
+    # Normalize only the tool envelope, before choosing a declared union branch.
+    return _project(script_result(payload), _payload_schema(name))
+
+
+def publish_result(name: str, result, *, response_mode: str):
+    """Project a deduplicated result before applying the selected display mode."""
+    # Some contracts omit status. Preserve evidence of failure before selecting fields.
+    result = transform_response(result, lambda payload: public_result(name, payload),
+                                mark_errors=(name.startswith("asset_") or
+                                             "status" not in _payload_schema(name).get("properties", {})))
+    return format_tool_result(result, response_mode=response_mode)

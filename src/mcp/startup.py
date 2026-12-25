@@ -37,7 +37,8 @@ def create_server(
     from almond_mcp.research.library import ConstructionLibrary, HistoryLibrary
     from almond_mcp.model.library import MaterialLibrary
     from almond_mcp.retrieval_store import AlmondStore
-    from almond_mcp.tool_declarations import FEATURE_MODULES, PublicToolBoundary
+    from almond_mcp.registration import FEATURE_MODULES
+    from almond_mcp.tool_declarations import PublicToolBoundary
 
     drawing = library_dirs["RHINO_MCP_DRAWING_ASSET_DIR"]
     diagram = library_dirs["RHINO_MCP_DIAGRAM_ASSET_DIR"]
