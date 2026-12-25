@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <NoWarn>$(NoWarn);CS0436</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../../mcp/inspect/native/ObservationEntities.cs" />
+    <Compile Include="../../../mcp/capture/native/CaptureLabels.cs" />
+    <PackageReference Include="Rhino3dm" Version="8.35.0" />
+    <Reference Include="Newtonsoft.Json">
+      <HintPath>$(MSBuildBinPath)/Newtonsoft.Json.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+</Project>

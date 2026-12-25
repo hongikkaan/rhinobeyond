@@ -1,0 +1,302 @@
+{
+  "recipe_id": "architectural_plan_section_a4",
+  "name": "Architectural Plan and Section A4",
+  "description": "A4 architectural plans and sections with a restrained monochrome line hierarchy for reading actual 2D geometry and reviewing access, connections, places to stay, boundaries, and levels. After application, suggests a command to prepare this document's print preview.",
+  "review_preparation": {
+    "print_display": true
+  },
+  "projection": {
+    "type": "parallel"
+  },
+  "recommended_scales": [
+    "1:50",
+    "1:100",
+    "1:200"
+  ],
+  "layers": [
+    {
+      "path": "D::DG::railing",
+      "role": "Courtyard railing reference",
+      "color": [110, 110, 110],
+      "plot_color": [110, 110, 110],
+      "plot_weight_mm": 0.35,
+      "linetype": "Continuous"
+    },
+    {
+      "path": "D::DG::outline",
+      "role": "Building footprint outline",
+      "color": [0, 0, 255],
+      "plot_color": [0, 0, 255],
+      "plot_weight_mm": 0.35,
+      "linetype": "Continuous"
+    },
+    {
+      "path": "D::DG::thk",
+      "role": "Unit module outlines",
+      "color": [255, 0, 0],
+      "plot_color": [255, 0, 0],
+      "plot_weight_mm": 2,
+      "linetype": "Continuous"
+    },
+    {
+      "path": "D::PlanSection::Section",
+      "role": "section_cut",
+      "color": [
+        0,
+        0,
+        0
+      ],
+      "plot_color": [
+        0,
+        0,
+        0
+      ],
+      "plot_weight_mm": 0.5,
+      "linetype": "Continuous"
+    },
+    {
+      "path": "D::PlanSection::Elevation",
+      "role": "visible",
+      "color": [
+        35,
+        35,
+        35
+      ],
+      "plot_color": [
+        0,
+        0,
+        0
+      ],
+      "plot_weight_mm": 0.1,
+      "linetype": "Continuous"
+    },
+    {
+      "path": "D::Line::Overhead",
+      "role": "overhead",
+      "color": [
+        130,
+        130,
+        130
+      ],
+      "plot_color": [
+        100,
+        100,
+        100
+      ],
+      "plot_weight_mm": 0.1,
+      "linetype": "DashDot"
+    },
+    {
+      "path": "D::PlanSection::Hatch",
+      "role": "hatch",
+      "color": [
+        150,
+        150,
+        150
+      ],
+      "plot_color": [
+        120,
+        120,
+        120
+      ],
+      "plot_weight_mm": 0.0001,
+      "linetype": "Continuous"
+    },
+    {
+      "path": "D::Section",
+      "role": "Cut profiles",
+      "color": [
+        25,
+        25,
+        25
+      ],
+      "plot_color": [
+        0,
+        0,
+        0
+      ],
+      "plot_weight_mm": 0.5,
+      "linetype": "Continuous"
+    },
+    {
+      "path": "D::Elev",
+      "role": "Visible elevation profiles beyond the cut",
+      "color": [
+        75,
+        75,
+        75
+      ],
+      "plot_color": [
+        0,
+        0,
+        0
+      ],
+      "plot_weight_mm": 0.1,
+      "linetype": "Continuous"
+    },
+    {
+      "path": "D::Line",
+      "role": "Fine lines and secondary outlines",
+      "color": [
+        110,
+        110,
+        110
+      ],
+      "plot_color": [
+        0,
+        0,
+        0
+      ],
+      "plot_weight_mm": 0.1,
+      "linetype": "Continuous"
+    },
+    {
+      "path": "D::Line::Hidden",
+      "role": "Concealed edges",
+      "color": [
+        115,
+        115,
+        115
+      ],
+      "plot_color": [
+        0,
+        0,
+        0
+      ],
+      "plot_weight_mm": 0.07,
+      "linetype": "Hidden"
+    },
+    {
+      "path": "D::Line::Axis",
+      "role": "Axes and centre lines",
+      "color": [
+        115,
+        115,
+        115
+      ],
+      "plot_color": [
+        0,
+        0,
+        0
+      ],
+      "plot_weight_mm": 0.07,
+      "linetype": "DashDot"
+    },
+    {
+      "path": "D::Annotation::Dim",
+      "role": "Dimension lines, extension lines and marks",
+      "color": [
+        120,
+        120,
+        120
+      ],
+      "plot_color": [
+        0,
+        0,
+        0
+      ],
+      "plot_weight_mm": 0.07,
+      "linetype": "Continuous"
+    },
+    {
+      "path": "D::Annotation",
+      "role": "Labels and leaders",
+      "color": [
+        105,
+        105,
+        105
+      ],
+      "plot_color": [
+        0,
+        0,
+        0
+      ],
+      "plot_weight_mm": 0.07,
+      "linetype": "Continuous"
+    },
+    {
+      "path": "D::Text",
+      "role": "General drawing notes",
+      "color": [
+        105,
+        105,
+        105
+      ],
+      "plot_color": [
+        0,
+        0,
+        0
+      ],
+      "plot_weight_mm": 0.07,
+      "linetype": "Continuous"
+    },
+    {
+      "path": "D::Annotation::Symbol",
+      "role": "Drawing and reference symbols",
+      "color": [
+        75,
+        75,
+        75
+      ],
+      "plot_color": [
+        0,
+        0,
+        0
+      ],
+      "plot_weight_mm": 0.25,
+      "linetype": "Continuous"
+    },
+    {
+      "path": "D::Hatch",
+      "role": "Manually drawn material hatches",
+      "color": [
+        140,
+        140,
+        140
+      ],
+      "plot_color": [
+        0,
+        0,
+        0
+      ],
+      "plot_weight_mm": 0.0001,
+      "linetype": "Continuous"
+    },
+    {
+      "path": "D::Clipping",
+      "role": "Non-printing clipping plane construction guides",
+      "color": [0, 255, 255],
+      "plot_color": [0, 255, 255],
+      "plot_weight_mm": -1,
+      "linetype": "Continuous"
+    },
+    {
+      "path": "D::Viewport",
+      "role": "Layout detail viewport border",
+      "color": [
+        0,
+        255,
+        255
+      ],
+      "plot_color": [
+        0,
+        0,
+        0
+      ],
+      "plot_weight_mm": 0.0001,
+      "linetype": "Continuous"
+    }
+  ],
+  "output": {
+    "paper": "A4",
+    "orientation": "landscape",
+    "dpi": 300,
+    "vector_preferred": true
+  },
+  "source": {
+    "type": "live_drawing_review",
+    "context": "Line weights and A4 linetype patterns observed in the resident-facility plan/section workflow on 2026-10-29; display and print colours follow the existing monochrome drawing recipe.",
+    "application": "Use 1:100 for a floor or local section study, 1:50 to develop a selected area, and 1:200 for wider relationships. Read the generated linework together with the corresponding model and views to assess spatial use and construction.",
+    "scope": "The recipe applies layer styles. Projection, recommended scales and output are drawing intentions; applying the style does not create views, set Detail scales or resize Layouts."
+  }
+}

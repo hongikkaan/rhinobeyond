@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../Asset_Panel/DashboardCoordinator.cs" />
+    <Compile Include="../../Asset_Panel/DashboardPanel.cs" />
+    <Compile Include="../../Asset_Panel/DashboardRuntime.cs" />
+    <Compile Include="../../Asset_Panel/DashboardDocumentSession.cs" />
+    <Compile Include="../../Asset_Panel/PlacementRequest.cs" />
+    <Compile Include="../../Engine/SessionFiles.cs" />
+  </ItemGroup>
+</Project>
