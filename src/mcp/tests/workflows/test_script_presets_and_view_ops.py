@@ -35,6 +35,7 @@ def test_script_presets_resolve_and_inject_default_pat_dir(call_tool, tmp_path, 
         "preset:drawing/add_page_annotations.cs",
         "preset:drawing/set_layer_state.cs",
         "preset:clipping/create_clipping_plane.cs",
+        "preset:modeling/bake_elements.cs",
     ):
         source = script_tools._read_script_path(rel)
         assert script_tools._CS_PRESET_MARKER in source

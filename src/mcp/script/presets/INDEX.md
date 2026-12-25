@@ -70,3 +70,29 @@
 | `viewport_ids` | `string[]` | 아니오 | 활성 뷰포트 | 클리핑을 적용할 뷰포트 GUID 목록. |
 
 - **반환(`result`)**: `{ clipping_plane_id, name, layer_path, origin, normal, viewport_ids }`
+
+---
+
+## `modeling/` — 평면·구획 스터디 및 2D↔3D 교체(Upsert) 생성
+
+### `preset:modeling/bake_elements.cs`
+- **언어**: `csharp`
+- **목적**: 객체별 고유 논리 ID(`id`)가 부여된 벽(`wall`)·슬래브(`slab`)·기둥(`column`) 목록(인라인 `elements` 배열 또는 한 줄당 객체 1개인 `jsonl_path`)을 받아 **`mode: "2d"`(평면 복선·창호·문 스윙 커브)** 또는 **`mode: "3d"`(개구부가 차집합된 닫힌 Brep 솔리드)**로 생성한다. 생성된 Rhino 객체의 `UserText`(`rb:batch_id`, `rb:elem_id`, `rb:bake_mode`)로 대상을 추적하므로, 치수를 수정해 재실행하거나 `"2d"` 스터디 후 `"3d"`로 다시 bake하면 **기존에 구워진 2D/3D 객체를 자동으로 삭제하고 새 형상으로 깔끔하게 교체**한다(별도 GUID 역기입 불필요, 선택형 편의 프리셋).
+- **`preset_params` 입력 규격**:
+
+| 키 | 타입 | 필수 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `mode` | `"2d"` \| `"3d"` | 아니오 | `"2d"` | `"2d"`는 평면 구획 커브, `"3d"`는 솔리드 Brep 생성(동일 `batch_id`/`id`의 이전 2D·3D 객체를 자동 교체). |
+| `batch_id` | `string` | 아니오 | `"default"` | 스터디·층·대안 묶음 식별자(예: `"1F_plan_A"`). 교체·정리 범위를 격리한다. |
+| `elements` | `object[]` | 둘 중 하나 | — | 인라인 요소 배열. 각 항목은 고유 `id`(`"W-01"` 등)와 `kind`(`"wall"`\|`"slab"`\|`"column"`) 포함. |
+| `jsonl_path` | `string` | 둘 중 하나 | — | 한 줄당 요소 JSON 1개를 담은 `.jsonl` 경로(프로젝트 상대경로 또는 절대경로, `#`/`//` 주석 허용). |
+| `layer_path` | `string` | 아니오 | `"D::Study2D"` / `"D::Study3D"` | 기본 저장 레이어(`D::*` 또는 `M::<category>::<material_id>`; 요소별 `layer_path` 지정 가능). |
+| `prune_missing` | `boolean` | 아니오 | `true` | `true`이면 같은 `batch_id` 내 기존 객체 중 이번 입력에서 빠진 `id`도 함께 삭제. |
+| `clear_batch` | `boolean` | 아니오 | `false` | `true`이고 요소가 비어 있으면 해당 `batch_id`의 기존 bake 객체를 일괄 삭제. |
+| `cut_offset_mm` | `number` | 아니오 | `1200.0` | `mode="2d"`에서 벽 절단선 기준 높이(`z0` 기준 상대 mm). |
+
+- **요소별 필드 요약**:
+  - `wall`: `{ id, kind: "wall", a: [x1,y1], b: [x2,y2], thickness(또는 t): 200, z0: 0, height(또는 h): 3000, openings?: [{ offset(또는 center_offset), width(또는 w), kind?: "door"|"window"|"opening", sill?: 0|900, head?: 2100, swing?: "left"|"right"|"none" }] }`
+  - `slab`: `{ id, kind: "slab", points(또는 boundary): [[x,y], ...] (또는 min:[x0,y0], max:[x1,y1]), z0: 0, thickness(또는 t): 200, voids?: [[[vx,vy], ...]] }`
+  - `column`: `{ id, kind: "column", center: [cx,cy], width(또는 w): 400, depth(또는 d): 400 (또는 원형 radius/r), rotation_deg?: 0, z0: 0, height(또는 h): 3000 }`
+- **반환(`result`)**: `{ batch_id, mode, default_layer_path, deleted_prev_count, baked_element_count, created_object_count, elements: [{ id, kind, object_ids }] }`
