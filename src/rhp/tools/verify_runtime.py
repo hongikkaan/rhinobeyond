@@ -15,13 +15,26 @@ COMPONENT_BUNDLES = dict(zip(MANIFESTS, BUNDLES))
 SOURCE_ROOTS = {
     "bridge": ("src/rhp/RhinoAlmondBridge/", "src/rhp/Structural_Analysis/",
                "src/rhp/Asset_Panel/", "src/rhp/RhinoTerminal/", "src/rhp/Engine/",
-               "src/mcp/rhino/", "src/mcp/features/context/native/",
-               "src/mcp/features/components/native/", "src/mcp/features/modeling/native/",
-               "src/mcp/features/assets/native/", "src/mcp/features/drawings/native/",
-               "src/mcp/features/grasshopper/native/", "src/mcp/features/exchange/native/",
-               "src/mcp/features/structure/native/"),
+               "src/mcp/rhino/"),
     "cos": ("src/cos/rhp/", "src/rhp/Engine/"),
 }
+SHARED_INPUTS = {"global.json", "src/rhp/tools/build_runtime.ps1"}
+BRIDGE_INPUTS = {
+    "LICENSE", "THIRD-PARTY-NOTICES.md", "pyproject.toml", "uv.lock",
+    "src/rhp/build.ps1", "src/rhp/tools/build_archive_bundle.py",
+    "src/mcp/__init__.py", "src/mcp/instruction_text.py", "src/mcp/paths.py",
+    "src/mcp/modeling_policy.json", "src/mcp/features/modeling/PlanSection/PlanSection.py",
+    "src/mcp/profiles/material/manifest.json", "asset/drawing/DrawingAssetfiles/manifest.json",
+    *(f"src/mcp/features/assets/{name}" for name in (
+        "__init__.py", "asset_repository.py", "asset_passport.py", "asset_passport-explain.md",
+        "drafting.py", "drafting-explain.md", "model_index.py", "library_index.py",
+        "generation/document_generation_sources.py", "generation/document_generation_sources-explain.md",
+    )),
+}
+BRIDGE_PAYLOAD_INPUTS = (
+    "asset/models/GeneratedAssetfiles/", "asset/drawing/Draftingfiles/",
+    "src/rhp/Asset_Panel/web/", "src/rhp/RhinoTerminal/licenses/", "src/rhp/RhinoTerminal/src/web/",
+)
 
 
 def digest(path):
@@ -30,7 +43,13 @@ def digest(path):
 
 def source_digest(path):
     data = path.read_bytes()
-    if path.suffix.lower() != ".ico":
+    repository_path = "/" + path.as_posix()
+    exact_bytes = (
+        path.suffix.lower() in {".ico", ".glb", ".png", ".jpg", ".jpeg", ".webp", ".3dm"}
+        or "/asset/drawing/Draftingfiles/pilot/" in repository_path
+        or "/src/rhp/Asset_Panel/web/vendor/" in repository_path
+    )
+    if not exact_bytes:
         data = data.replace(b"\r\n", b"\n")
     return hashlib.sha256(data).hexdigest()
 
@@ -40,16 +59,20 @@ def is_source(relative, component):
     if any(part in {"tests", "data", "bin", "obj"} or part.startswith("plugin-")
            for part in path.parts):
         return False
-    if relative == "global.json":
+    if relative in SHARED_INPUTS:
         return True
-    if component == "bridge" and relative in {
-        "src/mcp/modeling_policy.json", "src/mcp/features/modeling/PlanSection/PlanSection.py"
-    }:
+    if component == "cos" and relative == "src/cos/build.ps1":
         return True
+    if component == "bridge":
+        if relative in BRIDGE_INPUTS:
+            return True
+        if relative.startswith(BRIDGE_PAYLOAD_INPUTS):
+            return not relative.startswith("asset/models/GeneratedAssetfiles/raw/")
+        if path.match("src/mcp/features/*/native/*.cs"):
+            return True
     return relative.startswith(SOURCE_ROOTS[component]) and (
         path.suffix.lower() in {".cs", ".csproj", ".props", ".targets", ".ico", ".resx"}
-        or path.name in {"NuGet.Config", "packages.lock.json"}
-        or relative.startswith(("src/rhp/Asset_Panel/web/", "src/rhp/RhinoTerminal/src/web/")))
+        or path.name in {"NuGet.Config", "packages.lock.json"})
 
 
 def source_files(root, component):
@@ -59,8 +82,28 @@ def source_files(root, component):
     return sorted({p for p in tracked if (root / p).is_file() and is_source(p, component)})
 
 
+def required_outputs(component):
+    """Minimum release payload, shared by recording and later verification."""
+    bundle = COMPONENT_BUNDLES[component]
+    entry = "RhinoAlmondBridge.rhp" if component == "bridge" else "AlmondRhino.rhp"
+    required = [f"{bundle}/{entry}", f"{bundle}/Almond.Engine.dll"]
+    if component == "bridge":
+        required += [f"{bundle}/{name}" for name in (
+            "LICENSE", "THIRD-PARTY-NOTICES.md", "archive/THIRD-PARTY-NOTICES.md",
+            "archive/ATTRIBUTION.txt", "archive/ui/vendor/LICENSE", "archive/ui/vendor/THIRD-PARTY-LICENSES.txt",
+            *(f"licenses/{name}-LICENSE.txt" for name in ("Porta.Pty", "Vanara", "addon-fit", "xterm")),
+        )]
+    return required
+
+
 def verify(root, manifest):
-    errors = []
+    component = manifest.get("component")
+    if component not in MANIFESTS:
+        return ["Unknown runtime manifest owner."]
+    # A manifest cannot omit the very files that make it a runnable release.
+    # Additional unrecorded files are not prohibited by this minimum contract.
+    errors = [relative for relative in required_outputs(component)
+              if relative not in manifest["files"]]
     for group in ("sources", "files"):
         for relative, expected in manifest[group].items():
             path = root / relative
@@ -73,14 +116,7 @@ def verify(root, manifest):
 def record(root, component):
     bundle = COMPONENT_BUNDLES[component]
     files = sorted(p.relative_to(root).as_posix() for p in (root / bundle).rglob("*") if p.is_file())
-    entry = "RhinoAlmondBridge.rhp" if component == "bridge" else "AlmondRhino.rhp"
-    required = [f"{bundle}/{entry}", f"{bundle}/Almond.Engine.dll"]
-    if component == "bridge":
-        required += [f"{bundle}/{name}" for name in (
-            "LICENSE", "THIRD-PARTY-NOTICES.md", "archive/THIRD-PARTY-NOTICES.md",
-            "archive/ATTRIBUTION.txt", "archive/ui/vendor/LICENSE", "archive/ui/vendor/THIRD-PARTY-LICENSES.txt",
-            *(f"licenses/{name}-LICENSE.txt" for name in ("Porta.Pty", "Vanara", "addon-fit", "xterm")),
-        )]
+    required = required_outputs(component)
     if not all(p in files for p in required):
         raise RuntimeError("Runtime bundles are missing executables or required license notices.")
     return {"format": 1, "component": component,
