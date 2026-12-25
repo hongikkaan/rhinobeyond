@@ -6,9 +6,9 @@ asset/drawing/Draftingfiles/pilot/** -text whitespace=cr-at-eol
 asset/drawing/Draftingfiles/pilot/**/*.dxf -diff linguist-generated=true
 asset/drawing/Draftingfiles/pilot/**/*.svg linguist-generated=true
 # Preserve the vendored upstream bundle and its recorded integrity on checkout.
-src/rhp/Asset_Panel/web/vendor/** -text whitespace=cr-at-eol linguist-vendored=true
-src/rhp/Asset_Panel/web/vendor/model-viewer.min.js -diff
+src/bridge/Asset_Panel/web/vendor/** -text whitespace=cr-at-eol linguist-vendored=true
+src/bridge/Asset_Panel/web/vendor/model-viewer.min.js -diff
 # Preserve every shipped runtime byte, including archive manifests.
 src/rhp/RhinoAlmondBridge/plugin-runtime/** binary linguist-generated=true
-src/rhp/AlmondCOS/plugin-runtime/** binary linguist-generated=true
-src/rhp/runtime-manifest.json text eol=lf
+src/rhp/AlmondRhino/plugin-runtime/** binary linguist-generated=true
+src/bridge/*/runtime-manifest.json text eol=lf

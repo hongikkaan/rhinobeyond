@@ -38,21 +38,25 @@ obj/
 # Personal integration runtime, local settings and verification artifacts
 /.trash/
 /data/
-/src/engine/data/
+# Module-local runtime data can survive a connector move and contain access tokens.
+/src/*/data/
+!/src/mcp/data/
+/src/*/*-plugin.json
 /tests/engine/data/
 /src/mcp/runtime/data/
-/src/cos/data/
 /src/rhp/*/data/
-/src/mcp/tests/runtime/data/
+/src/runtime/tests/data/
 .almond/
 /src/rhp/*/plugin-*/
-/src/cos/cos-plugin.json
-/test.3dm
+*.3dm
 *.3dmbak
 *.rhp
 *.dll
 # Shipped Rhino runtime: committed together with its C# source.
 !src/rhp/RhinoAlmondBridge/plugin-runtime/
 !src/rhp/RhinoAlmondBridge/plugin-runtime/**
-!src/rhp/AlmondCOS/plugin-runtime/
-!src/rhp/AlmondCOS/plugin-runtime/**
+!src/rhp/AlmondRhino/plugin-runtime/
+!src/rhp/AlmondRhino/plugin-runtime/**
+
+# Local Understand Anything artifacts
+/.ua/

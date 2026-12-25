@@ -1,7 +1,7 @@
 [project]
 name = "almond-mcp"
-version = "0.7.0rc2"
-description = "Almond - MCP server for Rhino 8 with a semantic scene layer: curated furniture/drawing/diagram libraries, audited Karamba capsules, structured retrieval (SQLite FTS5 + R-tree scene ledger), and a TCP bridge into Rhino (RhinoAlmondBridge, port 5000)"
+dynamic = ["version"]
+description = "Almond - MCP server for Rhino 8 with a semantic scene layer: curated furniture/drawing/diagram libraries, audited Karamba capsules, structured retrieval (SQLite FTS5 + R-tree scene ledger), and isolated document-bound Rhino sessions"
 readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT"
@@ -16,8 +16,8 @@ classifiers = [
 ]
 dependencies = [
     "fastmcp>=3.0.2",
-    "lxml>=6.0.2",
     "mcp>=1.26.0",
+    "jsonschema>=4.18",
     "pydantic>=2.12.5",
     "numpy>=2.0,<3",
     "shapely>=2.1,<3",
@@ -46,14 +46,32 @@ default-groups = ["local", "dev"]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
+[tool.hatch.version]
+path = "src/mcp/__init__.py"
+
 [tool.hatch.build.targets.wheel]
-packages = ["src/mcp/almond_mcp"]
+include = [
+    "src/mcp/*.py", "src/mcp/QUERY_OUTPUT.md", "src/mcp/tool-types.ts",
+    "src/mcp/metadata_library.json", "src/mcp/public_contract_data.json",
+    "src/mcp/*/**",
+]
+sources = {"src/mcp" = "almond_mcp"}
+# Keep the public import name while the checkout source lives directly in src/mcp.
+dev-mode-dirs = ["src/mcp"]
+exclude = [
+    "src/mcp/runtime", "src/mcp/tests", "src/mcp/release_validation",
+    "src/mcp/*.ps1", "src/mcp/pytest.ini", "src/mcp/SPEC.md",
+    "src/mcp/almond_mcp.py", "src/mcp/rhino_bridge.py",
+    "src/mcp/**/tests", "src/mcp/**/data", "src/mcp/**/bin", "src/mcp/**/obj",
+    "src/mcp/**/build", "src/mcp/**/dist", "src/mcp/**/policy-validation",
+    "src/mcp/**/PlanSection/TEST.3dm", "src/mcp/grasshopper/authoring",
+]
 
 # Manifests and audited JSON ship inside the wheel as almond_mcp/data/ so a
 # fresh install can scaffold the user data directory. Only the original generated
 # model pack is included; downloaded community models remain user-local.
 [tool.hatch.build.targets.wheel.force-include]
-"src/rhp/Asset_Panel/web" = "almond_mcp/library_ui"
+"src/bridge/Asset_Panel/web" = "almond_mcp/library_ui"
 "asset/drawing/DrawingAssetfiles/manifest.json" = "almond_mcp/data/DrawingAssetfiles/manifest.json"
 "asset/diagram/DiagramAssetfiles/manifest.json" = "almond_mcp/data/DiagramAssetfiles/manifest.json"
 "asset/models/GeneratedAssetfiles/manifest.json" = "almond_mcp/data/GeneratedAssetfiles/manifest.json"
@@ -69,29 +87,25 @@ packages = ["src/mcp/almond_mcp"]
 "asset/drawing/DrawingRecipes" = "almond_mcp/data/DrawingRecipes"
 "asset/drawing/Draftingfiles" = "almond_mcp/data/Draftingfiles"
 "asset/capsules" = "almond_mcp/data/capsules"
-"asset/constructions/Materialfiles/manifest.json" = "almond_mcp/data/Materialfiles/manifest.json"
-"asset/constructions/Constructionfiles/manifest.json" = "almond_mcp/data/Constructionfiles/manifest.json"
 "asset/history/Historyfiles/manifest.json" = "almond_mcp/data/Historyfiles/manifest.json"
 
 [tool.hatch.build.targets.sdist]
 include = [
-    "/src/mcp/almond_mcp", "/src/rhp/Asset_Panel/web", "/src/mcp/tests", "/docs", "/asset/capsules", "/asset/drawing/DrawingRecipes",
-    "/asset/drawing/Draftingfiles", "/src/mcp/tools/build_drawing_pilot.py",
+    "/src/mcp", "/src/runtime/*.py", "/src/runtime/*.ps1", "/src/runtime/*.cmd",
+    "/src/runtime/*.json", "/src/runtime/*.txt", "/src/runtime/*.md", "/src/runtime/dashboard",
+    "/src/bridge/Asset_Panel/web", "/asset/capsules", "/asset/drawing/DrawingRecipes",
+    "/asset/drawing/Draftingfiles",
     "/asset/models/GeneratedAssetfiles/manifest.json", "/asset/models/GeneratedAssetfiles/catalogue.json",
     "/asset/models/GeneratedAssetfiles/provenance.json", "/asset/models/GeneratedAssetfiles/passport.schema.json",
     "/asset/models/GeneratedAssetfiles/structural-loads.json",
     "/asset/models/GeneratedAssetfiles/source-register.json",
     "/asset/models/GeneratedAssetfiles/README.md", "/asset/models/GeneratedAssetfiles/models", "/asset/models/GeneratedAssetfiles/previews",
     "/asset/drawing/DrawingAssetfiles/manifest.json", "/asset/diagram/DiagramAssetfiles/manifest.json",
-    "/asset/constructions/Materialfiles/manifest.json", "/asset/constructions/Constructionfiles/manifest.json", "/asset/history/Historyfiles/manifest.json",
-    "/src/mcp/tools/build_generated_assets.py", "/src/mcp/tools/enrich_generated_assets.py",
-    "/src/mcp/tools/document_generation_sources.py",
-    "/src/mcp/tools/run_meshy_batch.py", "/src/mcp/tools/prepare_organic_meshes.py", "/src/mcp/tools/import_organic_batch.py", "/asset/models/GeneratedAssetfiles/batches",
-    "/src/rhp/tools/build_archive_bundle.py", "/src/mcp/tools/verify_object_archive_install.py",
-    "/src/mcp/tools/render_generated_previews.py", "/src/mcp/tools/verify_release.py",
+    "/asset/history/Historyfiles/manifest.json",
+    "/asset/models/GeneratedAssetfiles/batches",
+    "/src/bridge/tools/build_archive_bundle.py",
     "/README.md", "/AGENTS.md", "/SPEC.md", "/LICENSE", "/THIRD-PARTY-NOTICES.md",
-    "/src/mcp/SPEC.md", "/src/mcp/AGENTS.md", "/src/mcp/pytest.ini",
-    "/src/cos/SPEC.md", "/src/cos/AGENTS.md", "/src/rhp/SPEC.md", "/src/rhp/AGENTS.md",
+    "/src/runtime/beyond/SPEC.md", "/src/bridge/SPEC.md",
     "/src/engine/README.md",
     "/pyproject.toml", "/uv.lock", "/.gitattributes",
 ]
@@ -102,13 +116,16 @@ exclude = [
     "asset/drawing/DrawingAssetfiles/models",
     "asset/diagram/DiagramAssetfiles/models",
     "asset/grasshopper/Grasshopperfiles",
+    "src/mcp/grasshopper/authoring",
     "dist",
-    "src/rhp/RhinoAlmondBridge",
-    "src/mcp/tests/runtime",
+    "src/rhp/*/plugin-runtime",
+    "src/runtime/tests",
+    "src/mcp/고칠거.md",
     "*.sqlite3",
 ]
 
 [tool.pytest.ini_options]
 # Root pytest owns integration checks. Modules have their own test entry points.
 testpaths = ["tests"]
-pythonpath = ["src/mcp", "src/mcp/runtime", "src/cos", "src/mcp/tests"]
+pythonpath = ["src/mcp", "src/runtime", "src/runtime/beyond", "src/mcp/tests"]
+markers = ["archive_host: requires the standalone ArchiveHost fixture prepared by tests/run_tests.ps1"]
