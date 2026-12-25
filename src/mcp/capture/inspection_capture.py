@@ -11,6 +11,7 @@ from mcp.types import ImageContent, TextContent
 from PIL import Image
 from almond_mcp.capture.capture_artifacts import save_png
 from almond_mcp.inspect.context_query import display_mode_menu_error
+from almond_mcp.tool_response import script_result
 
 
 MAX_TILES = 16
@@ -219,4 +220,5 @@ def execute(send, payload, path):
     except Exception as exc:
         return _result(_error("invalid_capture_response", f"Invalid inspection sheet: {exc}"))
     metadata["image_file"] = save_png(raw, "inspection")
+    metadata["tiles"] = [script_result(tile) for tile in tiles]
     return _result(metadata, encoded)

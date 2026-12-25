@@ -9,7 +9,7 @@ import os
 import re
 import uuid
 from contextlib import contextmanager
-from typing import Any, Callable
+from typing import Any, Callable, cast
 
 from almond_mcp.store_common import ComponentReconciliationError, _NativeRejected, _utc_now
 
@@ -23,6 +23,12 @@ _COMPONENT_SELECT = """SELECT record.*, (
 MEANING_OMITTED = object()
 CHANGE_MEMBERSHIP = 'change_membership'
 MEMBERSHIP_MISMATCH = 'component_scene_membership_mismatch'
+_MAX_COMPONENT_BATCH = 64
+_SYNC_TRANSFER_PROOF = 1
+
+
+class _SceneRedoConflict(ValueError):
+    native_result = {'error_code': 'scene_group_redo_conflict', 'mutation_applied': False}
 
 
 class ComponentsStore:
@@ -310,6 +316,13 @@ class ComponentsStore:
         availability = item.get('availability', 'present')
         if availability not in {'present', 'missing_group', 'unregistered'}:
             raise ValueError('Unknown Component availability.')
+        for field in ('scene_transfer_tokens', 'reverted_scene_transfers', 'undone_scene_transfers'):
+            tokens = item.get(field, {})
+            if (not isinstance(tokens, dict) or any(not scene for scene in tokens)
+                    or (tokens and (field == 'undone_scene_transfers') != (availability == 'unregistered'))):
+                raise ValueError('Invalid native Scene transfer evidence.')
+            if tokens:
+                item = dict(item, **{field: {scene: self._component_guid(token) for scene, token in tokens.items()}})
         children = item.get('child_component_ids', [])
         if not isinstance(children, list):
             raise ValueError('Native children must be distinct Component handles.')
@@ -546,11 +559,16 @@ class ComponentsStore:
                 prior_children = set(prior['child_component_ids'] if prior else [])
                 allowed = set(children) | prior_children | set(self._component_ancestor_ids(connection, handle))
                 expected = self._component_write_proofs(connection, allowed | ({handle} if prior else set()))
+                ordinary = self._ordinary_scene_links(connection, model_path)
                 attempted = True
                 reply = self._component_native(native_apply,dict(type='design_component',action='upsert',
                     expected_model_path=model_path,component_id=handle,rhino_group_id=group,name=name,
-                    object_ids=ids,expected_scene_ids=scenes,expected_related=expected,child_component_ids=children))
+                    object_ids=ids,expected_scene_ids=scenes,expected_related=expected,child_component_ids=children,
+                    **({'ordinary_scene_links': ordinary} if ordinary else {})))
                 item = self._component_snapshot(connection,reply.get('component'),model_path)
+                converted = ordinary.get(item['rhino_group_id'], [])
+                moved = set(converted) if prior is None or prior['availability'] == 'unregistered' else set(converted) - set(scenes)
+                scenes = sorted(set(scenes) | set(converted))
                 if ids is None and (item['availability'] != 'present'
                                     or not 1 <= len(item['effective_object_ids']) <= 4096):
                     raise ValueError('Group inference needs a present group with 1 to 4096 current members.')
@@ -560,6 +578,16 @@ class ComponentsStore:
                         or (group and item['rhino_group_id'] != group)
                         or item['parent_component_id'] != (prior['parent_component_id'] if prior else None)):
                     raise ValueError('Native Component registration differs from the requested identity or membership.')
+                moved_tokens = {}
+                if converted:
+                    before = reply.get('prior_scene_transfer_tokens')
+                    tokens = cast(dict[str, str], item.get('scene_transfer_tokens', {}))
+                    self._verify_transfer_delta(before, tokens, moved)
+                    moved_tokens = {scene: tokens[scene] for scene in moved}
+                    historical = connection.execute('SELECT scene_id, token FROM scene_group_transfers WHERE component_id=?',
+                                                    (handle,))
+                    if any(moved_tokens.get(scene) == token for scene, token in historical):
+                        raise ValueError('Scene transfer acknowledgement repeats a recorded token.')
                 related = reply.get('affected_components') or []
                 if not isinstance(related,list):
                     raise ValueError('affected_components must be a list.')
@@ -579,6 +607,11 @@ class ComponentsStore:
                             or row.get('parent_component_id') != parent):
                         raise ValueError(f'Native registration differs for {related_id}; align it before editing.')
                 _, revisions = self._component_apply_snapshots(connection, {handle: item}, model_path, 'upsert_component', related=related)
+                if converted:
+                    # Already-linked pairs are duplicates, not new recoverable moves.
+                    transferred = dict(item, file_name=self._component_read(connection, handle)['file_name'],
+                                       scene_transfer_tokens=moved_tokens)
+                    self._retire_ordinary_links(connection, transferred, converted, revisions)
                 if meaning is not MEANING_OMITTED and meaning != item['meaning']:
                     # Meaning is project metadata. A meaning-only edit leaves geometry summaries valid.
                     connection.execute('UPDATE ontological_holons SET meaning=?,updated_at=? WHERE ontological_id=?',
@@ -646,6 +679,7 @@ class ComponentsStore:
                         connection.execute('INSERT INTO ontological_scene_context(ontological_id,scene_id) VALUES(?,?)',
                                            (component_id, scene_id))
                     else:
+                        # Unlink membership, not the registration receipt needed after Undo.
                         connection.execute('DELETE FROM ontological_scene_context WHERE ontological_id=? AND scene_id=?',
                                            (component_id, scene_id))
                     self._component_canonical_scene_links(connection, model_path, scene_scope=scene_id)
@@ -662,14 +696,181 @@ class ComponentsStore:
                 raise ComponentReconciliationError(component_id, model_path, str(exc)) from exc
             raise
 
-    def align_components(self, model_path, component_ids=None, scene_id='', native_inspect=None, expected_groups=None):
+    @staticmethod
+    def _verify_transfer_delta(before, after, moved):
+        if (not isinstance(before, dict) or set(after) != set(before) | moved
+                or any(after[scene] in before.values() for scene in moved)
+                or any(after[scene] != before[scene] for scene in before.keys() - moved)):
+            raise ValueError('Scene transfer acknowledgement lacks new proof for the exact links moved.')
+
+    def _promote_aligned_groups(self, connection, prepared, converted, unlinked, model_path, native_inspect, attempts,
+                                proof_version, recovery_requests):
+        pending = {}
+        for handle, scenes in converted.items():
+            item = prepared[handle]
+            missing = sorted(scene for scene in set(scenes) - set(item['scene_ids']) if (handle, scene) not in unlinked)
+            if missing:
+                witness = item.get('promotion_witness')
+                if proof_version != _SYNC_TRANSFER_PROOF or not isinstance(witness, str) or not re.fullmatch('[0-9a-fA-F]{64}', witness):
+                    raise ValueError('Scene transfer requires native proof of each current Holon before moving its links.')
+                pending[handle] = missing
+        for handle, missing in pending.items():
+            item = prepared[handle]
+            attempts.append(handle)
+            try:
+                reply = self._component_native(native_inspect, dict(type='design_component', action='promote_scene_group',
+                    expected_model_path=model_path, component_id=handle, rhino_group_id=item['rhino_group_id'],
+                    expected_scene_ids=item['scene_ids'], add_scene_ids=missing,
+                    expected_promotion_witness=item['promotion_witness'], **recovery_requests.get(handle, {})))
+                candidate = self._component_snapshot(connection, reply.get('component'), model_path)
+                added = set(missing)
+                if candidate['scene_ids'] != sorted(set(item['scene_ids']) | added) or any(
+                        candidate[k] != item[k] for k in ('component_id', 'rhino_group_id', 'parent_component_id',
+                            'child_component_ids', 'availability', 'geometry_digest')):
+                    raise ValueError('Scene transfer acknowledgement differs from the observed Holon.')
+                prior_tokens = item.get('scene_transfer_tokens', {})
+                tokens = cast(dict[str, str], candidate.get('scene_transfer_tokens', {}))
+                self._verify_transfer_delta(prior_tokens, tokens, added)
+                item['scene_ids'] = candidate['scene_ids']
+                item['scene_transfer_tokens'] = tokens
+            except _NativeRejected:
+                attempts.pop()
+                raise
+            except Exception as exc:
+                raise ComponentReconciliationError(handle, model_path, str(exc)) from exc
+
+    @staticmethod
+    def _verify_group_recovery(receipts, prepared, cached):
+        restore, unlinked = [], set()
+        for row in receipts:
+            handle, scene, token, cancelled = row
+            item = prepared.get(handle)
+            if item is None:
+                continue
+            if item.get('scene_transfer_tokens', {}).get(scene) == token:
+                if scene not in item['scene_ids']:
+                    # Redo may have advanced through both registration and unlink since the last sync.
+                    unlinked.add((handle, scene))
+                elif cancelled:
+                    raise _SceneRedoConflict(
+                        f'Registration Redo includes an explicitly removed ordinary Scene link ({handle}, {scene}); sync did not apply it.')
+            if (not cancelled and item.get('ordinary_group') is True
+                    and item.get('undone_scene_transfers', {}).get(scene) == token):
+                restore.append((scene, cached[handle]['file_name'], item['rhino_group_id'], handle))
+        return restore, unlinked
+
+    @staticmethod
+    def _check_cancelled_transfers(connection, model_path, prepared):
+        cancelled = set(map(tuple, connection.execute('''SELECT scene_id,group_id FROM scene_group_transfer_cancellations
+            JOIN _project_file_locations USING(file_name) WHERE model_path=?''', (model_path,))))
+        for handle, item in prepared.items():
+            for scene in set(item['scene_ids']).intersection(item.get('scene_transfer_tokens', {})):
+                if (scene, item['rhino_group_id']) in cancelled:
+                    raise _SceneRedoConflict(
+                        f'Registration Redo includes an explicitly removed ordinary Scene link ({handle}, {scene}); sync did not apply it.')
+
+    def _restore_scene_groups(self, connection, recovery, revisions):
+        restored = set()
+        for scene, file_name, group, handle in recovery:
+            inserted = connection.execute('INSERT OR IGNORE INTO scene_group_membership VALUES(?,?,?)',
+                                          (scene, file_name, group)).rowcount
+            if inserted:
+                restored.add(handle)
+                if scene not in revisions:
+                    revisions[scene] = self._record_revision(connection, scene, 'restore_scene_group', {'component_id': handle})
+        return restored
+
+    def _inspect_transfer_page(self, connection, model_path, ids, proof, cached, native_inspect):
+        try:
+            reply = self._component_native(native_inspect, dict(type='design_component', action='inspect_many',
+                expected_model_path=model_path, component_ids=ids, history_only=True))
+        except _NativeRejected as exc:
+            if exc.native_result.get('error_code') != 'scene_transfer_page_limit' or len(ids) == 1:
+                raise
+            # Split only a rejected read, never a mutation or a partially accepted page.
+            middle = len(ids) // 2
+            return {**self._inspect_transfer_page(connection, model_path, ids[:middle], proof, cached, native_inspect),
+                    **self._inspect_transfer_page(connection, model_path, ids[middle:], proof, cached, native_inspect)}
+
+        rows = reply.get('components')
+        if (reply.get('complete') is not True or reply.get('truncated') or reply.get('sync_transfer_proof') != _SYNC_TRANSFER_PROOF
+                or not isinstance(reply.get('editing'), dict) or reply['editing'].get('stable') is not True
+                or self._component_model_path(reply.get('model_path', '')) != model_path
+                or (reply.get('document_serial'), reply.get('registry_digest')) != proof
+                or not isinstance(rows, list) or len(rows) != len(ids)):
+            raise ValueError('Scene transfer history requires complete pages from the same document and registry.')
+        items = [self._component_snapshot(connection, raw, model_path, cached=cached) for raw in rows]
+        prepared = {item['component_id']: item for item in items}
+        if prepared.keys() != set(ids):
+            raise ValueError('Scene transfer history omitted, repeated or substituted a Component identity.')
+        return prepared
+
+    @staticmethod
+    def _history_witness(reply):
+        serial, digest = reply.get('document_serial'), reply.get('registry_digest')
+        if (reply.get('sync_transfer_proof') != _SYNC_TRANSFER_PROOF or type(serial) is not int or serial <= 0
+                or not isinstance(digest, str) or not re.fullmatch('[0-9a-fA-F]{64}', digest)):
+            raise ValueError('Scene transfer history lacks a document and registry witness; load the matching Bridge.')
+        return serial, digest
+
+    def _read_transfer_history(self, connection, model_path, ids, proof, cached, native_inspect):
+        history = {}
+        for start in range(0, len(ids), _MAX_COMPONENT_BATCH):
+            history.update(self._inspect_transfer_page(connection, model_path, ids[start:start + _MAX_COMPONENT_BATCH],
+                                                       proof, cached, native_inspect))
+        return history
+
+    def _verify_linked_groups(self, connection, model_path, converted, prepared, reply, cached, native_inspect):
+        linked = {handle: set(scenes).intersection(prepared[handle]['scene_ids']) for handle, scenes in converted.items()}
+        ids = sorted(handle for handle, scenes in linked.items() if scenes)
+        if not ids:
+            return
+
+        # Group membership alone cannot prove that a Scene link survived Undo.
+        latest = self._read_transfer_history(connection, model_path, ids, self._history_witness(reply), cached, native_inspect)
+        for handle, current in latest.items():
+            item = prepared[handle]
+            before_tokens = item.get('scene_transfer_tokens', {})
+            after_tokens = current.get('scene_transfer_tokens', {})
+            scenes = linked[handle]
+            if (current['availability'] != 'present' or current['rhino_group_id'] != item['rhino_group_id']
+                    or not scenes.issubset(current['scene_ids'])
+                    or any(before_tokens.get(scene) != after_tokens.get(scene) for scene in scenes)):
+                raise ValueError(f'Scene links for Holon {handle} changed between observations. No Scene links were moved.')
+
+    def _promotion_recovery(self, connection, seeds, recovered, targets, serial):
+        requests = {}
+        for handle in targets:
+            family = {handle, *self._component_ancestor_ids(connection, handle),
+                      *self._component_descendant_ids(connection, handle)}
+            if family.intersection(recovered):
+                # Persist only the cached family needed by this explicit link move.
+                requests[handle] = dict(registrations=[seed for seed in seeds if seed['component_id'] in family],
+                                        expected_document_serial=serial)
+        return requests
+
+    def align_components(self, model_path, component_ids=None, scene_id='', native_inspect=None, expected_groups=None,
+                         *, native_groups=None):
+        attempts = []
+        try:
+            return self._align_components(model_path, component_ids, scene_id, native_inspect, expected_groups,
+                                          native_groups, attempts)
+        except ComponentReconciliationError:
+            raise
+        except Exception as exc:
+            if attempts:
+                raise ComponentReconciliationError(attempts[-1], model_path, str(exc)) from exc
+            raise
+
+    def _align_components(self, model_path, component_ids, scene_id, native_inspect, expected_groups,
+                          native_groups, attempts):
         model_path = self._component_model_path(model_path)
         if not callable(native_inspect):
             raise ValueError('A native read-only Component observation is required.')
         if scene_id and component_ids is not None:
             raise ValueError('Use a Component target or a Scene scope, not both.')
         if component_ids is not None:
-            if not isinstance(component_ids,list) or not 1 <= len(component_ids) <= 64:
+            if not isinstance(component_ids,list) or not 1 <= len(component_ids) <= _MAX_COMPONENT_BATCH:
                 raise ValueError('component_ids must contain 1 to 64 distinct Component handles.')
             component_ids = [self._component_handle(h) for h in component_ids]
             if len(set(component_ids)) != len(component_ids):
@@ -677,26 +878,40 @@ class ComponentsStore:
         with self._connect() as connection:
             connection.execute('BEGIN IMMEDIATE')
             cached = self._components_for_model(connection, model_path)
+            receipts = connection.execute('''SELECT t.component_id,t.scene_id,t.token,t.cancelled FROM scene_group_transfers t
+                JOIN _component_records c USING(component_id) WHERE c.model_path=?''', (model_path,)).fetchall()
             ids = component_ids
+            ordinary = self._ordinary_scene_links(connection, model_path)
+            group_scope = [key for key, scenes in ordinary.items() if scene_id and scene_id in scenes]
+            history_ids = set()
             if scene_id:
                 self._component_scene_ids(connection,[scene_id])
                 ids = [r[0] for r in connection.execute('SELECT component_id FROM _scene_component_refs WHERE scene_id=?',(scene_id,)) if r[0] in cached]
+                history_ids = {row['component_id'] for row in receipts if row['scene_id'] == scene_id}
             if ids is not None:
                 ids = sorted(set(child for h in ids for child in (self._component_descendant_ids(connection,h) if h in cached else [h])))
-                if len(ids)>64:
+                if len(ids) > _MAX_COMPONENT_BATCH:
                     raise ValueError('Narrow alignment to at most 64 Components including descendants.')
+            seed_ids = set(ids or ())
+            # An ordinary link can discover a cached Holon not yet linked to this Scene.
+            for h, row in cached.items():
+                if row['rhino_group_id'] in group_scope:
+                    seed_ids.update(self._component_descendant_ids(connection, h))
             seeds = [{k:r[k] for k in ('component_id','rhino_group_id','name','scene_ids','child_component_ids')}
-                     for h,r in cached.items() if ids is None or h in ids]
+                     for h,r in cached.items() if ids is None or h in seed_ids]
             reply = self._component_native(native_inspect,dict(type='design_component',action='inspect_many',
-                expected_model_path=model_path,component_ids=ids,scene_id=scene_id,discover_scene=bool(scene_id),registrations=seeds))
+                expected_model_path=model_path,component_ids=ids,scene_id=scene_id,discover_scene=bool(scene_id),registrations=seeds,
+                **({'verify_transfer_history': True} if history_ids or ordinary else {}),
+                **({'observe_transfer': True} if ordinary else {}),
+                **({'discover_group_ids': group_scope} if group_scope else {})))
             if (reply.get('complete') is not True or reply.get('truncated') or self._component_model_path(reply.get('model_path')) != model_path):
                 raise ValueError('Alignment needs a complete snapshot of the requested document scope.')
             if not isinstance(reply.get('editing'),dict) or reply['editing'].get('stable') is not True:
                 raise ValueError('Finish group/block editing before alignment; editing scope is not stable.')
             snapshots, problems = reply.get('components'), reply.get('problems',[])
-            if not isinstance(snapshots,list) or not isinstance(problems,list) or len(snapshots)>64:
+            if not isinstance(snapshots,list) or not isinstance(problems,list) or len(snapshots) > _MAX_COMPONENT_BATCH:
                 raise ValueError('Alignment must report at most 64 snapshots and item-specific problems.')
-            prepared = {}
+            prepared, recovered = {}, set()
             for raw in snapshots:
                 item = self._component_snapshot(connection, raw, model_path, cached=cached)
                 h = item['component_id']
@@ -705,9 +920,11 @@ class ComponentsStore:
                 if expected_groups and h in expected_groups and item['rhino_group_id'] != self._component_guid(expected_groups[h]):
                     raise ValueError('Native observation does not match the supplied group GUID.')
                 prepared[h]=item
+                if raw.get('recovered_binding') is True:
+                    recovered.add(h)
             scoped=set(ids or [])
             if scene_id:
-                scoped.update(h for h,r in prepared.items() if scene_id in r['scene_ids'])
+                scoped.update(h for h,r in prepared.items() if scene_id in r['scene_ids'] or r['rhino_group_id'] in group_scope)
             pending=list(scoped)
             while pending:
                 for child in prepared.get(pending.pop(),{}).get('child_component_ids',[]):
@@ -719,11 +936,69 @@ class ComponentsStore:
             reported=set(prepared)|{p.get('component_id') for p in problems if isinstance(p,dict)}
             if not set(ids if ids is not None else cached).issubset(reported):
                 raise ValueError('Alignment omitted requested Component identities.')
+            if any(isinstance(problem, dict) and problem.get('group_id') in ordinary for problem in problems):
+                raise ValueError('A candidate Scene transfer group could not be verified. No Scene links were moved.')
+            history = {}
+            if history_ids:
+                proof = self._history_witness(reply)
+                unread_history = sorted(history_ids - prepared.keys())
+                history = self._read_transfer_history(connection, model_path, unread_history, proof, cached, native_inspect)
             # Tombstones unknown to this ledger do not create new inactive registrations.
             prepared={h:r for h,r in prepared.items() if h in cached or r['availability']!='unregistered'}
+            observed = {**prepared, **history}
+            relevant_receipts = [row for row in receipts if row['component_id'] in prepared or
+                                 (row['component_id'] in history and row['scene_id'] == scene_id)]
+            if relevant_receipts and reply.get('sync_transfer_proof') != _SYNC_TRANSFER_PROOF:
+                raise ValueError('Scene transfer recovery requires a Bridge that can prove the exact moved links through Undo.')
+            self._check_cancelled_transfers(connection, model_path, prepared)
+            recovery, unlinked = self._verify_group_recovery(relevant_receipts, observed, cached)
+            # Retired pages do not expand the active write scope. Only a proven Undo is applied from history.
+            prepared.update({handle: history[handle] for _, _, _, handle in recovery if handle in history})
+            self._component_validate_tree(prepared, cached)
+            converted = {}
+            for handle, item in prepared.items():
+                if item['availability'] != 'present':
+                    continue
+                # Do not reapply a separately undone transfer or retire its restored ordinary link.
+                reverted = item.get('reverted_scene_transfers', {}).keys() - set(item['scene_ids'])
+                scenes = [scene for scene in ordinary.get(item['rhino_group_id'], []) if scene not in reverted]
+                if scenes:
+                    converted[handle] = scenes
+            retiring = [(scene, prepared[handle]['rhino_group_id']) for handle, scenes in converted.items() for scene in scenes]
+            self._check_group_recovery(connection, model_path, recovery, retiring)
+            group_ids = set(group_scope if scene_id else ordinary)
+            group_ids.update(group for _, group in retiring)
+            recovery_requests = {}
+            if recovered and converted:
+                proof = self._history_witness(reply)
+                groups = native_groups(model_path, sorted(group_ids), registrations=seeds, proof=proof) if native_groups else {}
+                recovery_requests = self._promotion_recovery(connection, seeds, recovered, converted, proof[0])
+            else:
+                groups = self._observe_scene_groups(native_groups, model_path, group_ids) if native_groups else {}
+            if native_groups:
+                # Undo between reads can invalidate even a link that was already present.
+                for handle in converted:
+                    item = prepared[handle]
+                    group_id = item['rhino_group_id']
+                    group = groups.get(group_id, {})
+                    if group.get('kind') != 'holon' or set(group['member_ids']) != set(item['effective_object_ids']):
+                        raise ValueError(f'Scene group {group_id} changed between observations. No Scene links were moved.')
+            self._verify_linked_groups(connection, model_path, converted, prepared, reply, cached, native_inspect)
+            if groups:
+                scoped_members = [set(item['effective_object_ids']) for item in prepared.values()]
+                problems.extend(dict(group_id=key, code='nested_scene_group', message=
+                    'An ordinary Scene group is inside another Holon; its Scene links were not transferred.')
+                    for key, value in groups.items() if value['kind'] == 'nested' and
+                    (ids is None or scene_id or any(set(value['member_ids']) < members for members in scoped_members)))
+            self._promote_aligned_groups(connection, prepared, converted, unlinked, model_path, native_inspect, attempts,
+                                         reply.get('sync_transfer_proof'), recovery_requests)
             changed, revisions = self._component_apply_snapshots(connection, prepared, model_path, 'align_components', cached=cached)
-            return dict(status='success',checked=len(prepared),changed=len(changed),
-                unavailable=sum(r['availability']!='present' for r in prepared.values()),problems=problems,
+            for handle, scenes in converted.items():
+                item = dict(prepared[handle], file_name=self._component_read(connection, handle)['file_name'])
+                self._retire_ordinary_links(connection, item, scenes, revisions)
+            restored = self._restore_scene_groups(connection, recovery, revisions)
+            return dict(status='success',checked=len(observed),changed=len(set(changed) | set(converted) | restored),
+                unavailable=sum(r['availability']!='present' for r in observed.values()),problems=problems,
                 scene_revisions=revisions,live_verified=not problems)
 
     def sync_component(self, model_path, component_id, rhino_group_id='', native_inspect=None):

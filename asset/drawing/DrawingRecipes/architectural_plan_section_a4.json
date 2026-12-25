@@ -15,6 +15,30 @@
   ],
   "layers": [
     {
+      "path": "D::DG::railing",
+      "role": "Courtyard railing reference",
+      "color": [110, 110, 110],
+      "plot_color": [110, 110, 110],
+      "plot_weight_mm": 0.35,
+      "linetype": "Continuous"
+    },
+    {
+      "path": "D::DG::outline",
+      "role": "Building footprint outline",
+      "color": [0, 0, 255],
+      "plot_color": [0, 0, 255],
+      "plot_weight_mm": 0.35,
+      "linetype": "Continuous"
+    },
+    {
+      "path": "D::DG::thk",
+      "role": "Unit module outlines",
+      "color": [255, 0, 0],
+      "plot_color": [255, 0, 0],
+      "plot_weight_mm": 2,
+      "linetype": "Continuous"
+    },
+    {
       "path": "D::PlanSection::Section",
       "role": "section_cut",
       "color": [

@@ -114,6 +114,7 @@ def register(mcp, context):
                           near_dark: StrictFloat | StrictInt = 80.0, far_dark: StrictFloat | StrictInt = 45.0,
                           include_attachments: StrictBool | None = None,
                           section_width_source: Literal["source", "output_layer"] = "source") -> str:
+        """Create excludes attached geometry by default; Update keeps the saved scope unless overridden."""
         try:
             payload = section_operations.request(operation, clipping_ids, points, hatch, small_details,
                                                  near_width, far_width, near_dark, far_dark,

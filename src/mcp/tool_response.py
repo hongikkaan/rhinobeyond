@@ -1,15 +1,81 @@
 """Common response fields and explicit error propagation at the MCP boundary."""
 
+from decimal import Decimal, InvalidOperation
 from functools import wraps
 import json
+
+
+_EXECUTED = "executed"
+RESPONSE_STRUCTURED_ONLY = "structured_only"
+RESPONSE_INCLUDE_TEXT = "include_text"
+
+
+def validate_response_mode(response_mode: str) -> str:
+    if response_mode not in (RESPONSE_STRUCTURED_ONLY, RESPONSE_INCLUDE_TEXT):
+        raise ValueError(f"Unsupported response_mode: {response_mode!r}")
+    return response_mode
+
+
+def _json_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("Ambiguous JSON keys")
+    return fields
+
+
+def _json_object(text):
+    # Tagged numbers match 1 and 1.0, but not true, without rounding long decimals.
+    def number(raw):
+        value = Decimal(raw)
+        if not value.is_finite():
+            raise ValueError("Non-JSON number")
+        return (value,)
+
+    try:
+        value = json.loads(text, parse_int=number, parse_float=number, parse_constant=number,
+                           object_pairs_hook=_json_fields)
+    except (ValueError, InvalidOperation, RecursionError):
+        return None
+    return value if isinstance(value, (dict, list)) else None
+
+
+def without_duplicate_text(result):
+    """Keep binary evidence and unique text, even when the result is an error."""
+    structured = result.structured_content
+    if structured is None or not result.content:
+        return result
+    body = _json_object(json.dumps(structured, ensure_ascii=False))
+    if body is None:
+        return result
+    content = []
+    for block in result.content:
+        if block.type == "text" and block.annotations is None and block.meta is None:
+            if _json_object(block.text) == body:
+                continue
+        content.append(block)
+    return result.model_copy(update={"content": content})
+
+
+def format_tool_result(result, *, response_mode: str = RESPONSE_STRUCTURED_ONLY):
+    """Adapt MCP ToolResult/CallToolResult content blocks for the target client."""
+    validate_response_mode(response_mode)
+    if response_mode == RESPONSE_STRUCTURED_ONLY:
+        return without_duplicate_text(result)
+    structured = result.structured_content
+    if structured is None:
+        return result
+    from mcp.types import TextContent
+
+    deduped = without_duplicate_text(result)
+    serialized = json.dumps(structured, ensure_ascii=False)
+    content = [TextContent(type="text", text=serialized), *deduped.content]
+    return deduped.model_copy(update={"content": content})
 
 
 def transform_response(result, transform, *, text_transform=None, mark_errors=False):
     """Map a JSON body without changing its public transport or binary evidence.
 
-    FastMCP represents a string return as ``{result: <JSON text>}``; a dict
-    return is structured directly. Only that outer wrapper is decoded. Strings
-    inside the body are user data. Matching text/structured bodies are mapped
+    Strings inside a structured body are user data. Matching text/structured bodies are mapped
     once, and unrelated text blocks change only when a text mapper is supplied.
     """
     def decode(value):
@@ -32,19 +98,18 @@ def transform_response(result, transform, *, text_transform=None, mark_errors=Fa
     from fastmcp.tools import ToolResult
     if not isinstance(result, ToolResult):
         return result
-    structured = result.structured_content
-    wrapped = (isinstance(structured, dict) and set(structured) == {"result"}
-               and isinstance(structured["result"], str))
-    body = decode(structured["result"] if wrapped else structured)
+    body = result.structured_content
+    structured = body
+    source = _json_object(json.dumps(body, ensure_ascii=False)) if result.content else None
     serialized = None
     if body is not None:
         updated = transform(body)
         serialized = json.dumps(updated, ensure_ascii=False)
-        structured = {"result": serialized} if wrapped else updated
+        structured = updated
     content = []
     for block in result.content:
         if block.type == "text":
-            if body is not None and decode(block.text) == body:
+            if body is not None and source is not None and _json_object(block.text) == source:
                 block = block.model_copy(update={"text": serialized})
             elif text_transform:
                 block = block.model_copy(update={"text": text_transform(block.text)})
@@ -56,9 +121,9 @@ def transform_response(result, transform, *, text_transform=None, mark_errors=Fa
 
 
 def script_result(value):
-    """Expose a private Bridge script acknowledgement without interpreting its returned data."""
+    """Translate an execution envelope without interpreting its returned data."""
     if isinstance(value, dict) and value.get("status") == "success":
-        return {**value, "status": "executed"}
+        return {**value, "status": _EXECUTED}
     return value
 
 
@@ -84,12 +149,10 @@ def document_required():
 
 
 def wrapped_json_error(serialized: str):
-    """Mark an error while retaining the exact JSON string in both MCP fields."""
+    """Publish the object from a handler's serialized error."""
     from fastmcp.tools import ToolResult
-    from mcp.types import TextContent
 
-    return ToolResult(content=[TextContent(type="text", text=serialized)],
-                      structured_content={"result": serialized}, is_error=True)
+    return ToolResult(content=[], structured_content=json.loads(serialized), is_error=True)
 
 
 def wrapped_json_result(value):
@@ -100,14 +163,24 @@ def wrapped_json_result(value):
     return serialized
 
 
-def mcp_error_result(function):
-    """Preserve the JSON string contract while marking explicit failures as MCP errors."""
+def adapt_tool_result(function, error_mode):
+    """Decode handler serialization once, before FastMCP creates wire content."""
+    from fastmcp.tools import ToolResult
+
     @wraps(function)
     def invoke(*args, **kwargs):
-        serialized = function(*args, **kwargs)
-        if isinstance(serialized, str):
-            value = json.loads(serialized)
-            if isinstance(value, dict) and value.get("status") == "error":
-                return wrapped_json_error(serialized)
-        return serialized
+        value = function(*args, **kwargs)
+        if isinstance(value, str):
+            try:
+                value = json.loads(value)
+            except ValueError:
+                return ToolResult(content=[], is_error=True,
+                                  structured_content=error_payload(value, error_code="invalid_tool_result"))
+        if isinstance(value, dict):
+            return ToolResult(content=[], structured_content=value,
+                              is_error=error_mode and value.get("status") == "error")
+        if isinstance(value, ToolResult):
+            return value
+        return ToolResult(content=[], is_error=True, structured_content=error_payload(
+            "Tool returned a result that was not an object.", error_code="invalid_tool_result"))
     return invoke

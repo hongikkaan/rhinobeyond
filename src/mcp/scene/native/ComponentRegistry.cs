@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -16,7 +17,12 @@ namespace RhinoAlmondBridge
     {
         public const int MaxObjects = 4096;
         private const int MaxBytes = 2097152;
+        private const int MaxComponentBatch = 64;
+        private const int SyncTransferProof = 1;
         private const string ChangeMembershipAction = "change_membership";
+        private const string InspectManyAction = "inspect_many";
+        private const string InspectGroupsAction = "inspect_scene_groups";
+        private const string PromoteGroupAction = "promote_scene_group";
         private const string MembershipMismatchCode = "component_scene_membership_mismatch";
 
         public static JObject Handle(RhinoDoc doc, JObject request)
@@ -34,11 +40,33 @@ namespace RhinoAlmondBridge
                     ["message"] = "Live Holon ownership is unverified during this edit. Current working objects are not proof of the original persistent group binding or its ancestors; stored records were not substituted for live membership.",
                     ["next_step"] = "Use get_objects(scope=\"current\", include_ids=true) to observe current working objects and capture_rhino_inspection for visual inspection. These objects are not automatically this Holon/Scene's members. To verify persistent Holon ownership, finish or cancel the editor as intended and repeat this live query; do not sync stored records from an unverified edit scope.",
                     ["membership_available"] = false, ["mutation_applied"] = false };
-                var records = ComponentSemanticRegistry.Records(doc, action == ChangeMembershipAction ? null : request["registrations"] as JArray);
+                var seeds = action == ChangeMembershipAction ? null : request["registrations"] as JArray;
+                bool history = action == InspectManyAction && (bool?)request["history_only"] == true;
+                if (history && (!(request["component_ids"] is JArray) || request["registrations"] != null ||
+                    (bool?)request["discover_scene"] == true))
+                {
+                    throw new ArgumentException("Scene transfer history requires exact document identities, without discovery or cached seeds.");
+                }
+                string digest = null;
+                JArray observedProblems = null;
+                JObject baseline = null;
+                bool recovering = action == PromoteGroupAction && seeds != null;
+                bool verify = (action == InspectManyAction && (bool?)request["verify_transfer_history"] == true) ||
+                    (action == InspectGroupsAction && seeds != null);
+                var records = history || verify || recovering
+                    ? ComponentSemanticRegistry.ObserveTransferPage(doc, seeds, out observedProblems, out digest, out baseline)
+                    : ComponentSemanticRegistry.Records(doc, seeds);
+                if (action == InspectGroupsAction)
+                {
+                    return InspectSceneGroups(doc, request, records, digest);
+                }
+#if SCENE_DISPLAY_FIXTURE
+                if (action == "project_scene_names") { return ProjectSceneNames(doc, request, ref started); }
+#endif
                 if (action == "objects") return Bound(new JObject {
                     ["status"] = "success", ["complete"] = true, ["model_path"] = doc.Path,
                     ["objects"] = new JArray(Objects(doc, Ids(request["object_ids"])).Select(o => Describe(doc, o, Owner(doc, records, o.Id)))) });
-                if (action == "inspect_many")
+                if (action == InspectManyAction)
                 {
                     string[] ids = request["component_ids"] == null || request["component_ids"].Type == JTokenType.Null
                         ? Registered(records).Select(r => (string)r["component_id"]).Union((request["registrations"] as JArray ?? new JArray())
@@ -51,6 +79,12 @@ namespace RhinoAlmondBridge
                         if (scene == "") throw new ArgumentException("Scene discovery needs a Scene handle.");
                         var selected = new HashSet<string>(request["component_ids"] == null || request["component_ids"].Type == JTokenType.Null ? new string[0] : ids);
                         selected.UnionWith(Registered(records).Where(r => r["scene_ids"].Values<string>().Contains(scene)).Select(r => (string)r["component_id"]));
+                        if (request["discover_group_ids"] is JArray promotedGroups)
+                        {
+                            var groupIds = Ids(promotedGroups).ToHashSet();
+                            selected.UnionWith(Registered(records).Where(r => groupIds.Contains(Guid.Parse((string)r["rhino_group_id"])))
+                                .Select(r => (string)r["component_id"]));
+                        }
                         ids = selected.OrderBy(id => id).ToArray();
                     }
                     else if (scene != "" && (request["component_ids"] == null || request["component_ids"].Type == JTokenType.Null))
@@ -60,19 +94,36 @@ namespace RhinoAlmondBridge
                     {
                         string id = pendingIds.Dequeue();
                         if (!closure.Add(id)) continue;
-                        if (closure.Count > 64) throw new ArgumentException("Narrow alignment to at most 64 Components including descendants.");
-                        foreach (string child in Children(records[id] as JObject)) pendingIds.Enqueue(child);
+                        if (closure.Count > MaxComponentBatch) throw new ArgumentException("Narrow alignment to at most 64 Components including descendants.");
+                        if (!history)
+                        {
+                            foreach (string child in Children(records[id] as JObject)) { pendingIds.Enqueue(child); }
+                        }
                     }
                     ids = closure.OrderBy(id => id).ToArray();
-                    var snapshots = new JArray(); var problems = ComponentSemanticRegistry.MigrationProblems(doc);
+                    var snapshots = new JArray();
+                    var problems = observedProblems ?? ComponentSemanticRegistry.MigrationProblems(doc);
                     // Reuse successful observations only within this read-only request.
                     var observed = new Dictionary<Guid, JObject>();
                     foreach (string id in ids)
                     {
-                        try { snapshots.Add(Snapshot(doc, records, id, observed)); }
-                        catch (Exception e) { problems.Add(new JObject { ["component_id"] = id, ["code"] = "invalid_binding", ["message"] = e.Message }); }
+                        try
+                        {
+                            var item = history ? HistorySnapshot(doc, records, id) : Snapshot(doc, records, id, observed);
+                            if (!history && (bool?)request["observe_transfer"] == true)
+                            {
+                                item["promotion_witness"] = SnapshotDigest(item);
+                                if (baseline != null && baseline[id] == null) { item["recovered_binding"] = true; }
+                            }
+                            snapshots.Add(item);
+                        }
+                        catch (Exception e)
+                        {
+                            problems.Add(new JObject { ["component_id"] = id, ["code"] = "invalid_binding", ["message"] = e.Message,
+                                ["group_id"] = records[id]?["rhino_group_id"]?.DeepClone() });
+                        }
                     }
-                    var current = new HashSet<Guid>(snapshots.OfType<JObject>()
+                    var current = history ? new HashSet<Guid>() : new HashSet<Guid>(snapshots.OfType<JObject>()
                         .SelectMany(item => item["effective_object_ids"].Values<string>()).Select(Guid.Parse));
                     var absent = new JArray(); var detached = new JArray();
                     foreach (Guid id in Ids(request["prior_object_ids"] ?? new JArray()))
@@ -93,12 +144,58 @@ namespace RhinoAlmondBridge
                                 ["object_id"] = id.ToString("D"), ["message"] = error.Message }); }
                         }
                     }
-                    return Bound(new JObject { ["status"] = "success", ["complete"] = true,
+                    var batch = new JObject { ["status"] = "success", ["complete"] = true,
                         ["model_path"] = doc.Path, ["editing"] = editing, ["components"] = snapshots, ["problems"] = problems,
-                        ["presence_complete"] = true, ["absent_object_ids"] = absent, ["detached_objects"] = detached });
+                        ["sync_transfer_proof"] = SyncTransferProof,
+                        ["presence_complete"] = true, ["absent_object_ids"] = absent, ["detached_objects"] = detached };
+                    if (digest != null)
+                    {
+                        // A page must belong to the same open document and private registry as discovery.
+                        batch["document_serial"] = doc.RuntimeSerialNumber;
+                        batch["registry_digest"] = digest;
+                    }
+                    if (history && Encoding.UTF8.GetByteCount(batch.ToString(Formatting.None)) > MaxBytes)
+                    {
+                        return new JObject { ["status"] = "error", ["error_code"] = "scene_transfer_page_limit",
+                            ["message"] = "Scene transfer history page exceeds 2 MiB.", ["mutation_applied"] = false };
+                    }
+                    return Bound(batch);
                 }
                 string target = Text(request, "component_id");
                 var prior = records[target] as JObject;
+                if (action == PromoteGroupAction)
+                {
+                    if (recovering && (uint?)request["expected_document_serial"] != doc.RuntimeSerialNumber)
+                    {
+                        return MembershipMismatch(target);
+                    }
+                    if (!Active(prior) || !SceneLinksMatch(request["expected_scene_ids"], Strings(prior["scene_ids"])) ||
+                        (string)prior["rhino_group_id"] != Text(request, "rhino_group_id") || GroupMembers(doc, Guid.Parse((string)prior["rhino_group_id"])) == null)
+                    {
+                        return MembershipMismatch(target);
+                    }
+                    if (!String.Equals((string)request["expected_promotion_witness"], SnapshotDigest(Snapshot(doc, records, target)),
+                        StringComparison.Ordinal))
+                    {
+                        return MembershipMismatch(target);
+                    }
+                    var proposedLinks = (JObject)records.DeepClone();
+                    var previousScenes = Strings(prior["scene_ids"]);
+                    var added = MissingLinks(previousScenes, Strings(request["add_scene_ids"]));
+                    var proposedRecord = (JObject)proposedLinks[target];
+                    proposedRecord["scene_ids"] = new JArray(previousScenes.Concat(added).OrderBy(id => id, StringComparer.Ordinal));
+                    AddTransferTokens(proposedRecord, added);
+                    var promoted = Bound(new JObject { ["status"] = "success", ["component"] = Snapshot(doc, proposedLinks, target) });
+                    if (JToken.DeepEquals(prior, proposedLinks[target])) { return promoted; }
+                    started = true;
+                    var applied = new ScriptExecutor().ExecuteAction(doc, () => {
+                        // Recovery is committed only with an actual link move; Undo retains the recovered binding.
+                        ComponentSemanticRegistry.Change(doc, proposedLinks, recovering ? records : null,
+                            recovering ? observedProblems : null);
+                        return null;
+                    });
+                    return applied.Status == "success" ? promoted : MutationError(applied);
+                }
                 if (action == ChangeMembershipAction)
                 {
                     return ChangeMembership(doc, request, records, target, prior, ref started);
@@ -116,6 +213,8 @@ namespace RhinoAlmondBridge
                     if (Parent(records, target) != null) throw new ArgumentException("Detach the child before unregistering.");
                     var children = Children(prior);
                     proposed[target]["registration_status"] = "unregistered";
+                    ((JObject)proposed[target]).Remove("scene_transfer_tokens");
+                    ((JObject)proposed[target]).Remove("reverted_scene_transfers");
                     proposed[target]["child_component_ids"] = new JArray();
                     var acknowledgement = Bound(new JObject { ["status"] = "success", ["component_id"] = target,
                         ["model_path"] = doc.Path, ["rhino_group_id"] = prior["rhino_group_id"].DeepClone(),
@@ -196,6 +295,25 @@ namespace RhinoAlmondBridge
                 }
                 if (group != null && Registered(records).Any(r => (string)r["component_id"] != target && (string)r["rhino_group_id"] == group.Id.ToString("D")))
                     throw new ArgumentException("Group already has another semantic registration.");
+                string[] ordinaryScenes = Array.Empty<string>();
+                if (request["ordinary_scene_links"] is JObject ordinaryLinks)
+                {
+                    // Equal group identity transfers its links; contained groups never transfer to the parent.
+                    var groupKey = group?.Id.ToString("D");
+                    foreach (var link in ordinaryLinks.Properties())
+                    {
+                        if (link.Name == groupKey) { continue; }
+                        var members = GroupMembers(doc, Guid.Parse(link.Name));
+                        if (members != null && members.Count > 0 && members.IsProperSubsetOf(wanted))
+                        {
+                            throw new ArgumentException($"Ordinary Scene group {link.Name} would be nested inside this Holon. Remove its ordinary Scene links before registering the parent.");
+                        }
+                    }
+                    if (groupKey != null && ordinaryLinks[groupKey] != null)
+                    {
+                        ordinaryScenes = Strings(ordinaryLinks[groupKey]);
+                    }
+                }
                 name ??= group?.Name;
                 if (String.IsNullOrWhiteSpace(name))
                 {
@@ -212,21 +330,39 @@ namespace RhinoAlmondBridge
                     string owner = Owner(doc, records, id);
                     if (owner != null && owner != target) throw new ArgumentException("Object is directly owned by another meaning unit.");
                 }
+                // Inactive records retain old Scene IDs, not live links.
+                var transferred = Active(prior) ? MissingLinks(scenes, ordinaryScenes) : ordinaryScenes;
+                scenes = scenes.Union(ordinaryScenes).OrderBy(id => id, StringComparer.Ordinal).ToArray();
+                var priorTokens = Active(prior) ? prior["scene_transfer_tokens"] as JObject : null;
                 proposed[target] = ComponentSemanticRegistry.Validate(new JObject { ["component_id"] = target,
                     ["rhino_group_id"] = group == null ? Guid.NewGuid().ToString("D") : group.Id.ToString("D"),
                     ["name"] = name, ["scene_ids"] = new JArray(scenes), ["child_component_ids"] = new JArray(childrenIds) });
+                if (priorTokens != null)
+                {
+                    proposed[target]["scene_transfer_tokens"] = priorTokens.DeepClone();
+                }
+                if (Active(prior) && prior["reverted_scene_transfers"] is JObject reverted)
+                {
+                    proposed[target]["reverted_scene_transfers"] = reverted.DeepClone();
+                }
+                AddTransferTokens((JObject)proposed[target], transferred);
                 Tree(proposed, target, new HashSet<string>());
-                JObject Reply() => Bound(new JObject {
-                    ["status"] = "success", ["component"] = Snapshot(doc, proposed, target),
-                    // A former child must also prove its relationship after detachment.
-                    ["affected_components"] = new JArray(related.Where(id => id != target)
-                        .OrderBy(id => id, StringComparer.Ordinal).Select(id => Snapshot(doc, proposed, id)))
-                });
+                JObject Reply(JObject source, IEnumerable<string> affected)
+                {
+                    var result = new JObject { ["status"] = "success", ["component"] = Snapshot(doc, source, target),
+                        // A former child must also prove its relationship after detachment.
+                        ["affected_components"] = new JArray(affected.Where(id => id != target)
+                            .OrderBy(id => id, StringComparer.Ordinal).Select(id => Snapshot(doc, source, id))) };
+                    if (ordinaryScenes.Length != 0)
+                    {
+                        result["prior_scene_transfer_tokens"] = priorTokens?.DeepClone() ?? new JObject();
+                    }
+                    return Bound(result);
+                }
                 // The inferred group already exists: validate the full proposed
                 // ownership tree and response budget before opening a mutation.
-                JObject reply = inferMembers ? Reply() : null;
-                if (JToken.DeepEquals(prior, proposed[target])) return Bound(new JObject {
-                    ["status"] = "success", ["component"] = Snapshot(doc, records, target), ["affected_components"] = new JArray() });
+                if (JToken.DeepEquals(prior, proposed[target])) { return Reply(records, Array.Empty<string>()); }
+                JObject reply = inferMembers ? Reply(proposed, related) : null;
                 started = true;
                 var changed = new ScriptExecutor().ExecuteAction(doc, () => {
                     if (group == null)
@@ -236,13 +372,142 @@ namespace RhinoAlmondBridge
                         group = doc.Groups[index]; proposed[target]["rhino_group_id"] = group.Id.ToString("D");
                     }
                     ComponentSemanticRegistry.Change(doc, proposed);
-                    reply ??= Reply();
+                    reply ??= Reply(proposed, related);
                     return null;
                 });
                 return changed.Status == "success" ? reply : MutationError(changed);
             }
             catch (Exception error) { return new JObject { ["status"] = "error", ["error_code"] = "component_error", ["message"] = error.Message,
                 ["mutation_applied"] = started ? JValue.CreateNull() : new JValue(false), ["requires_reconciliation"] = started }; }
+        }
+
+        private static string[] MissingLinks(string[] current, string[] requested) =>
+            requested.Except(current, StringComparer.Ordinal).ToArray();
+
+        private static void AddTransferTokens(JObject record, string[] scenes)
+        {
+            if (scenes.Length == 0) { return; }
+            var tokens = record["scene_transfer_tokens"] as JObject ?? new JObject();
+            string token = Guid.NewGuid().ToString("D");
+            foreach (string scene in scenes) { tokens[scene] = token; }
+            record["scene_transfer_tokens"] = tokens;
+            if (record["reverted_scene_transfers"] is JObject reverted)
+            {
+                foreach (string scene in scenes) { reverted.Remove(scene); }
+                if (!reverted.HasValues) { record.Remove("reverted_scene_transfers"); }
+            }
+        }
+
+#if SCENE_DISPLAY_FIXTURE
+        private const string SceneNamesKey = "Almond.SceneNames";
+
+        // Offline projection comparison only: this can create a separate native Undo record.
+        private static JObject ProjectSceneNames(RhinoDoc doc, JObject request, ref bool started)
+        {
+            var groupNames = new Dictionary<Guid, SortedSet<string>>();
+            var objectNames = new Dictionary<Guid, SortedSet<string>>();
+            void Add(Dictionary<Guid, SortedSet<string>> names, Guid id, string name)
+            {
+                if (!names.TryGetValue(id, out var values)) { names[id] = values = new SortedSet<string>(StringComparer.Ordinal); }
+                values.Add(name);
+            }
+            foreach (var scene in ((JArray)request["scenes"]).OfType<JObject>())
+            {
+                var name = Text(scene, "name");
+                var members = Ids(scene["object_ids"]).ToHashSet();
+                foreach (var id in Ids(scene["group_ids"]))
+                {
+                    var current = GroupMembers(doc, id);
+                    if (current == null) { continue; }
+                    Add(groupNames, id, name);
+                    members.UnionWith(current);
+                }
+                members.ExceptWith(Ids(scene["excluded_ids"]));
+                foreach (var id in members) { Add(objectNames, id, name); }
+            }
+            string Value(Dictionary<Guid, SortedSet<string>> map, Guid id) =>
+                map.TryGetValue(id, out var names) ? new JArray(names).ToString(Formatting.None) : null;
+
+            var groups = doc.Groups.Where(g => g != null && !g.IsDeleted && !g.IsReference)
+                .Select(g => (Group: g, Value: Value(groupNames, g.Id)))
+                .Where(g => g.Group.GetUserString(SceneNamesKey) != g.Value).ToArray();
+            var objects = doc.Objects.GetObjectList(new ObjectEnumeratorSettings {
+                    NormalObjects = true, HiddenObjects = true, LockedObjects = true })
+                .Where(o => !o.IsDeleted && !o.IsReference && !o.IsInstanceDefinitionGeometry && o.Attributes.Space == ActiveSpace.ModelSpace)
+                .Select(o => (Object: o, Value: Value(objectNames, o.Id)))
+                .Where(o => o.Object.Attributes.GetUserString(SceneNamesKey) != o.Value).ToArray();
+            var reply = new JObject { ["status"] = "success", ["model_path"] = doc.Path,
+                ["changed_groups"] = groups.Length, ["changed_objects"] = objects.Length };
+            if (groups.Length == 0 && objects.Length == 0) { return reply; }
+
+            started = true;
+            var result = new ScriptExecutor().ExecuteAction(doc, () => {
+                // Change only the reserved display key; verify against fresh table reads.
+                foreach (var (group, value) in groups)
+                {
+                    bool written = value == null ? group.DeleteUserString(SceneNamesKey) : group.SetUserString(SceneNamesKey, value);
+                    if (!written || doc.Groups.FindId(group.Id)?.GetUserString(SceneNamesKey) != value)
+                    {
+                        throw new InvalidOperationException("Rhino did not confirm the Scene names on group " + group.Id);
+                    }
+                }
+                foreach (var (obj, value) in objects)
+                {
+                    var attributes = obj.Attributes.Duplicate();
+                    attributes.SetUserString(SceneNamesKey, value);
+                    if (!doc.Objects.ModifyAttributes(obj.Id, attributes, true) ||
+                        doc.Objects.FindId(obj.Id)?.Attributes.GetUserString(SceneNamesKey) != value)
+                    {
+                        throw new InvalidOperationException("Rhino did not confirm the Scene names on object " + obj.Id);
+                    }
+                }
+                return null;
+            });
+            return result.Status == "success" ? reply : MutationError(result);
+        }
+#endif
+
+        private static HashSet<Guid> GroupMembers(RhinoDoc doc, Guid id)
+        {
+            var group = doc.Groups.FindId(id);
+            if (group == null || group.IsDeleted || group.IsReference) { return null; }
+            return (doc.Groups.GroupMembers(group.Index) ?? Array.Empty<RhinoObject>())
+                .Where(o => o != null && !o.IsDeleted && !o.IsReference && !o.IsInstanceDefinitionGeometry &&
+                    o.Attributes.Space == ActiveSpace.ModelSpace).Select(o => o.Id).ToHashSet();
+        }
+
+        private static JObject InspectSceneGroups(RhinoDoc doc, JObject request, JObject records, string registryDigest)
+        {
+            const int maxGroups = 64;
+            const int pageMembers = 24000;
+            var ids = Ids(request["group_ids"]);
+            int offset = (int?)request["member_offset"] ?? -1;
+            int limit = (int?)request["member_limit"] ?? 0;
+            // GUIDs have a fixed JSON width. Bound even one exceptionally large group.
+            if (ids.Length == 0 || ids.Length > maxGroups || offset < 0 || limit < 1 || limit > pageMembers / ids.Length)
+            {
+                throw new ArgumentException("Invalid ordinary Scene group page.");
+            }
+            var registered = Registered(records).Select(r => Guid.Parse((string)r["rhino_group_id"])).ToHashSet();
+            var parents = registered.Select(id => GroupMembers(doc, id)).Where(members => members != null).ToArray();
+            var groups = new JObject();
+            foreach (Guid id in ids)
+            {
+                var members = GroupMembers(doc, id);
+                string kind = members == null || members.Count == 0 ? "unavailable" : registered.Contains(id) ? "holon"
+                    : parents.Any(parent => members.IsProperSubsetOf(parent)) ? "nested" : "ordinary";
+                var ordered = (members ?? Enumerable.Empty<Guid>()).Select(key => key.ToString("D"))
+                    .OrderBy(key => key, StringComparer.Ordinal).ToArray();
+                using var hash = SHA256.Create();
+                var digest = BitConverter.ToString(hash.ComputeHash(Encoding.ASCII.GetBytes(String.Concat(ordered))))
+                    .Replace("-", "").ToLowerInvariant();
+                groups[id.ToString("D")] = new JObject { ["kind"] = kind, ["member_count"] = ordered.Length,
+                    ["membership_digest"] = digest, ["member_ids"] = new JArray(ordered.Skip(offset).Take(limit)) };
+            }
+            var reply = new JObject { ["status"] = "success", ["model_path"] = doc.Path,
+                ["document_serial"] = doc.RuntimeSerialNumber, ["member_offset"] = offset, ["groups"] = groups };
+            if (registryDigest != null) { reply["registry_digest"] = registryDigest; }
+            return Bound(reply);
         }
 
         private static JObject ChangeMembership(RhinoDoc doc, JObject request, JObject records, string target,
@@ -296,6 +561,7 @@ namespace RhinoAlmondBridge
             }
 
             var proposed = (JObject)records.DeepClone();
+            // Unlink membership, not the registration witness needed by Undo and Redo.
             proposed[target]["scene_ids"] = new JArray(scenes);
             started = true;
             var saved = new ScriptExecutor().ExecuteAction(doc, () =>
@@ -387,7 +653,7 @@ namespace RhinoAlmondBridge
                 return row;
             }
 
-            return new JObject { ["complete"] = true, ["live_verified"] = true, ["component_id"] = id, ["model_path"] = doc.Path,
+            var snapshot = new JObject { ["complete"] = true, ["live_verified"] = true, ["component_id"] = id, ["model_path"] = doc.Path,
                 ["rhino_group_id"] = record["rhino_group_id"].DeepClone(), ["name"] = group != null && !group.IsDeleted ? group.Name : (string)record["name"],
                 ["scene_ids"] = record["scene_ids"].DeepClone(), ["child_component_ids"] = new JArray(children), ["parent_component_id"] = Active(record) ? Parent(records, id) : null,
                 ["availability"] = Availability(record, group),
@@ -395,7 +661,45 @@ namespace RhinoAlmondBridge
                 ["objects"] = new JArray(direct.Select(DirectRow)), ["object_ids"] = new JArray(direct.Select(o => o.Id.ToString("D"))),
                 ["effective_objects"] = new JArray(members.Select(EffectiveRow)),
                 ["effective_object_ids"] = new JArray(members.Select(o => o.Id.ToString("D"))), ["pending_objects"] = new JArray(), ["requires_sync"] = false };
+            string evidence = Active(record) ? "scene_transfer_tokens" : "undone_scene_transfers";
+            if (Active(record) && record["reverted_scene_transfers"] is JObject reverted)
+            {
+                snapshot["reverted_scene_transfers"] = reverted.DeepClone();
+            }
+            if (record[evidence] is JObject tokens)
+            {
+                snapshot[evidence] = tokens.DeepClone();
+                if (!Active(record))
+                {
+                    // Verify the restored ordinary group in the same snapshot as the Undo witness.
+                    var groupId = Guid.Parse((string)record["rhino_group_id"]);
+                    var current = GroupMembers(doc, groupId);
+                    snapshot["ordinary_group"] = current != null && current.Count > 0 && !Registered(records).Any(other => {
+                        var otherId = Guid.Parse((string)other["rhino_group_id"]);
+                        var otherMembers = GroupMembers(doc, otherId);
+                        return otherId == groupId || (otherMembers != null && current.IsProperSubsetOf(otherMembers));
+                    });
+                }
+            }
+            return snapshot;
         }
+        private static JObject HistorySnapshot(RhinoDoc doc, JObject records, string id)
+        {
+            var record = records[id] as JObject ?? throw new ArgumentException("Unknown semantic registration: " + id);
+            if (!Active(record)) { return Snapshot(doc, records, id); }
+
+            // A retired active registration supplies only evidence, never geometry or hierarchy writes.
+            var result = new JObject { ["complete"] = true, ["model_path"] = doc.Path, ["component_id"] = id,
+                ["rhino_group_id"] = record["rhino_group_id"].DeepClone(), ["name"] = record["name"].DeepClone(),
+                ["scene_ids"] = record["scene_ids"].DeepClone(), ["objects"] = new JArray(),
+                ["availability"] = Availability(record, doc.Groups.FindId(Guid.Parse((string)record["rhino_group_id"]))) };
+            if (record["scene_transfer_tokens"] is JObject tokens) { result["scene_transfer_tokens"] = tokens.DeepClone(); }
+            return result;
+        }
+
+        private static string SnapshotDigest(JObject item) =>
+            Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(item.ToString(Formatting.None))));
+
         private static JArray Related(RhinoDoc doc, JObject records, string target)
         {
             var ids = Ancestors(records, target);

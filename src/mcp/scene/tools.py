@@ -6,7 +6,7 @@ from pydantic import StrictBool, StrictInt
 
 from almond_mcp.managed_paths import bound_model_path
 from almond_mcp.query_output import compact_ack, query_output, select_fields, select_records, validate_field_groups
-from almond_mcp.scene.document import capabilities, observe_objects, send_component_request
+from almond_mcp.scene.document import capabilities, observe_objects, observe_scene_groups, send_component_request
 from almond_mcp.scene.holons import MEANING_OMITTED, MEMBERSHIP_MISMATCH
 from almond_mcp.scene.output import GROUPS, holon_output, project_holon
 from almond_mcp.store_common import ComponentReconciliationError
@@ -47,6 +47,13 @@ def register(mcp, context):
     def observe(request):
         return send_component_request(context._send_and_receive, request)
 
+    def _group_observation(model, ids, **recovery):
+        return observe_scene_groups(observe, model, ids, **recovery)
+
+    def _display_deferred():
+        # A display-only ExecuteAction can hide the intended Undo or invalidate Redo.
+        return dict(status='not_applied', message='Rhino Scene names were not written to preserve document Undo/Redo.')
+
     def _component_ack(component: dict) -> dict:
         return {key: component[key] for key in (
             "component_id", "rhino_group_id", "status", "availability", "object_count", "live_verified",
@@ -64,12 +71,14 @@ def register(mcp, context):
         meaning: str | None = MEANING_OMITTED,
     ) -> str:
         try:
+            model = bound_model_path(expected_model_path)
             component = context.retrieval_store.upsert_component(
-                model_path=bound_model_path(expected_model_path), name=name, object_ids=object_ids,
+                model_path=model, name=name, object_ids=object_ids,
                 component_id=holon_id, rhino_group_id=rhino_group_id,
                 native_apply=observe, child_component_ids=child_holon_ids, meaning=meaning,
             )
-            return json.dumps({"status": "success", "component": _component_ack(component)}, ensure_ascii=False)
+            return json.dumps({"status": "success", "component": _component_ack(component),
+                               "display_sync": _display_deferred()}, ensure_ascii=False)
         except Exception as exc:
             result = json.loads(component_error(exc))
             if result.get('error_code') == MEMBERSHIP_MISMATCH:
@@ -125,11 +134,13 @@ def register(mcp, context):
                 existing = context.retrieval_store.get_component(holon_id)
                 if not holon_id or (existing and existing["rhino_group_id"] != rhino_group_id):
                     raise ValueError("The supplied group GUID does not match the existing Component binding.")
+            model = bound_model_path(expected_model_path)
             result = context.retrieval_store.align_components(
-                model_path=bound_model_path(expected_model_path),
+                model_path=model,
                 component_ids=[holon_id] if holon_id else holon_ids,
                 scene_id=scene_id, native_inspect=observe,
-                expected_groups={holon_id: rhino_group_id} if rhino_group_id else None)
+                expected_groups={holon_id: rhino_group_id} if rhino_group_id else None, native_groups=_group_observation)
+            result['display_sync'] = _display_deferred()
             if holon_id:
                 component = context.retrieval_store.get_component(holon_id)
                 failed = any(isinstance(problem, dict) and problem.get("component_id") == holon_id
@@ -154,8 +165,9 @@ def register(mcp, context):
     def change_ontological_holon_membership(scene_id: str, holon_id: str,
                                             operation: Literal['add', 'remove'], expected_model_path: str = '') -> str:
         try:
+            model = bound_model_path(expected_model_path)
             result = context.retrieval_store.change_component_membership(
-                bound_model_path(expected_model_path), holon_id, scene_id, operation, native_apply=observe,
+                model, holon_id, scene_id, operation, native_apply=observe,
             )
         except Exception as exc:
             result = json.loads(component_error(exc))
@@ -168,7 +180,7 @@ def register(mcp, context):
                               + _related_sync_hint(exc, holon_id),
                 })
             return json.dumps(result, ensure_ascii=False)
-        return json.dumps(dict(status='success', **result, next_step_guide={
+        return json.dumps(dict(status='success', **result, display_sync=_display_deferred(), next_step_guide={
             'tool': 'scene_04-get', 'arguments': {'scene_id': result['scene_id']},
             'reason': 'Read the updated Scene and its direct Holon links.',
         }), ensure_ascii=False)
@@ -245,7 +257,7 @@ def register(mcp, context):
         if not scene:
             return json.dumps(error_payload(f"Unknown scene_id: {scene_id}"))
         return json.dumps({"status": "success", "scene": select_fields(scene, field_groups,
-            {"name", "description", "units", "revision", "components", "objects", "direct_objects", "direct_holons"},
+            {"name", "description", "units", "revision", "components", "objects", "direct_objects", "direct_holons", "direct_group_ids"},
             SCENE_GROUPS)})
 
     @public_tool(mcp, "scene_12-update")
@@ -254,30 +266,40 @@ def register(mcp, context):
                             name: str | None = None, description: str | None = None) -> str:
         try:
             scene = context.retrieval_store.update_scene(scene_id, file_name, name=name, description=description)
-            return json.dumps({"status": "success", "scene": compact_ack(scene, ACK_FIELDS)})
+            result = {"status": "success", "scene": compact_ack(scene, ACK_FIELDS)}
+            if name is not None:
+                try:
+                    bound_model_path('')
+                    result['display_sync'] = _display_deferred()
+                except ValueError:
+                    result['display_sync'] = {'status': 'not_connected'}
+            return json.dumps(result)
         except Exception as exc:
             return json.dumps(error_payload(str(exc)))
 
     def _observe(model_path, ids):
         return observe_objects(context._send_and_receive, model_path, ids)
 
-    @public_tool(mcp, "scene_01-add_objects", standalone=needs_document, errors=True)
-    def add_scene_objects(scene_id: str, object_ids: list[str], expected_model_path: str = "") -> str:
+    def _change_scene_members(scene_id, object_ids, group_ids, expected_model_path, *, operation):
         try:
-            result = context.retrieval_store.change_scene_objects(scene_id, bound_model_path(expected_model_path),
-                object_ids, True, observe, _observe)
-            return json.dumps({"status": "success", **result})
+            if not object_ids and not group_ids:
+                raise ValueError('Provide object_ids or group_ids.')
+            model = bound_model_path(expected_model_path)
+            result = context.retrieval_store.change_scene_objects(scene_id, model, object_ids or [],
+                operation == 'add', observe, _observe, group_ids=group_ids, native_groups=_group_observation)
+            return json.dumps({"status": "success", **result, "display_sync": _display_deferred()})
         except Exception as exc:
             return component_error(exc)
 
+    @public_tool(mcp, "scene_01-add_objects", standalone=needs_document, errors=True)
+    def add_scene_objects(scene_id: str, object_ids: list[str] | None = None, expected_model_path: str = "",
+                          group_ids: list[str] | None = None) -> str:
+        return _change_scene_members(scene_id, object_ids, group_ids, expected_model_path, operation='add')
+
     @public_tool(mcp, "scene_10-remove_objects", standalone=needs_document, errors=True)
-    def remove_scene_objects(scene_id: str, object_ids: list[str], expected_model_path: str = "") -> str:
-        try:
-            result = context.retrieval_store.change_scene_objects(scene_id, bound_model_path(expected_model_path),
-                object_ids, False, observe, _observe)
-            return json.dumps({"status": "success", **result})
-        except Exception as exc:
-            return component_error(exc)
+    def remove_scene_objects(scene_id: str, object_ids: list[str] | None = None, expected_model_path: str = "",
+                             group_ids: list[str] | None = None) -> str:
+        return _change_scene_members(scene_id, object_ids, group_ids, expected_model_path, operation='remove')
 
     @public_tool(mcp, "scene_06-get_objects", standalone=needs_document, annotations={'readOnlyHint': True, 'destructiveHint': False}, errors=True)
     @query_output
@@ -290,7 +312,7 @@ def register(mcp, context):
             if type(limit) is not int or not 1 <= limit <= 200 or type(offset) is not int or offset < 0:
                 return json.dumps(error_payload("limit must be 1–200 and offset non-negative.", error_code="invalid_arguments"))
             model_path = bound_model_path(expected_model_path)
-            objects = context.retrieval_store.scene_objects(scene_id, model_path, observe, _observe)
+            objects = context.retrieval_store.scene_objects(scene_id, model_path, observe, _observe, native_groups=_group_observation)
             selected = select_records(objects[offset:offset + limit], field_groups,
                                       {"rhino_guid", "name", "object_type"}, SCENE_GROUPS)
             return json.dumps({"status": "success", "scene_id": scene_id, "objects": selected,

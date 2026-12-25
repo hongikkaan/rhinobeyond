@@ -4,14 +4,15 @@ import math
 from uuid import UUID
 
 from fastmcp.tools import ToolResult
-from mcp.types import TextContent
 
 from almond_mcp.managed_paths import bound_model_path
 
 
 def _reply(body, detail=""):
+    if detail:
+        body = {**body, "message": detail}
     return ToolResult(
-        content=[TextContent(type="text", text=detail or json.dumps(body))],
+        content=[],
         structured_content=body,
         is_error=body["status"] == "error",
     )

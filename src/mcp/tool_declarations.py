@@ -3,18 +3,20 @@
 from __future__ import annotations
 
 import ast
-import json
 from dataclasses import dataclass
 from functools import lru_cache
 from inspect import Parameter, signature
 from pathlib import Path
 
+from fastmcp.exceptions import ToolError, ValidationError
 from fastmcp.server.middleware import Middleware
 from fastmcp.tools import FunctionTool, ToolResult
 from jsonschema import Draft202012Validator
 
 from almond_mcp.output_contracts import public_output_schema, public_tool_contract
-from almond_mcp.tool_response import error_payload, mcp_error_result, transform_response
+from almond_mcp.tool_response import (RESPONSE_STRUCTURED_ONLY, adapt_tool_result, error_payload,
+                                      format_tool_result, script_result, transform_response,
+                                      validate_response_mode, without_duplicate_text)
 
 
 PACKAGE = Path(__file__).resolve().parent
@@ -96,7 +98,7 @@ def inspect_declarations(sources: tuple[Path, ...], *,
 
 @lru_cache(maxsize=None)
 def _payload_schema(name):
-    return public_output_schema(name, wrapped=False)
+    return public_output_schema(name)
 
 
 def _project(value, schema):
@@ -129,7 +131,8 @@ def _project(value, schema):
 
 
 def public_result(name: str, payload: dict) -> dict:
-    return _project(payload, _payload_schema(name))
+    # Normalize only the tool envelope, before choosing a declared union branch.
+    return _project(script_result(payload), _payload_schema(name))
 
 
 def _bound_input(contract):
@@ -145,7 +148,8 @@ def _bound_input(contract):
 class PublicToolBoundary(Middleware):
     """Check wire arguments before the document runtime translates paths or creates files."""
 
-    def __init__(self):
+    def __init__(self, *, response_mode: str = RESPONSE_STRUCTURED_ONLY):
+        self.response_mode = validate_response_mode(response_mode)
         self.validators = {}
         self.standalone_rules = {}
 
@@ -153,21 +157,31 @@ class PublicToolBoundary(Middleware):
         name = context.message.name
         if name not in self.validators:
             return await call_next(context)
-        validator, wrapped = self.validators[name]
+        validator = self.validators[name]
         failure = next(validator.iter_errors(context.message.arguments or {}), None)
         if failure:
             body = error_payload(f"{failure.json_path}: {failure.message}", error_code="invalid_arguments")
             if name.startswith("asset_"):
                 body = public_result(name, body)
-            serialized = json.dumps(body, ensure_ascii=False)
-            return ToolResult(content=serialized, structured_content={"result": serialized} if wrapped else body,
-                              is_error=True)
-        result = await call_next(context)
+            return format_tool_result(
+                ToolResult(content=[], structured_content=body, is_error=True),
+                response_mode=self.response_mode,
+            )
+        try:
+            result = without_duplicate_text(await call_next(context))
+        except (ToolError, ValidationError, OSError, RuntimeError, ExceptionGroup) as exc:
+            # Admission/settlement failures were text-only tool errors. Keep their message and isError.
+            code = "invalid_arguments" if isinstance(exc, ValidationError) else "tool_call_failed"
+            return format_tool_result(
+                ToolResult(content=[], structured_content=error_payload(str(exc), error_code=code), is_error=True),
+                response_mode=self.response_mode,
+            )
         # Some compact contracts report a failure through message/error_code
         # and MCP isError. Classify the original body before removing status.
-        return transform_response(result, lambda payload: public_result(name, payload),
-                                  mark_errors=(name.startswith("asset_") or
-                                               "status" not in _payload_schema(name).get("properties", {})))
+        result = transform_response(result, lambda payload: public_result(name, payload),
+                                    mark_errors=(name.startswith("asset_") or
+                                                 "status" not in _payload_schema(name).get("properties", {})))
+        return format_tool_result(result, response_mode=self.response_mode)
 
 
 def _register(mcp, name, handler, annotations, *, executable, standalone=None):
@@ -187,14 +201,14 @@ def _register(mcp, name, handler, annotations, *, executable, standalone=None):
         if boundary is None:
             boundary = PublicToolBoundary()
             mcp.add_middleware(boundary)
-        boundary.validators[name] = Draft202012Validator(parameters), contract["wrapped"]
+        boundary.validators[name] = Draft202012Validator(parameters)
         if standalone is not None:
             boundary.standalone_rules[name] = standalone
 
 
 def public_tool(mcp, name, *, annotations=None, errors=False, standalone=None):
     def register(handler):
-        _register(mcp, name, mcp_error_result(handler) if errors else handler, annotations,
+        _register(mcp, name, adapt_tool_result(handler, errors), annotations,
                   executable=True, standalone=standalone)
         return handler
     return register

@@ -1,40 +1,18 @@
 {
-  "reference_status": {
-    "current": {
-      "object.tectonic.construction_system": "Object attribute UserText stores the exact system_id from the construction system library as one string.",
-      "object.tectonic.category": "Object attribute UserText stores a construction system library category: floor, wall, roof, or foundation."
-    },
-    "legacy": {
-      "object.legacy_migration.construction_reference": "Existing object attribute UserText stores JSON with kind and id. The key can be read and filtered directly."
-    },
-    "planned": {
-      "asset.asset_type": "Current UserText key is almond.asset_type.",
-      "asset.metadata": "Current UserText key is almond.metadata.",
-      "asset.asset_source": "Current UserText key is almond.asset_source.",
-      "asset.metadata_scope": "Current UserText key is almond.metadata_scope.",
-      "asset.source_component_path": "Current UserText key is almond:source_component_path.",
-      "plansection_keys.Extracted_drawings": "Current extracted drawings use ps: keys. Source paths are stored as a JSON array in ps:sources.",
-      "plansection_keys.processing": "Current processing uses ps: keys."
-    }
-  },
   "object": {
     "properties": {
-      "Floor": { "UserDictionary": "string" },
-      "structural_role": { "UserText": "string" },
-      "material_id": { "UserText": "string" }
+      "Floor": { "UserDictionary": "string[]" },
+      "material_id": { "UserText": "string" },
+      "structural_role": {"UserText": "string"}
     },
     "tectonic": {
-      "construction_detail": { "UserText": "string" },
-      "construction_system": { "UserText": "string" },
-      "category": { "UserText": "string" }
+      "category": { "UserText": "string" },
+      "systems.name": { "UserText": "string" },
+      "system_id": { "UserText": "string" }
     },
     "structural_analysis": {
       "section": { "UserText": "string" },
       "release": { "UserText": "string" }
-    },
-    "legacy_migration": {
-      "component_record": { "UserText": "object" },
-      "construction_reference": { "UserText": "string" }
     }
   },
   "group": {

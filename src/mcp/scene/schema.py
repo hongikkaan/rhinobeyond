@@ -276,6 +276,22 @@ def migrate_scene_file_keys(connection, replace):
 
 
 def initialize_file_views(connection):
+    connection.execute("""CREATE TABLE IF NOT EXISTS scene_group_membership (
+        scene_id TEXT NOT NULL REFERENCES scenes(scene_id) ON DELETE CASCADE,
+        file_name TEXT NOT NULL REFERENCES project_files(file_name) ON DELETE RESTRICT,
+        group_id TEXT NOT NULL,
+        PRIMARY KEY(scene_id, file_name, group_id))""")
+    connection.execute("""CREATE TABLE IF NOT EXISTS scene_group_transfers (
+        component_id TEXT NOT NULL REFERENCES ontological_holons(ontological_id) ON DELETE CASCADE,
+        scene_id TEXT NOT NULL REFERENCES scenes(scene_id) ON DELETE CASCADE,
+        token TEXT NOT NULL,
+        cancelled INTEGER NOT NULL DEFAULT 0 CHECK(cancelled IN (0,1)),
+        PRIMARY KEY(component_id, scene_id))""")
+    connection.execute("""CREATE TABLE IF NOT EXISTS scene_group_transfer_cancellations (
+        scene_id TEXT NOT NULL REFERENCES scenes(scene_id) ON DELETE CASCADE,
+        file_name TEXT NOT NULL REFERENCES project_files(file_name) ON DELETE CASCADE,
+        group_id TEXT NOT NULL,
+        PRIMARY KEY(scene_id, file_name, group_id))""")
     for table, view in (("scenes", "_scene_records"), ("generation_phases", "_phase_records")):
         connection.execute(f"CREATE VIEW IF NOT EXISTS {view} AS SELECT * FROM {table}")
     connection.execute("""CREATE VIEW IF NOT EXISTS _component_records AS SELECT

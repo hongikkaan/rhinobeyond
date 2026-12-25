@@ -21,7 +21,7 @@ sections를 생략하면 document/named_views/layouts/layer_tree/display_modes�
 | `editor` | mode/target/stable/warnings; include_editor_details=true일 때 provider·명령·Undo 근거 추가 |
 | `named_views`, `layouts` | 이름과 ID, 각각 최대 128개와 초과 경고; include_ids와 무관하게 ID 유지 |
 | `layer_tree` | 삭제되지 않은 모든 레이어의 이름과 부모 계층; 깊이당 공백 두 칸; 비어 있으면 빈 문자열 |
-| `display_modes` | Rhino View Display Mode Menu에 등재된 모드의 이름과 ID. 최대 128개이며 초과하면 경고. ID 항상 유지 |
+| `display_modes` | Rhino View Display Mode Menu 순서대로 이름·ID·`description`을 반환. 내장 모드는 기본값 기준 용도와 현재 음영·면 경계선·곡선 설정을 구분한다. 사용자 정의 모드는 읽은 설정에 근거해 용도를 안내한다. 설정을 읽을 수 없으면 대표 뷰 확인을 안내한다. 최대 128개이며 초과하면 경고. ID 항상 유지 |
 | `viewports` | 모델 viewport 목록; 선택 조회이며 일반 include_ids 정책 적용 |
 
 표시 모드 목록을 요청하거나 캡처에서 모드를 선택할 때는 같은 문서 조회 응답 또는 캡처 직전의 기존 capability 응답에서 `display_mode_menu=1`을 확인한다. 이 값이 없으면 `unsupported_display_mode_menu` 오류를 반환한다. Named View의 기본 모드 Shaded 선택도 같은 기준을 적용한다. 현재 모드를 그대로 캡처하거나 Layout을 출력할 때는 해당 capability가 필요하지 않다.
@@ -86,7 +86,7 @@ UserDictionary는 기존 SharedUserDictionary만 읽으며, 사전을 생성하�
 ## 중첩 블록 분석
 
 `inspect_01-analyze_nested_blocks tool(mode, options)`는 `outline`, `resolve-block` 두 모드만 제공한다.
-입력·옵션 의미는 `tools/list`의 해당 도구 설명 전문과 schema를 따른다. 설명 원본은 [inspect 도구 선언](tool-declarations.md)에 있다.
+입력·옵션 의미는 `tools/list`의 해당 도구 설명 전문과 schema를 따른다. 설명 원본은 [inspect 도구 선언](../../../TOOL-DECLARATIONS-CURRENT.md#inspect)에 있다.
 runtime은 연결된 문서의 expected_model_path를 공급한다.
 경로가 현재 문서와 다르면 계산 전에 거절한다.
 

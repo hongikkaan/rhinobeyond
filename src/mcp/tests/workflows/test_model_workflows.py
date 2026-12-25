@@ -15,6 +15,7 @@ from almond_mcp.inspect import tools as inspect_tools
 from almond_mcp.drawing import tools as drawing_tools
 from almond_mcp.intersect import tools as intersect_tools
 from almond_mcp.model import tools as material_tools
+from almond_mcp.model.library import MaterialLibrary
 from almond_mcp.retrieval_store import AlmondStore
 
 
@@ -203,7 +204,7 @@ def test_lost_holon_reply(tmp_path, monkeypatch, call_tool, operation):
     scene_tools.register(server, SimpleNamespace(_send_and_receive=bridge, retrieval_store=store))
     _, created = call_tool(server, "scene_13-upsert_holon", name="Entrance canopy", object_ids=[FIRST])
     if operation == "unregister":
-        assert created["status"] == "success"
+        assert created["status"] == "executed"
         _, evidence = call_tool(server, "scene_09-remove_holon", holon_id=created["holon"]["holon_id"])
     else:
         evidence = created
@@ -287,7 +288,7 @@ def test_lost_section_reply(tmp_path, monkeypatch, call_tool):
 
 @pytest.mark.parametrize(
     ("native_status", "cut_status", "expected_status"),
-    [("success", "completed", "success"), ("runtime_error", "unconfirmed", "error")],
+    [("success", "completed", "executed"), ("runtime_error", "unconfirmed", "error")],
 )
 def test_section_cut_evidence(tmp_path, monkeypatch, call_tool, native_status, cut_status, expected_status):
     monkeypatch.setenv("ALMOND_MODEL_PATH", str(tmp_path / "Courtyard.3dm"))
@@ -359,6 +360,60 @@ def test_material_list_details(tmp_path, call_tool):
     assert summary["materials"] == [{key: material[key] for key in ("material_id", "name", "category")}]
     _, detailed = call_tool(server, "model_04-list_materials", field_groups=["display"])
     assert detailed["materials"] == [material]
+
+
+def test_material_registration_guide(tmp_path, monkeypatch, call_tool):
+    project = tmp_path / "Project"
+    project.mkdir()
+    monkeypatch.setenv("ALMOND_PROJECT_ROOT", str(project))
+    library = tmp_path / "Custom materials"
+    manifest = library / "manifest.json"
+    oak = {
+        "material_id": "oak",
+        "name": "Oak",
+        "category": "wood",
+        "base_color": [180, 148, 105],
+        "metallic": 0,
+        "roughness": 0.5,
+        "opacity": 1,
+        "ue_material_slot": "M_Oak",
+    }
+
+    def open_server():
+        server = FastMCP("Material library search")
+        material_tools.register(server, SimpleNamespace(material_library=MaterialLibrary(str(library))))
+        return server
+
+    _, missing = call_tool(open_server(), "model_04-list_materials", query="oak")
+    assert missing["total"] == 0 and not library.exists()
+    guide = missing["next_step_guide"]
+    assert str(manifest) in guide and "UTF-8" in guide and '{"materials": []}' in guide
+
+    # Create the first manifest as directed, then reload the same library.
+    library.mkdir()
+    manifest.write_text(json.dumps({"materials": [oak]}), encoding="utf-8")
+    server = open_server()
+    for query, expected in [("oak", ["oak"]), ("walnut", [])]:
+        _, reply = call_tool(server, "model_04-list_materials", query=query)
+        assert reply["total"] == len(expected)
+        assert [row["material_id"] for row in reply["materials"]] == expected
+        guide = reply["next_step_guide"]
+        assert str(manifest) in guide
+        assert "materials[]" in guide
+        assert all(key in guide for key in oak)
+        assert "0..255" in guide and "0..1" in guide
+        assert "중복" in guide
+        assert "connect_04-disconnect tool" in guide and "connect_02-session tool" in guide
+        assert "/exit" in guide and "almond" in guide
+        assert "model_04-list_materials tool" in guide
+        assert "library_dir" not in reply
+
+    walnut = {**oak, "material_id": "walnut", "name": "Walnut", "ue_material_slot": "M_Walnut"}
+    manifest.write_text(json.dumps({"materials": [oak, walnut]}), encoding="utf-8")
+    _, before = call_tool(server, "model_04-list_materials", query="walnut")
+    _, after = call_tool(open_server(), "model_04-list_materials", query="walnut")
+    assert before["total"] == 0
+    assert [record["material_id"] for record in after["materials"]] == ["walnut"]
 
 
 def test_layout_capture_rejects_detail_labels(tmp_path, monkeypatch, call_tool):

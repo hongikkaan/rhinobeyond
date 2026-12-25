@@ -5,57 +5,16 @@ import ntpath
 import uuid
 
 
-def initialize_phase_files(connection):
-    """Add ordered Phase/file relations while retaining the legacy first-file key."""
-    if 'file_id' not in {r['name'] for r in connection.execute('PRAGMA table_info(project_files)')}:
-        connection.execute('''CREATE TABLE IF NOT EXISTS generation_phase_files(
-            phase_id TEXT NOT NULL REFERENCES generation_phases(phase_id) ON DELETE CASCADE,
-            file_name TEXT NOT NULL REFERENCES project_files(file_name) ON DELETE RESTRICT,
-            position INTEGER NOT NULL CHECK(position>=0),
-            PRIMARY KEY(phase_id,file_name), UNIQUE(phase_id,position))''')
-        connection.execute('''INSERT INTO generation_phase_files(phase_id,file_name,position)
-            SELECT phase_id,file_name,0 FROM generation_phases p
-            WHERE file_name IS NOT NULL AND NOT EXISTS(
-                SELECT 1 FROM generation_phase_files f WHERE f.phase_id=p.phase_id)''')
-        return
-    connection.execute('''CREATE TABLE IF NOT EXISTS generation_phase_files(
-        phase_id TEXT NOT NULL REFERENCES generation_phases(phase_id) ON DELETE CASCADE,
-        file_id TEXT NOT NULL REFERENCES project_files(file_id) ON DELETE RESTRICT,
-        position INTEGER NOT NULL CHECK(position>=0),
-        PRIMARY KEY(phase_id,file_id), UNIQUE(phase_id,position))''')
-    connection.execute('''INSERT INTO generation_phase_files(phase_id,file_id,position)
-        SELECT phase_id,project_file_id,0 FROM generation_phases p
-        WHERE project_file_id IS NOT NULL AND NOT EXISTS(
-            SELECT 1 FROM generation_phase_files f WHERE f.phase_id=p.phase_id)''')
-    # An older store can still write the singular key. Preserve its intended
-    # replacement rather than leaving an unrelated stale plural association.
-    connection.execute('''CREATE TRIGGER IF NOT EXISTS phase_file_legacy_insert
-        AFTER INSERT ON generation_phases WHEN NEW.project_file_id IS NOT NULL
-        BEGIN INSERT INTO generation_phase_files VALUES(NEW.phase_id,NEW.project_file_id,0); END''')
-    connection.execute('''CREATE TRIGGER IF NOT EXISTS phase_file_legacy_update
-        AFTER UPDATE OF project_file_id ON generation_phases
-        WHEN NEW.project_file_id IS NOT OLD.project_file_id
-        BEGIN
-            DELETE FROM generation_phase_files WHERE phase_id=NEW.phase_id;
-            INSERT INTO generation_phase_files SELECT NEW.phase_id,NEW.project_file_id,0
-                WHERE NEW.project_file_id IS NOT NULL;
-        END''')
-
-
 class ProjectFilesStore:
-    def _phase_file_references(self, connection, file_name):
-        if isinstance(file_name, str):
-            names = [file_name] if file_name.strip() else []
-        elif isinstance(file_name, list) and all(isinstance(n, str) and n.strip() for n in file_name):
-            names = file_name
-        else:
-            raise ValueError('file_name must be a filename string or an array of nonempty filenames.')
+    def _plan_file_references(self, connection, file_name):
+        if not isinstance(file_name, list) or not all(isinstance(n, str) and n.strip() for n in file_name):
+            raise ValueError('file_name must be an array of nonempty filenames.')
 
         # Keep the first Windows name match as the shared cursor advances.
         rows = self._project_file_rows(connection)
         by_key = {}
         references = []
-        for requested in names:
+        for requested in file_name:
             name = self._clean_file_name(requested)
             key = ntpath.normcase(name)
             if key not in by_key:
@@ -67,10 +26,10 @@ class ProjectFilesStore:
         return list(dict.fromkeys(references))
 
     @staticmethod
-    def _write_phase_files(connection, phase_id, file_names):
-        connection.execute('DELETE FROM generation_phase_files WHERE phase_id=?', (phase_id,))
-        connection.executemany('INSERT INTO generation_phase_files VALUES(?,?,?)',
-                               [(phase_id, name, i) for i, name in enumerate(file_names)])
+    def _write_plan_files(connection, plan_id, file_names):
+        connection.execute('DELETE FROM generation_plan_files WHERE plan_id=?', (plan_id,))
+        connection.executemany('INSERT INTO generation_plan_files(plan_id,file_name,position) VALUES(?,?,?)',
+                               [(plan_id, name, i) for i, name in enumerate(file_names)])
 
     def _legacy_project_file_reference(self, connection, file_name='', *, model_path=''):
         if not isinstance(file_name, str):

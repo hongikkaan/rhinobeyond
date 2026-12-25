@@ -6,7 +6,7 @@ from pathlib import Path
 import sys
 
 from almond_mcp.bridge_transport import BridgeTransport
-import codex_host
+import beyond_host
 from project import process_start_ticks, write_json
 
 from bound_server_fixture import native_transport
@@ -29,18 +29,18 @@ def serve():
     data = Path(os.environ["ALMOND_TEST_ROOT"])
     target = AnalysisRhino(data / "model", "analysis", os.getpid())
     target.advertisement["process_start_ticks"] = process_start_ticks(os.getpid())
-    make_broker = partial(codex_host.Broker, host_reader=lambda _: [target.advertisement],
+    make_broker = partial(beyond_host.Broker, host_reader=lambda _: [target.advertisement],
                           control_factory=lambda _: target, watcher_factory=NoWatcher)
-    codex_host.SessionAdapter = partial(codex_host.SessionAdapter, broker_factory=make_broker)
-    parameters = codex_host.StdioServerParameters
+    beyond_host.SessionAdapter = partial(beyond_host.SessionAdapter, broker_factory=make_broker)
+    parameters = beyond_host.StdioServerParameters
 
     def launch_worker(**settings):
         args = settings["args"]
         return parameters(**{**settings, "command": sys.executable,
                              "args": [*args[:2], __file__, *args[3:]]})
 
-    codex_host.StdioServerParameters = launch_worker
-    codex_host.main(data)
+    beyond_host.StdioServerParameters = launch_worker
+    beyond_host.main(data)
 
 
 def worker():

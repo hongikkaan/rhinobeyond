@@ -77,8 +77,6 @@ class PlanningStore(LoopingStore):
                             WHERE r.plan_id=generation_plan_steps.plan_id AND r.step_id=generation_plan_steps.step_id)''')
         from almond_mcp.scene.schema import initialize_file_relations
         initialize_file_relations(self, connection)
-        from almond_mcp.plan.files import initialize_phase_files
-        initialize_phase_files(connection)
         from almond_mcp.plan.schema import initialize_minute_timestamps
         initialize_minute_timestamps(connection)
         connection.execute("CREATE UNIQUE INDEX IF NOT EXISTS plan_artifact_folder ON generation_plans(artifact_dir COLLATE NOCASE) WHERE artifact_dir <> ''")
@@ -111,6 +109,10 @@ class PlanningStore(LoopingStore):
         from almond_mcp.plan.schema import initialize_step_identity
         initialize_step_identity(connection)
         initialize_looping(connection)
+        from almond_mcp.plan.file_schema import migrate_plan_files
+        for plan_id in migrate_plan_files(connection):
+            if connection.execute("SELECT 1 FROM generation_plan_revisions WHERE plan_id=? LIMIT 1", (plan_id,)).fetchone():
+                self._record_generation_revision(connection, plan_id, "migrate_plan_files")
         legacy = connection.execute("""
             SELECT plan_id FROM generation_plans p
             WHERE NOT EXISTS (
@@ -206,14 +208,16 @@ class PlanningStore(LoopingStore):
     @staticmethod
     def _read_generation_phase(connection, phase_id) -> dict[str, Any] | None:
         row = connection.execute(
-            "SELECT * FROM _phase_records WHERE phase_id = ?", (phase_id,)
+            """SELECT phase_id,name,description,created_at,updated_at,status,depends_on_json,previous_id
+               FROM generation_phases WHERE phase_id=?""", (phase_id,)
         ).fetchone()
         if not row:
             return None
         result = dict(row)
-        result["file_name"] = result["file_name"] or ""
-        result["file_names"] = [item[0] for item in connection.execute('''
-            SELECT file_name FROM generation_phase_files WHERE phase_id=? ORDER BY position''', (phase_id,))]
+        candidates = [item[0] for item in connection.execute('''SELECT file_name
+            FROM _legacy_phase_file_candidates WHERE phase_id=? ORDER BY position''', (phase_id,))]
+        if candidates:
+            result["legacy_file_candidates"] = candidates
         result["depends_on"] = _decode(result.pop("depends_on_json"), [])
         result["plan_count"] = connection.execute(
             "SELECT COUNT(*) FROM generation_plans WHERE phase_id = ?", (phase_id,)
@@ -223,7 +227,7 @@ class PlanningStore(LoopingStore):
             "SELECT title,goal FROM generation_plans WHERE phase_id=? ORDER BY created_at,plan_id", (phase_id,))]
         return result
 
-    def create_phase(self, name: str, description: str = "", file_name: str | list[str] = "",
+    def create_phase(self, name: str, description: str = "", *,
                      status: str = "pending", depends_on: list[str] | None = None,
                      previous_id: str | None = None) -> dict[str, Any]:
         name = self._generation_text(name, "name")
@@ -235,12 +239,10 @@ class PlanningStore(LoopingStore):
         now = _utc_now()
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
-            file_names = self._phase_file_references(connection,file_name)
             connection.execute(
-                "INSERT INTO generation_phases(phase_id, name, description, created_at, updated_at, file_name, status, depends_on_json, previous_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (phase_id, name, description, now, now, file_names[0] if file_names else None, status, _json(depends_on), previous_id),
+                "INSERT INTO generation_phases(phase_id, name, description, created_at, updated_at, status, depends_on_json, previous_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (phase_id, name, description, now, now, status, _json(depends_on), previous_id),
             )
-            self._write_phase_files(connection, phase_id, file_names)
             result = self._read_generation_phase(connection, phase_id)
         return result
 
@@ -262,15 +264,15 @@ class PlanningStore(LoopingStore):
 
     def update_phase(
         self, phase_id: str, name: str | None = None, description: str | None = None,
-        file_name: str | list[str] | None = None, status: str | None = None,
+        *, status: str | None = None,
         depends_on: list[str] | None = None,
         previous_id: str | None = None,
     ) -> dict[str, Any]:
-        return self.edit_phase(phase_id, name, description, file_name, status, depends_on, previous_id).record
+        return self.edit_phase(phase_id, name, description, status=status, depends_on=depends_on, previous_id=previous_id).record
 
     def edit_phase(
         self, phase_id: str, name: str | None = None, description: str | None = None,
-        file_name: str | list[str] | None = None, status: str | None = None,
+        *, status: str | None = None,
         depends_on: list[str] | StringListPatch | None = None,
         previous_id: str | None = None,
     ) -> PlanningUpdate:
@@ -283,8 +285,6 @@ class PlanningStore(LoopingStore):
             description = current["description"] if description is None else self._generation_text(
                 description, "description", allow_empty=True
             )
-            old_files = current['file_names']
-            file_names = old_files if file_name is None else self._phase_file_references(connection, file_name)
             status = current['status'] if status is None else self._generation_status(status)
             previous_id = current['previous_id'] if previous_id is None else previous_reference(previous_id, "phase")
             issues = []
@@ -292,13 +292,12 @@ class PlanningStore(LoopingStore):
                 depends_on, issues = apply_list_patch(current['depends_on'], depends_on, "depends_on", kind="phase")
             else:
                 depends_on = current['depends_on'] if depends_on is None else self._related_ids(depends_on, "phase")
-            changed = (name,description,file_names,status,depends_on,previous_id) != (current['name'],current['description'],old_files,current['status'],current['depends_on'],current['previous_id'])
+            changed = (name,description,status,depends_on,previous_id) != (current['name'],current['description'],current['status'],current['depends_on'],current['previous_id'])
             if changed:
                 connection.execute(
-                    "UPDATE generation_phases SET name = ?, description = ?, file_name = ?, status = ?, depends_on_json = ?, previous_id = ?, updated_at = ? WHERE phase_id = ?",
-                    (name, description, file_names[0] if file_names else None, status, _json(depends_on), previous_id, _utc_now(), phase_id),
+                    "UPDATE generation_phases SET name = ?, description = ?, status = ?, depends_on_json = ?, previous_id = ?, updated_at = ? WHERE phase_id = ?",
+                    (name, description, status, _json(depends_on), previous_id, _utc_now(), phase_id),
                 )
-                self._write_phase_files(connection, phase_id, file_names)
             result = self._read_generation_phase(connection, phase_id)
         return PlanningUpdate(result, changed, issues)
 
@@ -325,6 +324,7 @@ class PlanningStore(LoopingStore):
         for table, field, key in (
             ("generation_plan_scenes", "scene_id", "scene_ids"),
             ("_plan_component_refs", "component_id", "component_ids"),
+            ("generation_plan_files", "file_name", "file_name"),
         ):
             result[key] = [item[field] for item in connection.execute(
                 f"SELECT {field} FROM {table} WHERE plan_id = ? ORDER BY position", (plan_id,)
@@ -378,6 +378,7 @@ class PlanningStore(LoopingStore):
         previous_id: str | None = None,
         parent_plan: list[str] | None = None,
         child_plan: list[str] | None = None,
+        file_name: list[str] | None = None,
     ) -> dict[str, Any]:
         goal = self._generation_text(goal, "goal")
         from almond_mcp.plan.schema import default_plan_title
@@ -406,8 +407,8 @@ class PlanningStore(LoopingStore):
                 ("develop_model_and_drawings", "execute", ["develop_options"]),
                 ("resolve_collisions", "resolve", ["develop_model_and_drawings"]),
                 ("check_tectonic_consistency", "resolve", ["resolve_collisions"]),
-                ("validate_relationships", "validate", ["check_tectonic_consistency"]),
-                ("cleanup_intermediate_artifacts", "validate", ["validate_relationships"]),
+                ("validate_spacial_relationships", "validate", ["check_tectonic_consistency"]),
+                ("cleanup_intermediate_artifacts", "validate", ["validate_spacial_relationships"]),
             ],
             "drawing_development": [
                 ("inspect_context", "reason", []),
@@ -503,6 +504,7 @@ class PlanningStore(LoopingStore):
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             self._validate_generation_refs(connection, scene_ids, component_ids, phase_id)
+            file_names = self._plan_file_references(connection, [] if file_name is None else file_name)
             template = connection.execute('SELECT template_scope FROM planning_scopes WHERE scope=?', (scope,)).fetchone()
             if template is None:
                 raise ValueError('Unknown scope; choose a value from planning_scopes.')
@@ -532,6 +534,7 @@ class PlanningStore(LoopingStore):
                 connection.execute("INSERT INTO generation_loop_steps(plan_id,loop_no,step_id,status) VALUES(?,0,?,'pending')",
                                    (plan_id,step_ids[step_type]))
             self._write_generation_refs(connection, plan_id, scene_ids, component_ids)
+            self._write_plan_files(connection, plan_id, file_names)
             result = self._record_generation_revision(connection, plan_id, "create_plan")
         return result
 
@@ -625,7 +628,10 @@ class PlanningStore(LoopingStore):
                 "SELECT COUNT(*) FROM generation_plans p" + where, arguments
             ).fetchone()[0]
             rows = connection.execute(
-                "SELECT p.plan_id,p.title,p.goal,p.scope,p.status,p.revision,p.loop_no FROM generation_plans p" + where + " ORDER BY p.updated_at DESC, p.plan_id LIMIT ?",
+                """SELECT p.plan_id,p.title,p.goal,p.scope,p.status,p.revision,p.loop_no,
+                    (SELECT json_group_array(file_name) FROM (
+                        SELECT file_name FROM generation_plan_files WHERE plan_id=p.plan_id ORDER BY position
+                    )) AS file_names_json FROM generation_plans p""" + where + " ORDER BY p.updated_at DESC, p.plan_id LIMIT ?",
                 [*arguments, limit],
             ).fetchall()
             plans = [dict(row) for row in rows]
@@ -633,7 +639,38 @@ class PlanningStore(LoopingStore):
             for plan in plans:
                 goal = plan.pop("goal")
                 plan["title"] = plan["title"] or default_plan_title(goal)
+                plan["file_name"] = _decode(plan.pop("file_names_json"), [])
         return {"plans": plans, "total": total, "limit": limit, "truncated": total > len(plans)}
+
+    def approved_loop_output(self, plan_id, loop_no, revision, step_id, *, confirmation_revision):
+        """Validate local approval against the current, normally finished Loop."""
+        with self._connect() as db:
+            db.execute("BEGIN")
+            plan = self._read_generation_plan(db, plan_id)
+            if not plan or plan["loop_no"] != loop_no or plan["status"] != "completed":
+                return None
+            if plan["revision"] != confirmation_revision or confirmation_revision not in (revision, revision + 1):
+                return None
+            if not any(step["step_id"] == step_id for step in plan["steps"]):
+                return None
+            if any(step["status"] != "completed" for step in plan["steps"]):
+                return None
+            if confirmation_revision == revision:
+                return plan
+
+            # First approval may advance exactly one revision, changing only Plan status.
+            row = db.execute("""SELECT snapshot_json FROM generation_plan_revisions
+                WHERE plan_id=? AND loop_no=? AND revision=?""", (plan_id, loop_no, revision)).fetchone()
+            if row is None:
+                return None
+            finished = _decode(row[0], {})
+            if finished.get("status") == "completed":
+                return None
+            # A Phase rename updates its joined display name without revising the Plan.
+            if finished.get("phase") and plan["phase"]:
+                finished["phase"]["name"] = plan["phase"]["name"]
+            finished.update(status="completed", revision=confirmation_revision, updated_at=plan["updated_at"])
+            return plan if finished == plan else None
 
     def list_plan_revisions(self, plan_id: str, limit: int = 50,
                             loop_no: int | None = None, step_id: str = "") -> dict[str, Any]:
@@ -665,6 +702,7 @@ class PlanningStore(LoopingStore):
         parent_plan: list[str] | None = None,
         child_plan: list[str] | None = None,
         loop_no: int | None = None,
+        file_name: list[str] | None = None,
     ) -> PlanningUpdate:
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
@@ -693,9 +731,10 @@ class PlanningStore(LoopingStore):
                 raise ValueError("Unsupported plan status.")
             artifact_refs = plan["artifact_refs"] if artifact_refs is None else self._generation_refs(artifact_refs, "artifact_refs")
             self._validate_generation_refs(connection, scene_ids, component_ids, phase_id)
-            if (goal, phase_id, scene_ids, component_ids, depends_on, status, artifact_refs, title, previous_id, parent_plan, child_plan) == (
+            file_names = plan["file_name"] if file_name is None else self._plan_file_references(connection, file_name)
+            if (goal, phase_id, scene_ids, component_ids, depends_on, status, artifact_refs, title, previous_id, parent_plan, child_plan, file_names) == (
                 plan["goal"], plan["phase_id"], plan["scene_ids"], plan["component_ids"], plan["depends_on"], plan["status"], plan["artifact_refs"], plan["title"], plan["previous_id"],
-                plan["parent_plan"], plan["child_plan"]
+                plan["parent_plan"], plan["child_plan"], plan["file_name"]
             ):
                 return PlanningUpdate(plan, False, issues)
             connection.execute(
@@ -703,6 +742,8 @@ class PlanningStore(LoopingStore):
                 (goal, phase_id, scene_ids[0] if scene_ids else None, _json(depends_on), status, _json(artifact_refs), title, previous_id, _json(parent_plan), _json(child_plan), plan_id),
             )
             self._write_generation_refs(connection, plan_id, scene_ids, component_ids)
+            if file_names != plan["file_name"]:
+                self._write_plan_files(connection, plan_id, file_names)
             result = self._record_generation_revision(connection, plan_id, "update_plan")
             plan_completed = plan["status"] != "completed" and result["status"] == "completed"
         return PlanningUpdate(result, True, issues, plan_completed=plan_completed)
@@ -751,7 +792,8 @@ class PlanningStore(LoopingStore):
         """, (loop_no, plan_id, step_id)).fetchone()
         if previous is not None and previous["status"] != "completed":
             raise StepPrerequisiteError(f"Complete previous Step {previous['step_id']} in Plan {plan_id}, Loop {loop_no}, "
-                                        "with plan_12-update tool (target=step, status=completed), then retry.")
+                                        "with plan_11-next_step tool if it is active on this connection, or "
+                                        "plan_12-update tool (target=step, status=completed) otherwise.")
         return previous
 
     def read_step_completion(self, plan_id, step_id, expected_revision, loop_no, *, requested_status=None):
@@ -785,8 +827,8 @@ class PlanningStore(LoopingStore):
 
     def edit_step(
         self, plan_id: str, step_id: str, status: str | None = None,
-        input_refs: list[str] | StringListPatch | None = None,
-        output_refs: list[str] | StringListPatch | None = None,
+        input_refs: list[str] | None = None,
+        output_refs: list[str] | None = None,
         expected_revision: int | None = None,
         loop_no: int | None = None,
         *,
@@ -809,21 +851,14 @@ class PlanningStore(LoopingStore):
             current_outputs = _decode(step["output_refs_json"], [])
 
             status = step["status"] if status is None else status
-            issues = []
-            def refs(value, current, field):
-                if isinstance(value, StringListPatch):
-                    result, skipped = apply_list_patch(current, value, field)
-                    issues.extend(skipped)
-                    return result
-                return current if value is None else self._generation_refs(value, field)
-            inputs = refs(input_refs, current_inputs, "input_refs")
-            outputs = refs(output_refs, current_outputs, "output_refs")
+            inputs = current_inputs if input_refs is None else self._generation_refs(input_refs, "input_refs")
+            outputs = current_outputs if output_refs is None else self._generation_refs(output_refs, "output_refs")
             takeaways = step["takeaways"] if takeaways is None else takeaways
             design_rationale = step["design_rationale"] if design_rationale is None else design_rationale
             if (status, inputs, outputs, takeaways, design_rationale) == (
                 step["status"], current_inputs, current_outputs, step["takeaways"], step["design_rationale"]
             ):
-                return PlanningUpdate(self._read_generation_plan(connection, plan_id), False, issues)
+                return PlanningUpdate(self._read_generation_plan(connection, plan_id), False, [])
             connection.execute(
                 """
                 UPDATE generation_loop_steps
@@ -834,4 +869,4 @@ class PlanningStore(LoopingStore):
             )
             # Plan status is an explicit decision, not an aggregate of Steps.
             result = self._record_generation_revision(connection, plan_id, "update_step:" + step_id, step_id)
-        return PlanningUpdate(result, True, issues)
+        return PlanningUpdate(result, True, [])

@@ -4,17 +4,56 @@ import json
 import ntpath
 from pathlib import Path
 import re
+import sqlite3
 
-from pydantic import StrictBool, StrictInt
+from pydantic import StrictBool
 
 from almond_mcp.managed_paths import project_path, relative_path
+from almond_mcp.plan.completion import TEMP_CLEANUP_FAILED, update_step
 from almond_mcp.plan.output import STEP_HANDOFF_FIELDS
-from almond_mcp.plan.store import StepPrerequisiteError
+from almond_mcp.plan.requests import UpdateStep
 from almond_mcp.tool_declarations import public_tool
 from almond_mcp.tool_response import error_payload
 
 
 ARTIFACT_ROOT = ".almond/produced"
+CHECK_WORK = "Do not repeat plan_11-next_step tool. Check context_04-get_project_info tool and plan_05-get tool first."
+CLEANUP_GUIDE = (
+    "Do not repeat plan_11-next_step tool. Check the Step with plan_05-get tool and inspect Rhino's Temp tree "
+    "with context_04-get_project_info tool (option=['layer_tree']), or directly in Rhino if the tool is blocked. "
+    "Resolve the cleanup before changing connections."
+)
+
+
+def overlapping_step_error():
+    return {**error_payload("A Step transition is already in progress on this connection. This call changed nothing.",
+                            error_code="step_transition_in_progress"),
+            "next_step_guide": f"Wait for the first call's result. {CHECK_WORK}"}
+
+
+def selection_unconfirmed(plan, step):
+    return {**error_payload("The Step was saved as completed and Temp cleanup was confirmed, "
+                            "but the work selection transition could not be confirmed.",
+                            error_code="step_selection_unconfirmed"),
+            "plan": plan, "step": step, "changed": True, "cleanup_state": "confirmed",
+            "requires_reconciliation": True,
+            "next_step_guide": (
+                f"{CHECK_WORK} Do not repeat Temp cleanup. In plan_05-get tool, query this plan_id and loop_no "
+                "with target=plan and include_details=true; use plan.loop_artifact_dir for this Loop's output. "
+                "If selection was not recovered, check the Rhino model and Plan records. Only if this Loop is "
+                "still current and has unfinished Steps, resume on a new connection with "
+                "plan_03-execute_looping tool (resume=true). Do not start a new Loop or complete the Plan automatically.")}
+
+
+def _cleanup_error_guide(latest, loop_no):
+    if not latest or latest["loop_no"] != loop_no or _first_open(latest) is None:
+        return f"{CLEANUP_GUIDE} Do not start a new Loop or complete the Plan automatically."
+    return (f"{CLEANUP_GUIDE} Only after resolving the cleanup, resume on a new connection "
+            "with plan_03-execute_looping tool (resume=true).")
+
+
+def _first_open(plan):
+    return next((s for s in plan["steps"] if s["status"] != "completed"), None)
 
 
 def folder_name(name: str) -> str:
@@ -124,6 +163,7 @@ class PlanArtifacts:
         with self.store._connect() as db:
             db.execute("BEGIN IMMEDIATE")
             plan, _ = self.store._selection_target(db, plan_id, "", None)
+            original_revision = plan["revision"]
             self._recover_rename(db)
             plan = self._claim_folder(db, plan, artifact_name)
             number = plan["loop_no"] if resume else plan["loop_no"] + 1
@@ -132,17 +172,95 @@ class PlanArtifacts:
                 raise ValueError("The next Loop folder already exists; preserve or relocate those files before starting this Loop.")
             if resume and not number:
                 raise ValueError("No Loop has been executed. Call plan_03-execute_looping tool without resume first.")
-            transition_id = record_intent(number, feedback or (plan["feedback"] if resume else ""))
-            return self.store._commit_loop(db, plan, resume, feedback, transition_id)
+            plan = self.store._execute_looping(db, plan, resume, feedback)
+            selected = _first_open(plan)
+            plan = self.store._start_step(db, plan, selected)
+            step_id = selected["step_id"] if selected else None
+            if resume and step_id is None and plan["revision"] == original_revision:
+                # The finished Loop was only inspected; there is no transition to recover.
+                return plan, step_id, None
+            transition_id = record_intent(plan, step_id)
+            self.store._save_transition(db, plan, transition_id)
+            return plan, step_id, transition_id
 
     def loop_result(self, plan):
         plan_id = plan["plan_id"]
         previous = self.store.get_plan(plan_id, loop_no=plan["loop_no"]-1)
-        return {**self._selection(plan, ""), "title": plan["title"], "goal": plan["goal"], "plan_status": plan["status"],
+        selected = _first_open(plan)
+        step_id = selected["step_id"] if selected else ""
+        return {**self._selection(plan, step_id), "title": plan["title"], "goal": plan["goal"], "plan_status": plan["status"],
                 "feedback": plan["feedback"], "steps": plan["steps"],
-                "next_step_id": next((s["step_id"] for s in plan["steps"] if s["status"] != "completed"), None),
+                "current_step": selected, "next_step_id": step_id or None,
                 "previous_loop": None if previous is None else {"loop_no": previous["loop_no"], "steps": previous["steps"]},
-                "policy_reminder": '같은 Plan·최신 Loop의 직전 Step을 완료한 후 다음 Step을 선택·시작·완료합니다. 기존 결과는 확인한 뒤 재사용하고 산출물은 이 회차의 artifact_dir에 작성합니다. Plan 완료는 사용자가 결정합니다.'}
+                "next_step_guide": ("Use context_01-get_policy tool if the task needs a framework or workflow. After verifying the Step, call plan_11-next_step tool."
+                                    if selected else "No unfinished Step in the latest Loop. The artifact_dir contains its results.")}
+
+    def advance(self, work, send, record_intent):
+        plan = self.store.get_plan(work["plan_id"])
+        step_id, loop_no = work["step_id"], work["loop_no"]
+        self.store._check_current_loop(plan, loop_no)
+        step = next((s for s in plan["steps"] if s["step_id"] == step_id), None)
+        if step is None or step["status"] != "running":
+            guide = ("Do not repeat plan_11-next_step tool or Temp cleanup. Check the latest Plan and Steps "
+                     "with plan_05-get tool, and inspect the Rhino model and Temp with "
+                     "context_04-get_project_info tool or directly in Rhino.")
+            if _first_open(plan) is not None:
+                guide += (" Only after resolving any uncertainty and confirming unfinished Steps remain in this Loop, "
+                          "reconnect and call plan_03-execute_looping tool with resume=true.")
+            else:
+                guide += " If the Loop is finished, use the existing results. Do not start a new Loop."
+            return {**error_payload("The selected Step is no longer running. This connection cannot advance it. "
+                                    "Nothing was changed.", error_code="step_not_running"),
+                    "next_step_guide": guide}, None
+        earlier = _first_open(plan)
+        if earlier is not None and earlier["step_id"] != step_id:
+            return {**error_payload(f"Earlier Step {earlier['step_id']} is {earlier['status']} in Loop {loop_no}. "
+                                    "The current Step was not completed.", error_code="step_predecessor_incomplete"),
+                    "changed": False, "cleanup_state": "not_started",
+                    "next_step_guide": "Check this Loop's Steps with plan_05-get tool and resolve the earlier Step before advancing."}, None
+        # Preserve native post-commit cleanup and stop if it cannot be verified.
+        request = UpdateStep(target="step", plan_id=plan["plan_id"], step_id=step_id, status="completed",
+                             loop_no=loop_no, expected_revision=plan["revision"])
+        result = update_step(self.store, request, send)
+        if result.get("status") == "error":
+            guide = CHECK_WORK
+            if result.get("error_code") == TEMP_CLEANUP_FAILED:
+                try:
+                    latest = self.store.get_plan(work["plan_id"])
+                except (OSError, sqlite3.Error):
+                    latest = None  # Preserve the cleanup receipt even if the Plan cannot be re-read.
+                guide = _cleanup_error_guide(latest, loop_no)
+            return {**result, "next_step_guide": guide}, None
+
+        try:
+            snapshot, next_id = self._commit_advance(result["plan"], record_intent)
+        except (OSError, RuntimeError, ValueError, KeyError, sqlite3.Error):
+            return selection_unconfirmed(result["plan"], result["step"]), None
+        completed = next(s for s in snapshot["steps"] if s["step_id"] == step_id)
+        running = next((s for s in snapshot["steps"] if s["step_id"] == next_id), None)
+        value = {**self._selection(snapshot, next_id or ""), "status": "executed", "completed_step": completed,
+                 "current_step": running, "loop_finished": running is None}
+        if running:
+            value["next_step_guide"] = "Use context_01-get_policy tool if the task needs a framework or workflow."
+        else:
+            value["next_step_guide"] = (
+                "Report the actual results once and stop. If there are drawings, use artifact_dir to find them. "
+                "Read context_01-get_policy tool with workflow=feedback_reporting. "
+                "Only after user confirmation, use plan_12-update tool with this loop_no to record completion separately.")
+        return value, (snapshot, next_id)
+
+    def _commit_advance(self, plan, record_intent):
+        # Reject concurrent edits after cleanup; inspect all Steps before closing.
+        plan_id = plan["plan_id"]
+        with self.store._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            snapshot = self.store._read_generation_plan(db, plan_id)
+            self.store._check_step_update_plan(snapshot, plan_id, plan["revision"], plan["loop_no"])
+            following = _first_open(snapshot)
+            snapshot = self.store._start_step(db, snapshot, following)
+            next_id = following["step_id"] if following else None
+            self.store._save_transition(db, snapshot, record_intent(snapshot, next_id))
+        return snapshot, next_id
 
     def rename(self, name: str, plan_id: str) -> dict:
         self.recover()
@@ -176,16 +294,26 @@ class PlanArtifacts:
                 matches = key == prefix_key or key.startswith(prefix_key + "\\")
                 return destination + value[len(prefix):] if matches else ref
 
+            def rewrite_step_ref(ref):
+                kind, marker, value = ref.partition(":")
+                if not marker or re.match(r"^[A-Za-z]:[/\\]", ref):
+                    return rewrite(ref)  # Untyped legacy file reference.
+                if kind.strip().casefold() not in {"file", "파일"}:
+                    return ref  # Layout, Named View, URL or other typed/opaque reference.
+                path = value.lstrip()
+                return kind + marker + value[:len(value) - len(path)] + rewrite(path) if path else ref
+
             # A different Plan may already have consumed this pre-execution
             # folder. Its immutable past Loop paths must not be invalidated.
             for row in db.execute("""SELECT r.snapshot_json FROM generation_plan_revisions r
                 JOIN generation_plans p ON p.plan_id=r.plan_id WHERE r.loop_no<p.loop_no"""):
                 snapshot = json.loads(row[0])
-                refs = list(snapshot.get("artifact_refs", []))
+                refs = snapshot.get("artifact_refs", [])
+                step_refs = []
                 for step in snapshot.get("steps", []):
-                    refs.extend(step.get("input_refs", []))
-                    refs.extend(step.get("output_refs", []))
-                if any(rewrite(ref) != ref for ref in refs):
+                    step_refs.extend(step.get("input_refs", []))
+                    step_refs.extend(step.get("output_refs", []))
+                if any(rewrite(ref) != ref for ref in refs) or any(rewrite_step_ref(ref) != ref for ref in step_refs):
                     raise ValueError("Cannot rename a folder referenced by a past Loop; its file paths must remain unchanged.")
 
             try:
@@ -201,7 +329,8 @@ class PlanArtifacts:
                     db.execute("UPDATE generation_plans SET artifact_refs_json = ?, artifact_dir = ? WHERE plan_id = ?",
                                (json.dumps(refs), destination if current["plan_id"] == plan_id else current["artifact_dir"], current["plan_id"]))
                     for step in current["steps"]:
-                        inputs, outputs = [rewrite(ref) for ref in step["input_refs"]], [rewrite(ref) for ref in step["output_refs"]]
+                        inputs = [rewrite_step_ref(ref) for ref in step["input_refs"]]
+                        outputs = [rewrite_step_ref(ref) for ref in step["output_refs"]]
                         if (inputs, outputs) != (step["input_refs"], step["output_refs"]):
                             changed = True
                             db.execute("UPDATE generation_loop_steps SET input_refs_json = ?, output_refs_json = ? WHERE plan_id = ? AND loop_no = ? AND step_id = ?",
@@ -217,22 +346,19 @@ class PlanArtifacts:
         return {"artifact_dir": destination, "previous_artifact_dir": original}
 
 
-def register(mcp, runtime):
+def register(mcp, runtime, send):
     def workspace():
         if runtime is None or runtime.workspace is None:
             raise RuntimeError("The project workspace is not connected.")
         return runtime.workspace
 
-    @public_tool(mcp, "plan_10-set_working")
-    def set_working_plan(plan_id: str, step_id: str = "", artifact_name: str = "", loop_no: StrictInt | None = None) -> dict:
-        try:
-            return {"status": "success", **workspace().select(plan_id, step_id, artifact_name, loop_no)}
-        except StepPrerequisiteError as exc:
-            return error_payload(str(exc), error_code=exc.code)
-
     @public_tool(mcp, "plan_03-execute_looping")
     def execute_looping(plan_id: str, resume: StrictBool = False, feedback: str = "", artifact_name: str = "") -> dict:
-        return {"status": "success", **workspace().execute_looping(plan_id, resume, feedback, artifact_name)}
+        return workspace().execute_looping(plan_id, resume, feedback, artifact_name)
+
+    @public_tool(mcp, "plan_11-next_step")
+    def next_step() -> dict:
+        return workspace().next_step(send)
 
     @public_tool(mcp, "plan_09-rename_artifact_folder")
     def rename_artifact_folder(name: str, plan_id: str = "") -> dict:

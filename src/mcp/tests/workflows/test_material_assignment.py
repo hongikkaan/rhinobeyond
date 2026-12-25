@@ -31,7 +31,7 @@ def assignment_server(capabilities=None):
         calls.append(request)
         if request["type"] == "get_rhino_context":
             return json.dumps({"status": "success", "capabilities": capabilities or {
-                "modeling_materials": 2, "material_assignment_metadata": 4, "material_layer_assignment": 1,
+                "modeling_materials": 2, "material_assignment_metadata": 5, "material_layer_assignment": 2,
             }})
         return json.dumps({"status": "success", "result": {
             "material_id": "oak", "applied_guids": [GUID], "changed_guids": [GUID],
@@ -58,7 +58,7 @@ def test_by_layer_with_optional_empty(call_tool, fields):
     reply, evidence = call_tool(server, "model_01-assign_material", guids=[GUID],
                                material_id="oak", floor="", structural_role="", **fields)
 
-    assert not reply.is_error and evidence["status"] == "success", evidence
+    assert not reply.is_error and evidence["status"] == "executed", evidence
     assert evidence["applied_guids"] == [GUID]
     assert evidence["material_metadata_attached"] is True
     assert evidence["layer_path"] == LAYER_PATH
@@ -66,6 +66,7 @@ def test_by_layer_with_optional_empty(call_tool, fields):
     assert evidence["layer_changed_guids"] == [GUID]
     observation, call = calls
     assert observation["type"] == "get_rhino_context" and call["type"] == "execute"
+    assert '{ "structural_role", "" }' in call["script"]
     assert ('{ "construction_detail", "" }' in call["script"]) == ("construction_detail" in fields)
     assert '"construction_system"' not in call["script"]
 
@@ -81,6 +82,28 @@ def test_assignment_requires_floor_and_role(missing, call_tool):
     assert evidence["error_code"] == "invalid_arguments"
     assert calls == []
 
+@pytest.mark.parametrize(("floor", "native_floors"), [
+    (["2F", "지상 3층"], r'new string[] { "2F", "\uc9c0\uc0c1 3\uce35" }'),
+    ([], '{ "Floor", "" }'),
+])
+def test_assignment_accepts_floor_array(call_tool, floor, native_floors):
+    server, calls = assignment_server()
+    reply, evidence = call_tool(server, "model_01-assign_material", guids=[GUID],
+                               material_id="oak", floor=floor, structural_role="column")
+
+    assert not reply.is_error and evidence["status"] == "executed", evidence
+    _, call = calls
+    assert native_floors in call["script"]
+
+
+def test_assignment_rejects_non_string_floor_members(call_tool):
+    server, calls = assignment_server()
+    reply, evidence = call_tool(server, "model_01-assign_material", guids=[GUID],
+                               material_id="oak", floor=["2F", 3], structural_role="beam")
+
+    assert reply.is_error and evidence["error_code"] == "invalid_arguments"
+    assert calls == []
+
 
 def test_system_id_connects_research_and_assignment(call_tool):
     server, calls = assignment_server()
@@ -91,9 +114,9 @@ def test_system_id_connects_research_and_assignment(call_tool):
     assert "joist" in {element["role"] for element in original["elements"]}
 
     reply, evidence = call_tool(server, "model_01-assign_material", guids=[GUID], material_id="oak",
-                               floor="2F", structural_role="joist", construction_detail=" ",
+                               floor="2F", structural_role="beam", construction_detail=" ",
                                construction_system=original["system_id"])
-    assert not reply.is_error and evidence["status"] == "success", evidence
+    assert not reply.is_error and evidence["status"] == "executed", evidence
     assert evidence["construction_system"] == original["system_id"]
     assert any("not a typical finish" in warning for warning in evidence["warnings"])
     _, call = calls
@@ -116,16 +139,25 @@ def test_category_enum_matches_library():
     assert set(schema["properties"]["category"]["enum"]) == {system["category"] for system in manifest["systems"]}
 
 
-@pytest.mark.parametrize("role", ["joist", "bespoke-member"])
+@pytest.mark.parametrize("role", ["column", "beam", "frame", "support", "foundation", "roof", "wall", "floor"])
 def test_category_and_role_are_separate_assignments(call_tool, role):
     server, calls = assignment_server()
     reply, evidence = call_tool(server, "model_01-assign_material", guids=[GUID], material_id="oak",
                                 floor="2F", structural_role=role, category="floor", construction_system=SYSTEM_ID)
-    assert not reply.is_error and evidence["status"] == "success", evidence
+    assert not reply.is_error and evidence["status"] == "executed", evidence
     assert evidence["category"] == "floor"
     _, call = calls
     assert '{ "category", "floor" }' in call["script"]
     assert f'{{ "structural_role", "{role}" }}' in call["script"]
+
+
+@pytest.mark.parametrize("role", ["joist", "bespoke-member"])
+def test_invalid_role_is_rejected_before_mutation(call_tool, role):
+    server, calls = assignment_server()
+    reply, evidence = call_tool(server, "model_01-assign_material", guids=[GUID],
+                               material_id="oak", floor="2F", structural_role=role)
+    assert reply.is_error and evidence["error_code"] == "invalid_arguments"
+    assert calls == []
 
 
 @pytest.mark.parametrize("category", ["", "joist"])
@@ -146,7 +178,7 @@ def test_removed_flag_is_rejected(call_tool, removed):
     assert calls == []
 
 
-@pytest.mark.parametrize("version", [2, 3])
+@pytest.mark.parametrize("version", [2, 3, 4])
 def test_old_bridge_cannot_accept_assignment(call_tool, version):
     server, calls = assignment_server({
         "modeling_materials": 2, "material_assignment_metadata": version, "material_layer_assignment": 1,
@@ -154,5 +186,17 @@ def test_old_bridge_cannot_accept_assignment(call_tool, version):
     _, evidence = call_tool(server, "model_01-assign_material", guids=[GUID], material_id="oak",
                            floor="", structural_role="", construction_system=SYSTEM_ID, category="floor")
     assert evidence["error_code"] == "unsupported_material_assignment_metadata"
+    assert evidence["mutation_state"] == "not_started"
+    assert calls == [{"type": "get_rhino_context", "selection_limit": 0}]
+
+
+def test_old_bridge_cannot_skip_display_color(call_tool):
+    server, calls = assignment_server({
+        "modeling_materials": 2, "material_assignment_metadata": 5, "material_layer_assignment": 1,
+    })
+    _, evidence = call_tool(server, "model_01-assign_material", guids=[GUID], material_id="oak",
+                            floor="", structural_role="")
+
+    assert evidence.get("error_code") == "unsupported_material_layer_assignment"
     assert evidence["mutation_state"] == "not_started"
     assert calls == [{"type": "get_rhino_context", "selection_limit": 0}]

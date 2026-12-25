@@ -79,7 +79,7 @@ def test_stale_face_reason_is_bound_to_its_guid(monkeypatch, tmp_path, call_tool
     assert body["excuted"] == ([] if stop_on_prepare_error else [FIRST])
     assert body["error"]["items"] == ([valid, stale] if stop_on_prepare_error else [stale])
     assert body["error"]["message"] == "error.items[].reason을 참고하세요."
-    assert reply.content[0].text.count(STALE) == 1
+    assert json.dumps(reply.structured_content, ensure_ascii=False).count(STALE) == 1
     assert len(requests) == 1
 
 

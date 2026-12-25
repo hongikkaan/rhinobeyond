@@ -3,10 +3,14 @@ import json
 import math
 import ntpath
 import os
+from hashlib import sha256
 
-from almond_mcp.scene.holons import CHANGE_MEMBERSHIP
+from almond_mcp.scene.holons import CHANGE_MEMBERSHIP, ComponentsStore
 
 MAX_REGISTRY_BYTES = 2 * 1024 * 1024
+_GROUP_BATCH_LIMIT = 64
+# 24,000 quoted GUIDs occupy under 1 MiB, leaving space for page metadata.
+_GROUP_PAGE_MEMBERS = 24_000
 
 # Rhino UnitSystem names, converted to millimetres. Unknown/custom units are
 # left without bounds rather than silently reporting incorrect dimensions.
@@ -93,6 +97,54 @@ def observe_objects(send, model_path, ids):
     return rows, missing
 
 
+def observe_scene_groups(observe, model, ids, *, registrations=None, proof=None):
+    groups = {}
+    serial = None
+    recovery = {} if registrations is None else dict(registrations=registrations)
+    for start in range(0, len(ids), _GROUP_BATCH_LIMIT):
+        pending = ids[start:start + _GROUP_BATCH_LIMIT]
+        limit = _GROUP_PAGE_MEMBERS // len(pending)
+        offset = 0
+        metadata = {}
+        while pending:
+            reply = observe(dict(type='design_component', action='inspect_scene_groups', expected_model_path=model,
+                                 group_ids=pending, member_offset=offset, member_limit=limit, **recovery))
+            if reply.get('status') != 'success':
+                raise ValueError(reply.get('message', 'Could not observe Scene groups.'))
+            page_serial, rows = reply.get('document_serial'), reply.get('groups')
+            if (ComponentsStore._component_model_path(reply.get('model_path')) != model
+                    or type(page_serial) is not int or page_serial <= 0 or serial not in (None, page_serial)
+                    or type(reply.get('member_offset')) is not int or reply['member_offset'] != offset
+                    or not isinstance(rows, dict) or set(rows) != set(pending)):
+                raise ValueError('Incomplete ordinary group page or mismatched Rhino document.')
+            serial = page_serial
+            if proof is not None and (serial, reply.get('registry_digest')) != proof:
+                raise ValueError('Scene group recovery requires the same document and registry as Holon discovery.')
+            following = []
+            for key, row in rows.items():
+                if not isinstance(row, dict):
+                    raise ValueError('Invalid ordinary group observation.')
+                kind, count, digest = (row.get(k) for k in ('kind', 'member_count', 'membership_digest'))
+                members = row.get('member_ids')
+                stamp = (kind, count, digest)
+                if (kind not in ('ordinary', 'holon', 'nested', 'unavailable')
+                        or type(count) is not int or count < offset or (count == 0) != (kind == 'unavailable')
+                        or not isinstance(digest, str) or len(digest) != 64
+                        or metadata.setdefault(key, stamp) != stamp
+                        or not isinstance(members, list) or len(members) != min(count - offset, limit)):
+                    raise ValueError('Incomplete or changed ordinary group membership.')
+                full = groups.setdefault(key, dict(kind=kind, member_ids=[]))['member_ids']
+                full.extend(ComponentsStore._component_guid(member) for member in members)
+                if len(full) < count:
+                    following.append(key)
+                    continue
+                if any(a >= b for a, b in zip(full, full[1:])) or sha256(''.join(full).encode('ascii')).hexdigest() != digest:
+                    raise ValueError('Ordinary group membership does not match its observation digest.')
+            pending = following
+            offset += limit
+    return groups
+
+
 def capabilities(send):
     context = json.loads(send(b'{"type":"get_rhino_context","selection_limit":0}'))
     if not isinstance(context, dict) or context.get("status") != "success":
@@ -111,6 +163,10 @@ def send_component_request(send, request: dict) -> dict:
             raise ValueError('Load a Bridge with design_components=1 before registering Holons.')
         if supported.get("component_registry") != 2:
             raise ValueError("Load a Bridge with component_registry=2 before using object-free Component registration.")
+        if (request.get('action') in {'inspect_scene_groups', 'promote_scene_group'}
+                or 'ordinary_scene_links' in request or 'discover_group_ids' in request):
+            if supported.get('scene_groups') != 1:
+                raise ValueError('Load a Bridge with scene_groups=1 for ordinary Scene groups.')
         if (request.get('action') in {'upsert', CHANGE_MEMBERSHIP}
                 and supported.get('component_scene_membership') != 1):
             raise ValueError('Load a Bridge with component_scene_membership=1 before registering Holons or editing Scene membership.')

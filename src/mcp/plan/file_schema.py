@@ -1,7 +1,114 @@
-"""Replace legacy project file IDs without conflating separate Rhino documents."""
+"""Migrate legacy catalog keys and Plan targets without conflating documents."""
+import json
 import ntpath
+import re
 
 from almond_mcp.scene.schema import initialize_file_views, migrate_scene_file_keys
+
+
+TARGET_FILE_LABEL = re.compile(r'^(?:대상\s*(?:파일|모델|문서)|target\s+(?:file|model|document))\s*[:：]\s*(.+)$',
+                               re.IGNORECASE)
+FILE_EXCLUSION = re.compile(r'(?:제외|(?:참고|참조)(?:용|만|\s*전용)|^(?:참고|참조)\s*[:：]|'
+                            r'(?:수정|편집|변경)\s*(?:금지|하지\s*(?:않|말))|'
+                            r'\b(?:exclud(?:e[ds]?|ing)|reference[- ]only|for reference|read[- ]only|'
+                            r'do not (?:edit|modify)|not a target)\b)', re.IGNORECASE)
+
+
+def migrate_plan_files(connection):
+    # Table creation, archived evidence and assignments share the initialization
+    # transaction. A later open must never reapply links a user has edited.
+    if connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='generation_plan_files'").fetchone():
+        return []
+    _prepare_legacy_phase_files(connection)
+    migrate_project_file_keys(connection)
+    conflict = connection.execute('''SELECT p.phase_id FROM generation_phases p
+        WHERE p.file_name IS NOT NULL AND NOT EXISTS (SELECT 1 FROM generation_phase_files f
+            WHERE f.phase_id=p.phase_id AND f.position=0 AND f.file_name=p.file_name COLLATE NOCASE) LIMIT 1''').fetchone()
+    if conflict:
+        raise ValueError(f"Conflicting legacy file assignments in Phase {conflict[0]} prevent a lossless migration.")
+
+    connection.execute('ALTER TABLE generation_phase_files RENAME TO _legacy_phase_file_candidates')
+    connection.execute('ALTER TABLE generation_phases DROP COLUMN file_name')
+    connection.execute('''CREATE TABLE generation_plan_files(
+        plan_id TEXT NOT NULL REFERENCES generation_plans(plan_id) ON DELETE CASCADE,
+        file_name TEXT NOT NULL REFERENCES project_files(file_name) ON DELETE RESTRICT,
+        position INTEGER NOT NULL CHECK(position>=0),
+        PRIMARY KEY(plan_id,file_name), UNIQUE(plan_id,position))''')
+    locations = {ntpath.normcase(ntpath.normpath(row['model_path'])): ntpath.normcase(row['file_name'])
+                 for row in connection.execute('SELECT file_name,model_path FROM _project_file_locations')}
+    names = {ntpath.normcase(row[0]): row[0] for row in connection.execute(
+        'SELECT file_name FROM project_files WHERE registered=1')}
+    revised = []
+    for plan in connection.execute('SELECT plan_id,title,goal FROM generation_plans'):
+        targets = _legacy_plan_targets(connection, plan, names, locations)
+        if targets:
+            connection.executemany('INSERT INTO generation_plan_files(plan_id,file_name,position) VALUES(?,?,?)',
+                                   [(plan['plan_id'], name, pos) for pos, name in enumerate(targets)])
+            revised.append(plan['plan_id'])
+    return revised
+
+
+def _legacy_plan_targets(connection, plan, names, locations):
+    # A Scene or Holon may have moved since the Plan ran. Only the Plan's own
+    # declarations and evidence of writing an original can identify its target.
+    plan_id = plan['plan_id']
+    written = []
+    steps = []
+    for step in connection.execute('''SELECT s.name,r.output_refs_json,r.takeaways,r.design_rationale
+            FROM generation_plan_steps s JOIN generation_loop_steps r USING(plan_id,step_id)
+            WHERE s.plan_id=? ORDER BY r.loop_no,s.position''', (plan_id,)):
+        steps.extend([step['name'], step['takeaways'], step['design_rationale']])
+        # Exports and input references can name another document or a copy.
+        # Only an output to the catalog's exact original path supports assignment.
+        for path in json.loads(step['output_refs_json']):
+            if isinstance(path, str) and ntpath.isabs(path):
+                original = locations.get(ntpath.normcase(ntpath.normpath(path)))
+                if original:
+                    written.append(original)
+
+    plan_targets, plan_exclusions = _declared_files((plan['title'], plan['goal']), names)
+    step_targets, step_exclusions = _declared_files(steps, names)
+    eligible = plan_targets or step_targets or written
+    # Subsequent work can change the target. A conflicting declaration or a
+    # write outside the declared scope requires reading the Plan in context.
+    if set(step_targets + written).difference(eligible):
+        return []
+    exclusions = plan_exclusions | step_exclusions
+    return [names[key] for key in dict.fromkeys(eligible) if key in names and key not in exclusions]
+
+
+def _declared_files(texts, names):
+    declared, excluded = [], set()
+    for text in texts:
+        bare = ntpath.normcase(text.strip('`"\' '))
+        if bare in names:
+            declared.append(bare)
+            continue
+        for line in text.splitlines():
+            match = TARGET_FILE_LABEL.fullmatch(line.strip())
+            if match:
+                value = ntpath.normcase(match.group(1).strip('`"\' '))
+                declared.extend([value] if value in names else [item.strip('`"\' ') for item in value.split(',')])
+                continue
+            for clause in re.split(r'[,;]|(?<=[.!?])\s+', line):
+                if FILE_EXCLUSION.search(clause.strip()):
+                    excluded.update(key for key in names if key in ntpath.normcase(clause))
+    return declared, excluded
+
+
+def _prepare_legacy_phase_files(connection):
+    # The oldest schema stored a single ID; later stores used ordered IDs
+    # or filenames. Normalize that evidence before replacing the catalog key.
+    columns = {r[1] for r in connection.execute('PRAGMA table_info(project_files)')}
+    key, singular = ('file_id', 'project_file_id') if 'file_id' in columns else ('file_name', 'file_name')
+    connection.execute(f'''CREATE TABLE IF NOT EXISTS generation_phase_files(
+        phase_id TEXT NOT NULL REFERENCES generation_phases(phase_id) ON DELETE CASCADE,
+        {key} TEXT NOT NULL REFERENCES project_files({key}) ON DELETE RESTRICT,
+        position INTEGER NOT NULL CHECK(position>=0),
+        PRIMARY KEY(phase_id,{key}), UNIQUE(phase_id,position))''')
+    connection.execute(f'''INSERT INTO generation_phase_files(phase_id,{key},position)
+        SELECT phase_id,{singular},0 FROM generation_phases p WHERE {singular} IS NOT NULL
+        AND NOT EXISTS(SELECT 1 FROM generation_phase_files f WHERE f.phase_id=p.phase_id)''')
 
 
 def check_file_name_collisions(connection):

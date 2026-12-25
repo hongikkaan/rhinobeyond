@@ -1,6 +1,6 @@
 # Grasshopper 라이브러리와 캡슐
 
-[공개 도구 선언](tool-declarations.md)에서 입력, 응답과 선택 필드를 관리한다.
+[공개 도구 선언](../../../TOOL-DECLARATIONS-CURRENT.md#grasshopper)에서 입력, 응답과 선택 필드를 관리한다.
 
 - [라이브러리 색인](library.py)은 시작 시 GHX·GH·JSON을 이름으로 색인하고 유효한 캡슐 매니페스트를 공유 SQLite에 반영한다. [레지스트리](store.py)는 감사 상태와 기능 필터를 관리한다.
 - [조회](lookup.py)는 GHX, GH, JSON 순으로 원본을 선택한다. [파서](ghx_parser.py)는 컴포넌트명과 설명을 추출하고 옆에 있는 캡슐 매니페스트를 공용 캡슐 목록보다 우선한다. 이 경로에서는 Grasshopper 솔버가 실행되지 않는다.

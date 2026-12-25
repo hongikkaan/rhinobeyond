@@ -1,6 +1,6 @@
 # 자산 검색·배치·도면·출처
 
-Rhino 패널 조작은 [패널 사용법](guides/rhino-archive-quickstart.md), 검색·상세·배치·갱신·등록 입출력은 [자산 도구 선언](tool-declarations.md), 전체 자산 도구는 [공개 선언집](../../../TOOL-DECLARATIONS-CURRENT.md#asset)을 따른다. 아래는 라이브러리·등록·배치·파생 도면·출처의 계약이다.
+Rhino 패널 조작은 [패널 사용법](guides/rhino-archive-quickstart.md), 검색·상세·배치·갱신·등록 입출력은 [자산 도구 선언](../../../TOOL-DECLARATIONS-CURRENT.md#asset), 전체 자산 도구는 [공개 선언집](../../../TOOL-DECLARATIONS-CURRENT.md#asset)을 따른다. 아래는 라이브러리·등록·배치·파생 도면·출처의 계약이다.
 
 `asset/native/`는 등록 자산의 카탈로그와 링크 배치 직전 소스 재확인·배치를 담당한다. Rhino 패널 등록과 대화형 배치 입력은 [Bridge](../../bridge/SPEC.md#공유-자원과-출력)가 소유한다.
 

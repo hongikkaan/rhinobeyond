@@ -14,7 +14,8 @@ namespace RhinoAlmondBridge
     // The caller owns the Undo record.
     public static class ModelingMaterials
     {
-        internal const int AssignmentMetadataVersion = 4;
+        internal const int AssignmentMetadataVersion = 5;
+        internal const int LayerAssignmentVersion = 2;
         private const string MaterialIdKey = "material_id";
         private const string FloorKey = "Floor";
 
@@ -112,7 +113,7 @@ namespace RhinoAlmondBridge
         }
 
         private sealed record PreparedAssignment(Guid Id, ObjectAttributes Attributes,
-            IDictionary<string, string> Text, string ExpectedFloor, bool Changed);
+            IDictionary<string, string> Text, object ExpectedFloor, bool Changed);
 
         private static PreparedAssignment Prepare(RhinoObject obj, MaterialAssignmentMetadata fields, string materialId)
         {
@@ -128,12 +129,12 @@ namespace RhinoAlmondBridge
                     throw new InvalidOperationException("Cannot prepare assignment User Text for " + obj.Id);
                 }
 
-                string expectedFloor = fields.Floor;
-                if (!floorChanged && fields.Floor.Length == 0)
+                object expectedFloor = fields.Floor;
+                if (!floorChanged && fields.Floor is string { Length: 0 })
                 {
-                    // A blank request also preserves a legacy non-string Floor entry.
+                    // Check a preserved Floor against its prior value after assignment.
                     var dictionary = ObjectObservation.ExistingDictionary(previous);
-                    expectedFloor = dictionary.TryGetString(FloorKey, out var stored) ? stored : null;
+                    dictionary.TryGetValue(FloorKey, out expectedFloor);
                 }
                 return new PreparedAssignment(obj.Id, attributes, text, expectedFloor, floorChanged || textChanged);
             }
@@ -143,11 +144,6 @@ namespace RhinoAlmondBridge
                 throw;
             }
         }
-
-        private static bool RetainedFloor(ObjectAttributes confirmed, string expectedFloor) =>
-            expectedFloor != null
-                ? MaterialFloor.Matches(confirmed, expectedFloor)
-                : ObjectObservation.ExistingDictionary(confirmed)?.ContainsKey(FloorKey) == true;
 
         private static string ParentPath(string path)
         {
@@ -243,7 +239,7 @@ namespace RhinoAlmondBridge
             throw new NotSupportedException("Update the material assignment client before using this Bridge.");
 
         public static object ApplyAssignment(RhinoDoc doc, string recipeJson, IEnumerable<Guid> ids,
-            IDictionary<string, string> metadata)
+            IDictionary<string, string> metadata, string[] floors = null)
         {
             if (doc == null)
             {
@@ -254,7 +250,7 @@ namespace RhinoAlmondBridge
             {
                 throw new ArgumentException("At least one object GUID is required.");
             }
-            var fields = MaterialAssignmentMetadata.Read(metadata);
+            var fields = MaterialAssignmentMetadata.Read(metadata, floors);
             var recipe = JObject.Parse(recipeJson);
             var objects = requested.Select(doc.Objects.FindId).ToArray();
             if (objects.Any(o => o == null || o.IsDeleted || o.IsReference || o.IsInstanceDefinitionGeometry))
@@ -286,10 +282,12 @@ namespace RhinoAlmondBridge
                     bool moved = attributes.LayerIndex != layer.Index;
                     bool materialChanged = attributes.MaterialIndex != -1 ||
                         attributes.MaterialSource != ObjectMaterialSource.MaterialFromLayer;
+                    bool displayChanged = attributes.ColorSource != ObjectColorSource.ColorFromMaterial;
                     attributes.LayerIndex = layer.Index;
                     attributes.MaterialIndex = -1;
                     attributes.MaterialSource = ObjectMaterialSource.MaterialFromLayer;
-                    if (item.Changed || moved || materialChanged)
+                    attributes.ColorSource = ObjectColorSource.ColorFromMaterial;
+                    if (item.Changed || moved || materialChanged || displayChanged)
                     {
                         if (!doc.Objects.ModifyAttributes(item.Id, attributes, true))
                         {
@@ -303,7 +301,7 @@ namespace RhinoAlmondBridge
                     }
 
                     var confirmed = doc.Objects.FindId(item.Id)?.Attributes;
-                    if (confirmed == null || !RetainedFloor(confirmed, item.ExpectedFloor) ||
+                    if (confirmed == null || !MaterialFloor.Matches(confirmed, item.ExpectedFloor) ||
                         !AttributeUserText.Matches(AttributeUserText.Read(confirmed), item.Text))
                     {
                         throw new InvalidOperationException("Rhino did not retain assignment metadata for object " + item.Id);
@@ -312,6 +310,10 @@ namespace RhinoAlmondBridge
                         confirmed.MaterialSource != ObjectMaterialSource.MaterialFromLayer)
                     {
                         throw new InvalidOperationException("Rhino did not retain ByLayer material for object " + item.Id);
+                    }
+                    if (confirmed.ColorSource != ObjectColorSource.ColorFromMaterial)
+                    {
+                        throw new InvalidOperationException("Rhino did not retain ByMaterial display color for object " + item.Id);
                     }
                     applied.Add(item.Id.ToString());
                 }

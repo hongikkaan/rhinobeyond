@@ -1,4 +1,4 @@
-"""Rebuild the publication from a checkout without any generated inputs."""
+"""Rebuild the packaged contracts from the single root tool declaration file."""
 from hashlib import sha256
 import json
 import os
@@ -13,12 +13,12 @@ DOCUMENT = Path("TOOL-DECLARATIONS-CURRENT.md")
 PACKAGE = Path("src/mcp/public_contract_data.json")
 
 
-def test_feature_declaration_sources(tmp_path):
-    # Supply only authors' inputs and registration code. A blank build must work.
+def test_root_declaration_source(tmp_path):
+    # Supply only the single root declaration and registration code. A blank build must work.
     sources = subprocess.check_output([
         "git", "ls-files", "--cached", "--others", "--exclude-standard",
-        "src/**/*.py", "src/**/tool-declarations.md", "src/mcp/tool-types.ts", "src/runtime/beyond/connection_id.schema.json",
-        "tests/integration/tool_registration.py",
+        "src/**/*.py", "TOOL-DECLARATIONS-CURRENT.md", "src/runtime/beyond/connection_id.schema.json",
+        "tests/integration/tool_registration.py", "src/mcp/profiles/construction_system/manifest.json",
     ], cwd=ROOT, text=True).splitlines()
     for relative in [*sources, COMPILER]:
         if not (ROOT / relative).is_file():
@@ -26,8 +26,6 @@ def test_feature_declaration_sources(tmp_path):
         target = tmp_path / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / relative, target)
-
-    subprocess.run(["git", "init", "--quiet"], cwd=tmp_path, check=True)
 
     def build(*args):
         return subprocess.run(["node", str(tmp_path / COMPILER), *args], cwd=tmp_path,
@@ -57,31 +55,23 @@ def test_feature_declaration_sources(tmp_path):
     restored = build()
     assert restored.returncode == 0, restored.stderr
 
-    # Moving one complete tool between owners preserves both published files.
+    # Duplicate, missing, and unregistered declarations must fail compilation.
     name = "drawing_06-generate_plan_section"
-    drawing = tmp_path / "src/mcp/drawing/tool-declarations.md"
-    others, section = drawing.read_text(encoding="utf-8").split("### " + name + "\n")
-    other = tmp_path / "src/mcp/alternate/tool-declarations.md"
-    other.parent.mkdir()
-    other.write_text("## drawing\n\n### " + name + "\n" + section, encoding="utf-8")
+    doc = tmp_path / DOCUMENT
+    original_doc = doc.read_text(encoding="utf-8")
+    marker = "### " + name + "\n"
+    before, after = original_doc.split(marker, 1)
+    section = after.split("\n## ", 1)[0]
+    doc.write_text(original_doc + "\n## drawing\n\n" + marker + section, encoding="utf-8")
     duplicate = build()
     assert duplicate.returncode and "Duplicate declaration " + name in duplicate.stderr
-    drawing.write_text(others.rstrip() + "\n", encoding="utf-8")
-    moved = build("--check")
-    assert moved.returncode == 0, moved.stderr
-    other.unlink()
-    # A feature may own operations from more than one public category.
-    diagram = tmp_path / "src/mcp/diagram/tool-declarations.md"
-    original = diagram.read_text(encoding="utf-8")
-    diagram.write_text(original + "\n## drawing\n\n### " + name + "\n" + section, encoding="utf-8")
-    combined = build("--check")
-    assert combined.returncode == 0, combined.stderr
-    diagram.write_text(original, encoding="utf-8")
+
+    remainder = after[len(section):]
+    doc.write_text(before.rstrip() + remainder, encoding="utf-8")
     missing = build()
     assert missing.returncode and "Missing: " + name in missing.stderr
 
-    # Published text cannot keep an unregistered tool alive.
-    drawing.write_text(others + "### " + name + "\n" + section, encoding="utf-8")
+    doc.write_text(original_doc, encoding="utf-8")
     (tmp_path / "src/mcp/drawing/recipes.py").write_text("", encoding="utf-8")
     stale = build()
     assert stale.returncode and "Unregistered: drawing_02-get_recipe" in stale.stderr

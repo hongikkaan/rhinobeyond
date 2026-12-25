@@ -106,7 +106,7 @@ def test_cantilever_report(tmp_path, call_tool):
 
     report = tmp_path / "cantilever.md"
     _, output = call_tool(analysis_server(database, unavailable_bridge), EXPORT, path=str(report))
-    assert output["status"] == "success" and output["runs"] == 1
+    assert output["status"] == "executed" and output["runs"] == 1
     markdown = report.read_text(encoding="utf-8")
     assert f"### Run {result['run_id']} — canopy, native (PARTIAL PASS)" in markdown
     assert "deflection: PASS" in markdown and "capacity: UNREVIEWED" in markdown and "EN 1992" in markdown
@@ -121,14 +121,14 @@ def test_cantilever_report(tmp_path, call_tool):
     export_server = analysis_server(database, unavailable_bridge)
     for wanted, load_kn, other in ((result, tip_load_kn, second), (second, second_load_kn, result)):
         _, output = call_tool(export_server, EXPORT, path=str(report), run_id=wanted["run_id"])
-        assert output["status"] == "success" and output["runs"] == 1
+        assert output["status"] == "executed" and output["runs"] == 1
         markdown = report.read_text(encoding="utf-8")
         assert f"### Run {wanted['run_id']} —" in markdown
         assert f"### Run {other['run_id']} —" not in markdown
         assert f"load {load_kn:.1f} kN" in markdown
 
     _, output = call_tool(export_server, EXPORT, path=str(report), limit=1)
-    assert output["status"] == "success" and output["runs"] == 1
+    assert output["status"] == "executed" and output["runs"] == 1
     latest = report.read_text(encoding="utf-8")
     assert f"### Run {second['run_id']} —" in latest
     assert f"### Run {result['run_id']} —" not in latest
@@ -555,7 +555,7 @@ def test_response_overlay_and_report_share_counts_precision_and_verdict(tmp_path
     assert drawing["status"] == "indicative" and drawing["passed"] is None
 
     report = tmp_path / "model.md"
-    assert call_tool(server, EXPORT, path=str(report))[1]["status"] == "success"
+    assert call_tool(server, EXPORT, path=str(report))[1]["status"] == "executed"
     markdown = report.read_text(encoding="utf-8")
     assert f"{physical_mm:.6g}" in markdown
     assert "| 2 | 1 | 1 | 2 | PARTIAL PASS |" in markdown
@@ -688,7 +688,7 @@ def test_incomplete_legacy_run_remains_exportable_with_unknown_counts(tmp_path, 
     transport, result = call_tool(server, VISUALIZE, run_id=run_id)
     assert transport.is_error and result["error_code"] == "run_not_replayable"
 
-    assert call_tool(server, EXPORT, path=str(report), run_id=run_id)[1]["status"] == "success"
+    assert call_tool(server, EXPORT, path=str(report), run_id=run_id)[1]["status"] == "executed"
     markdown = report.read_text(encoding="utf-8")
     assert "0.021" in markdown and "Original verdict" in markdown
     assert "| 2 | — | — | — | INDICATIVE |" in markdown

@@ -32,4 +32,4 @@ labels는 기본 false이고 선택 시 최대 200개의 임시 pixel label을 �
 
 ## 모델 뷰 조작
 
-`capture_05-manipulate_view` tool은 활성 모델 뷰에서 카메라를 회전하거나 확대·축소한다. `expected_viewport_id`로 관찰한 뷰를 지정할 수 있다. 상대 조작의 적용을 확인할 수 없으면 `mutation_applied=null`과 `requires_reconciliation=true`를 반환한다. 다시 조작하기 전에 현재 뷰를 조회한다. [도구 선언](tool-declarations.md)
+`capture_05-manipulate_view` tool은 활성 모델 뷰에서 카메라를 회전하거나 확대·축소한다. `expected_viewport_id`로 관찰한 뷰를 지정할 수 있다. 상대 조작의 적용을 확인할 수 없으면 `mutation_applied=null`과 `requires_reconciliation=true`를 반환한다. 다시 조작하기 전에 현재 뷰를 조회한다. [도구 선언](../../../TOOL-DECLARATIONS-CURRENT.md#capture)

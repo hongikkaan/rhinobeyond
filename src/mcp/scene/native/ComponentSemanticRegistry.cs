@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using Rhino;
@@ -23,6 +25,8 @@ namespace RhinoAlmondBridge
         }
 
         private const int MaxArchiveBytes = 4194304;
+        private const string RevertedTransfers = "reverted_scene_transfers";
+        private enum Replay { Undo, Redo }
         // Only the legacy migration reader owns this old on-object storage key.
         private const string LegacyComponentRecordKey = "component_record";
         private static DocumentData Data(RhinoDoc doc) => new DocumentData(doc.RuntimeData.GetValue(
@@ -34,13 +38,30 @@ namespace RhinoAlmondBridge
         internal static JObject Snapshot(RhinoDoc doc, JArray seeds, out bool complete)
         {
             // Duplicate review must neither initialize nor seed the registry persisted on save.
-            var initial = Data(doc);
-            var detached = new DocumentData(new Dictionary<string, object> {
-                ["records"] = initial.Records.DeepClone(), ["problems"] = initial.Problems.DeepClone(),
-                ["initialized"] = initial.Initialized });
+            var detached = DetachedData(doc);
             var records = LoadRecords(doc, detached, seeds);
             complete = detached.Problems.Count == 0;
             return records;
+        }
+
+        internal static JObject ObserveTransferPage(RhinoDoc doc, JArray seeds, out JArray problems, out string digest,
+            out JObject baseline)
+        {
+            var detached = DetachedData(doc);
+            baseline = LoadRecords(doc, detached, null);
+            // Compare real registry state, excluding any active discovery seeds from SQLite.
+            digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(baseline.ToString(Formatting.None))));
+            var records = LoadRecords(doc, detached, seeds);
+            problems = detached.Problems;
+            return records;
+        }
+
+        private static DocumentData DetachedData(RhinoDoc doc)
+        {
+            var initial = Data(doc);
+            return new DocumentData(new Dictionary<string, object> {
+                ["records"] = initial.Records.DeepClone(), ["problems"] = initial.Problems.DeepClone(),
+                ["initialized"] = initial.Initialized });
         }
 
         private static JObject LoadRecords(RhinoDoc doc, DocumentData state, JArray seeds)
@@ -134,12 +155,30 @@ namespace RhinoAlmondBridge
                 throw new ArgumentException("A semantic registration needs a persistent group GUID.");
             var scenes = Strings(record["scene_ids"]);
             var children = Strings(record["child_component_ids"] ?? new JArray());
-            return new JObject {
+            var validated = new JObject {
                 ["component_id"] = id, ["rhino_group_id"] = group.ToString("D"),
                 ["name"] = (string)record["name"] ?? id,
                 ["scene_ids"] = new JArray(scenes), ["child_component_ids"] = new JArray(children),
                 ["registration_status"] = (string)record["registration_status"] == "unregistered" ? "unregistered" : "registered"
             };
+            bool inactive = (string)validated["registration_status"] == "unregistered";
+            string evidence = inactive ? "undone_scene_transfers" : "scene_transfer_tokens";
+            CopyEvidence(record, validated, evidence);
+            if (!inactive) { CopyEvidence(record, validated, RevertedTransfers); }
+            return validated;
+        }
+
+        private static void CopyEvidence(JObject record, JObject validated, string key)
+        {
+            if (record[key] is JObject tokens && tokens.HasValues)
+            {
+                if (tokens.Properties().Any(p => String.IsNullOrWhiteSpace(p.Name) ||
+                    !Guid.TryParseExact((string)p.Value, "D", out var token) || token == Guid.Empty))
+                {
+                    throw new ArgumentException("Invalid Scene transfer evidence.");
+                }
+                validated[key] = tokens.DeepClone();
+            }
         }
 
         internal static string[] Strings(JToken value)
@@ -153,39 +192,95 @@ namespace RhinoAlmondBridge
             return result;
         }
 
-        internal static void Change(RhinoDoc doc, JObject records)
+        internal static void Change(RhinoDoc doc, JObject records, JObject recoveredBaseline = null,
+            JArray recoveredProblems = null)
         {
             var state = Data(doc);
-            var before = (JObject)state.Records.DeepClone();
+            var before = (JObject)(recoveredBaseline ?? state.Records).DeepClone();
             if (JToken.DeepEquals(before, records)) return;
             if (System.Text.Encoding.UTF8.GetByteCount(records.ToString(Formatting.None)) > MaxArchiveBytes - 64)
                 throw new InvalidOperationException("Component document registry exceeds its archive budget.");
-            if (!doc.AddCustomUndoEvent("ontological_holon registration", Restore, before))
+            var registrations = new JObject();
+            var promotions = new JObject();
+            foreach (var entry in records.Properties())
+            {
+                if (!IsRegistered(entry.Value)) { continue; }
+                var prior = before[entry.Name];
+                var tokens = entry.Value["scene_transfer_tokens"] as JObject ?? new JObject();
+                if (!IsRegistered(prior))
+                {
+                    registrations[entry.Name] = tokens.DeepClone();
+                    continue;
+                }
+                var added = new JObject(tokens.Properties().Where(p =>
+                    !JToken.DeepEquals(p.Value, prior["scene_transfer_tokens"]?[p.Name])));
+                if (added.HasValues) { promotions[entry.Name] = added; }
+            }
+            if (!doc.AddCustomUndoEvent("ontological_holon registration", Restore, (before, registrations, promotions, Replay.Undo)))
                 throw new InvalidOperationException("Could not record semantic registration Undo.");
             state.Records = (JObject)records.DeepClone();
+            if (recoveredBaseline != null)
+            {
+                state.Problems.ReplaceAll(recoveredProblems);
+                state.Initialized = true;
+            }
             doc.Modified = true;
         }
 
         private static void Restore(object sender, CustomUndoEventArgs args)
         {
             var state = Data(args.Document);
-            var previous = (JObject)args.Tag;
-            if (!args.Document.AddCustomUndoEvent(args.ActionDescription, Restore, state.Records.DeepClone()))
+            var (previous, registrations, promotions, replay) = ((JObject, JObject, JObject, Replay))args.Tag;
+            var next = replay == Replay.Undo ? Replay.Redo : Replay.Undo;
+            if (!args.Document.AddCustomUndoEvent(args.ActionDescription, Restore,
+                    ((JObject)state.Records.DeepClone(), registrations, promotions, next)))
                 throw new InvalidOperationException("Could not record semantic registration Redo.");
             var restored = (JObject)previous.DeepClone();
             // An undone registration remains an explicit non-active identity. A later
             // DB seed must not resurrect it, while unrelated legacy seeds stay usable.
             foreach (var property in state.Records.Properties())
-                if (restored[property.Name] == null)
+            {
+                var prior = restored[property.Name] as JObject;
+                bool wasActive = IsRegistered(property.Value);
+                bool sameGroup = prior == null || JToken.DeepEquals(prior["rhino_group_id"], property.Value["rhino_group_id"]);
+                var carried = (JObject)property.Value[RevertedTransfers]?.DeepClone() ?? new JObject();
+                bool removedRegistration = replay == Replay.Undo && wasActive && !IsRegistered(prior) && sameGroup && registrations[property.Name] != null;
+                if (wasActive && IsRegistered(prior) && sameGroup)
                 {
-                    var removed = (JObject)property.Value.DeepClone();
+                    // A separate link Undo carries its own proof back through earlier edits of this registration.
+                    if (replay == Replay.Undo && promotions[property.Name] is JObject links)
+                    {
+                        carried.Merge(links);
+                    }
+                    var replayed = carried.Properties().Where(p =>
+                        JToken.DeepEquals(p.Value, prior["scene_transfer_tokens"]?[p.Name])).ToArray();
+                    foreach (var link in replayed) { link.Remove(); }
+                    prior.Remove(RevertedTransfers);
+                    if (carried.HasValues) { prior[RevertedTransfers] = carried; }
+                }
+                if (prior == null || removedRegistration)
+                {
+                    var removed = prior ?? (JObject)property.Value.DeepClone();
                     removed["registration_status"] = "unregistered";
                     removed["child_component_ids"] = new JArray();
+                    removed.Remove("scene_transfer_tokens");
+                    removed.Remove(RevertedTransfers);
+                    if (removedRegistration)
+                    {
+                        // Keep proof in private plugin data; sync reconciles SQLite later.
+                        removed.Remove("undone_scene_transfers");
+                        var evidence = (JObject)registrations[property.Name].DeepClone();
+                        evidence.Merge(carried);
+                        if (evidence.HasValues) { removed["undone_scene_transfers"] = evidence; }
+                    }
                     restored[property.Name] = removed;
                 }
+            }
             state.Records = restored;
             state.Initialized = true;
         }
+
+        private static bool IsRegistered(JToken record) => (string)record?["registration_status"] == "registered";
 
         public static string Export(RhinoDoc doc)
         {

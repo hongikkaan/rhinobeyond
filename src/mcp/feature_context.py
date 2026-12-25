@@ -11,6 +11,7 @@ if TYPE_CHECKING:
     from almond_mcp.grasshopper.library import LibraryIndexer
     from almond_mcp.research.library import ConstructionLibrary, HistoryLibrary
     from almond_mcp.model.library import MaterialLibrary
+    from almond_mcp.plan.updates import PlanningUpdate
     from almond_mcp.retrieval_store import AlmondStore
 
 
@@ -33,3 +34,5 @@ class FeatureContext:
     history_library: HistoryLibrary
     exchange_reports: Callable[[], ExchangeReports]
     _execute_rhinocode: Callable[..., dict] | None = None
+    _step_selection: Callable[[], dict[str, object]] | None = None
+    _confirm_loop_output: Callable[[PlanningUpdate], bool] | None = None

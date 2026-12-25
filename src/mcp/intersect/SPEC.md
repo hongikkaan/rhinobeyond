@@ -22,4 +22,4 @@ BlockEditNew에서는 `inspect_02-get_objects` tool의 `scope="current"`로 현�
 
 절삭 후에는 확인된 객체 GUID와 커터의 배치 경로로 같은 쌍을 재검사한다. `previous_result.recheck`에 두 핸들, 형상 CRC와 판정을 기록한다. 재검사가 누락되거나 불일치하면 일시 중지하고, null 결과는 `failed_pairs`에 남긴다. 뒤이은 조회나 캡처가 실패해도 `previous_result`의 완료된 편집과 재검사 근거를 유지한다. 완료가 불확실하면 자동 진행과 재실행을 중단한다.
 
-[공개 도구 선언](tool-declarations.md)
+[공개 도구 선언](../../../TOOL-DECLARATIONS-CURRENT.md#intersect)

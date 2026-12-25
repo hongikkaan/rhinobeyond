@@ -12,6 +12,7 @@ from almond_mcp.feature_context import FeatureContext
 
 if TYPE_CHECKING:
     from almond_mcp.asset.exchange_runtime import ExchangeReports
+    from almond_mcp.plan.updates import PlanningUpdate
 
 
 @dataclass(frozen=True)
@@ -27,6 +28,9 @@ def create_server(
     send: Callable[..., str] | None,
     execute_source: Callable[..., dict] | None = None,
     exchange_reports: Callable[[], ExchangeReports] | None = None,
+    step_selection: Callable[[], dict[str, object]] | None = None,
+    confirm_loop_output: Callable[[PlanningUpdate], bool] | None = None,
+    response_mode: str = "structured_only",
 ) -> ServerApplication:
     from almond_mcp.asset.category_menu import AssetCategoryMenu
     from almond_mcp.asset.library_index import AssetLibraryIndexer
@@ -72,6 +76,8 @@ def create_server(
         history_library=history,
         _execute_rhinocode=execute_source,
         exchange_reports=exchange_reports or local_exchange_reports,
+        _step_selection=step_selection,
+        _confirm_loop_output=confirm_loop_output,
     )
     # Retire the legacy supplier catalogue from searchable cache. Keep its
     # local files and any existing references.
@@ -83,7 +89,7 @@ def create_server(
     _sync_capsule_library(features.retrieval_store, capsules)
 
     mcp = FastMCP("Almond")
-    boundary = PublicToolBoundary()
+    boundary = PublicToolBoundary(response_mode=response_mode)
     mcp.add_middleware(boundary)
     for module in FEATURE_MODULES:
         import_module(module).register(mcp, features)

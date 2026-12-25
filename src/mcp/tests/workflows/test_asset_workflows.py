@@ -1022,7 +1022,7 @@ def test_2d_and_diagram_placement_omit_floor(tmp_path, call_tool, tool, root_var
         assert rejected["error_code"] == "asset_floor_not_applicable"
         assert rejected["mutation_state"] == "not_started"
     else:
-        assert result["status"] == "success" and result["object_guid"] == "marker-guid"
+        assert result["status"] == "executed" and result["object_guid"] == "marker-guid"
     request, = requests
     assert {key: request[key] for key in destination} == destination
     assert request["position"] == [12, 15, 2] and request["rotation_degrees"] == 30 and request["scale"] == 0.5
@@ -1090,7 +1090,7 @@ def test_pat_asset_uses_hatch_tool_without_placement(tmp_path, call_tool):
     assert "drawing_04-import_hatches tool" in rejected["next_step_guide"]
 
     _, imported = call_tool(server, "drawing_04-import_hatches", asset_id="hatch")
-    assert imported["status"] == "success"
+    assert imported["status"] == "executed"
     assert requests == [{"type": "import_hatch_patterns", "file_path": str(drawing / "pattern.PAT")}]
 
 

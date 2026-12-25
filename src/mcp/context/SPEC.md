@@ -1,6 +1,6 @@
 # 프로젝트 정보와 정책
 
-[공개 선언](tool-declarations.md)의 프로젝트 도구 두 개는 저장된 문서에 연결한 세션에서 제공한다. 런타임은 선택한 문서의 binding 확인, 전송, 프로젝트 저장소 및 실행 현황을 제공한다. 프로젝트 도구는 관찰 항목과 반환 필드를 결정한다.
+[공개 선언](../../../TOOL-DECLARATIONS-CURRENT.md#context)의 프로젝트 도구 두 개는 저장된 문서에 연결한 세션에서 제공한다. 런타임은 선택한 문서의 binding 확인, 전송, 프로젝트 저장소 및 실행 현황을 제공한다. 프로젝트 도구는 관찰 항목과 반환 필드를 결정한다.
 
 ## 프로젝트 정보
 
@@ -24,7 +24,9 @@ RhinoTerminal과 별도 창의 문서 전용 세션, beyond 외부 host는 `init
 
 standalone MCP의 `initialize.instructions`는 비어 있다. 공개 도구 목록과 기술 참고 자료는 `context_01-get_policy` tool로 조회한다. 연결별 시작 안내와 정책 전달은 [stdio 검사](../../../tests/integration/test_stdio_contract.py)에서 확인한다. [외부 연결기의 시작 안내](../../runtime/beyond/SPEC.md#공통-모델링-안내)
 
-`guide_version`은 정책 키·설명·경로와 지침 파일·공개 도구명 수집용 소스·스크립팅 자료의 정규화 SHA-256으로 계산한다. 스냅샷 수집 중 변경하면 조회를 중단한다. 모든 정책 응답은 `guide_version`과 `selected_policy`를 반환한다. `metadata`와 `rhinocode`의 `source_refs`, `rhino_scripting`의 `scripting_skill.sources`에서 출처 경로와 해시를 확인한다.
+`guide_version`은 정책 키·설명·경로와 지침 파일·공개 도구명 수집용 소스·스크립팅 자료의 SHA-256으로 계산한다. 스냅샷 수집 중 변경하면 조회를 중단한다. 기존 정책 조회는 `guide_version`과 `selected_policy`를 반환한다. `metadata`와 `rhinocode`의 `source_refs`, `rhino_scripting`의 `scripting_skill.sources`에서 출처 경로와 해시를 확인한다.
+
+새 세션에서 첫 설계 판단 전에 `fundamental`의 `drawing-analysis`와 `space-and-assembly` 본문을 각각 읽는다. 회차나 Step마다 반복하지 않는다. `framework`와 `workflow`는 작업에 맞게 고른다. 기술 참조인 `policy`를 포함해 호출당 하나만 고른다. 지침 조회는 `selected_guide`, 원문 `text`, `source_refs`, `guide_version`을 반환한다. 참조 그림은 PNG 이미지 또는 SVG 첨부로 같은 응답에 들어 있다. `src/mcp/context/guides` 원문은 wheel·sdist에 함께 배치한다.
 
 체크아웃은 문서 연결 전용 도구 선언도 수집하고, standalone wheel은 설치된 공통 도구명만 수집한다. 검증은 정책 목록과 출처, 본문과 버전, 경로별 공개 스키마와 응답의 선택값 일치, wheel·sdist의 지침 파일을 확인한다.
 

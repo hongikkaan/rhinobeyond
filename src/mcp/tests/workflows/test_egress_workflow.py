@@ -41,7 +41,7 @@ def test_legacy_xy_floor_unreviewed(call_tool):
                                  exits=[{"x_mm": 0, "y_mm": 0, "width_mm": 900},
                                         {"x_mm": 30000, "y_mm": 0, "width_mm": 900}],
                                  travel_distances_m=[15], no_dead_end=True)
-    assert not result.is_error and evidence["status"] == "success"
+    assert not result.is_error and evidence["status"] == "executed"
     assert evidence["footprint_source"] == "bounds"
     assert evidence["passed"] is False and evidence["review_status"] == "partial_pass"
     checks = {item["check"]: item for item in evidence["checks"]}
@@ -182,7 +182,7 @@ def test_review_coverage(call_tool, width, lengths, dead_end, summary, travel, c
     result, evidence = call_tool(egress_server(), EGRESS, plate_polygon_mm=FOOTPRINT, **FLOOR,
                                  exits=[measured(0, 0, 0), measured(30000, 0, 0, width=width)],
                                  travel_distances_m=lengths, dead_end_m=dead_end)
-    assert not result.is_error and evidence["status"] == "success"
+    assert not result.is_error and evidence["status"] == "executed"
     assert evidence["review_status"] == summary and evidence["passed"] is (summary == "pass")
     checks = {item["check"]: item for item in evidence["checks"]}
     assert checks["max_travel_distance_m"]["status"] == travel

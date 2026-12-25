@@ -24,20 +24,18 @@ def test_face_edit_stdio(bound_stdio):
             ]
             rejected = await client.call_tool(TOOL, {**connection, "edits": edits})
             assert rejected.is_error
-            assert json.loads(rejected.structured_content["result"])["error_code"] == "invalid_arguments"
+            assert rejected.structured_content["error_code"] == "invalid_arguments"
 
             for stop in (True, False):
                 result = await client.call_tool(TOOL, {**connection, "edits": edits, "stop_on_prepare_error": stop})
                 assert result.is_error
-                serialized = result.structured_content["result"]
-                assert serialized == result.content[0].text
-                Draft202012Validator(tool.output_schema).validate(result.structured_content)
-                body = json.loads(serialized)
-                Draft202012Validator(tool.output_schema["properties"]["result"]["contentSchema"]).validate(body)
+                assert result.content == []
+                body = result.structured_content
+                Draft202012Validator(tool.output_schema).validate(body)
                 assert body["excuted"] == ([] if stop else [VALID])
                 assert body["error"]["items"][-1] == {
                     "object_id": STALE, "status": "rejected", "reason": STALE_REASON,
                 }
-                assert serialized.count(STALE_REASON) == 1
+                assert json.dumps(body, ensure_ascii=False).count(STALE_REASON) == 1
 
     asyncio.run(scenario())

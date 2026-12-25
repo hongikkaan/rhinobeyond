@@ -85,12 +85,23 @@ class LoopingStore:
             return self._commit_loop(connection, plan, resume, feedback, transition_id)
 
     def _commit_loop(self, connection, plan, resume, feedback, transition_id):
-        plan_id = plan["plan_id"]
         result = self._execute_looping(connection, plan, resume, feedback)
+        self._save_transition(connection, result, transition_id)
+        return result
+
+    def _save_transition(self, connection, plan, transition_id):
         if transition_id is not None:
             connection.execute("INSERT INTO workspace_loop_transitions VALUES(?,?,?,?)",
-                               (transition_id, plan_id, result["loop_no"], result["revision"]))
-        return result
+                               (transition_id, plan["plan_id"], plan["loop_no"], plan["revision"]))
+
+    def _start_step(self, connection, plan, step):
+        if step is None or step["status"] == "running":
+            return plan
+        plan_id, step_id, loop_no = plan["plan_id"], step["step_id"], plan["loop_no"]
+        self._ready_predecessor(connection, plan_id, step_id, loop_no)
+        connection.execute("""UPDATE generation_loop_steps SET status='running'
+                            WHERE plan_id=? AND loop_no=? AND step_id=?""", (plan_id, loop_no, step_id))
+        return self._record_generation_revision(connection, plan_id, "update_step:" + step_id, step_id)
 
     def _execute_looping(self, connection, plan, resume, feedback):
         plan_id = plan["plan_id"]

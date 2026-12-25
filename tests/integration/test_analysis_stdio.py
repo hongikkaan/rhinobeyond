@@ -36,7 +36,7 @@ async def inspect_analysis(route, directory):
         for name in (PROFILES, VALIDATE, VISUALIZE, REPORT, EGRESS):
             schema = tools[name].output_schema
             assert schema is not None
-            schemas[name] = schema["properties"]["result"]["contentSchema"]
+            schemas[name] = schema
         assert set(schemas[EGRESS]["properties"]["review_status"]["enum"]) == {
             "pass", "fail", "partial_pass", "unreviewed",
         }
@@ -44,9 +44,8 @@ async def inspect_analysis(route, directory):
         async def call(name, *, error=False, **arguments):
             result = await client.call_tool(name, {**connection, **arguments})
             assert result.is_error is error, result.content
-            serialized = result.structured_content["result"]
-            assert result.content[0].text == serialized
-            body = json.loads(serialized)
+            assert result.content == []
+            body = result.structured_content
             Draft202012Validator(schemas[name]).validate(body)
             return body
 
@@ -58,7 +57,7 @@ async def inspect_analysis(route, directory):
         plan = {"plate_bounds_mm": [0, 0, 10000, 10000], "exits": exits,
                 "travel_distances_m": [12], "no_dead_end": True}
         partial = await call(EGRESS, **plan)
-        assert (partial["status"], partial["review_status"], partial["passed"]) == ("success", "partial_pass", False)
+        assert (partial["status"], partial["review_status"], partial["passed"]) == ("executed", "partial_pass", False)
         checks = {check["check"]: check for check in partial["checks"]}
         assert checks["exit_floor_level"]["status"] == "unreviewed"
         level = {**plan, "floor_name": "1F", "floor_elevation_mm": 0,
@@ -84,12 +83,12 @@ async def inspect_analysis(route, directory):
         async def plan(name, **arguments):
             reply = await client.call_tool(name, {**connection, **arguments})
             assert not reply.is_error, reply.content
-            return json.loads(reply.content[0].text)
+            return reply.structured_content
 
         created = await plan("plan_02-create", request={"target": "plan", "title": "Frame", "goal": "Review frame"})
         plan_id = created["plan"]["plan_id"]
         loop = await plan("plan_03-execute_looping", plan_id=plan_id, artifact_name="frame")
-        await plan("plan_10-set_working", plan_id=plan_id, loop_no=loop["loop_no"], step_id=loop["next_step_id"])
+        assert loop["current_step"]["status"] == "running"
         exported = await call(REPORT, run_id=structural["run_id"])
         assert exported["runs"] == 1 and exported["latest_method"] == "native"
         report, = directory.rglob("structural-validation.md")

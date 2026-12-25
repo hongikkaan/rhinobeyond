@@ -105,7 +105,12 @@ def project_discovery_section(section, value, warnings, *, format_layers=_format
         return None
     if len(value) > VIEW_LIST_LIMIT:
         warnings.append(f"{section}: first {VIEW_LIST_LIMIT} of {len(value)} returned.")
-    return value[:VIEW_LIST_LIMIT]
+    rows = value[:VIEW_LIST_LIMIT]
+    if section == "display_modes":
+        # Older menu-capable Bridges return identities only. Keep their modes selectable.
+        fallback = "이 Bridge가 표시 설정을 반환하지 않아 대표 뷰에서 선과 면의 표현을 확인한다."
+        return [{"description": fallback, **row} for row in rows]
+    return rows
 
 
 def _observe(send, sections):

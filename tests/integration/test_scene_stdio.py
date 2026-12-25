@@ -2,6 +2,7 @@
 import asyncio
 import json
 import os
+from typing import Any
 from uuid import UUID
 
 from jsonschema import Draft202012Validator
@@ -9,6 +10,7 @@ import pytest
 
 from render_tool_declarations import ROOT, open_stdio, stdio_parameters
 
+SCENE_GROUP_ID = "01020304-0000-0000-0000-000000000005"
 
 @pytest.mark.parametrize("route", ["terminal", "beyond"])
 def test_scene_and_holon_contract(tmp_path, route):
@@ -33,17 +35,25 @@ def test_scene_and_holon_contract(tmp_path, route):
                 result = reply.structured_content
                 schema = tools[tool].output_schema
                 Draft202012Validator(schema).validate(result)
-                assert result["result"] == reply.content[0].text
-                payload = json.loads(result["result"])
-                Draft202012Validator(schema["properties"]["result"]["contentSchema"]).validate(payload)
-                return payload
+                assert reply.content == []
+                return result
 
             description = r"Z:\records\gallery"
             meaning = r"Z:\records\access"
             scene = (await call("scene_02-create", name="Gallery", description=description))["scene"]
             scene_id = scene["scene_id"]
+            added_group = await call("scene_01-add_objects", scene_id=scene_id, group_ids=[SCENE_GROUP_ID])
+            assert added_group["failed_group_indices"] == []
+            assert added_group["display_sync"]["status"] == "not_applied"
+            assert (await call("scene_04-get", scene_id=scene_id))["scene"]["direct_group_ids"] == [SCENE_GROUP_ID]
+            geometry = await call("scene_06-get_objects", scene_id=scene_id, include_ids=True)
+            assert [obj["rhino_guid"] for obj in geometry["objects"]] == [SCENE_GROUP_ID]
             edited = await call("scene_12-update", scene_id=scene_id, name="Entry gallery")
             assert edited["scene"]["revision"] > scene["revision"]
+            assert edited["display_sync"]["status"] == "not_applied"
+            released = await call("scene_10-remove_objects", scene_id=scene_id, group_ids=[SCENE_GROUP_ID])
+            assert released["display_sync"]["status"] == "not_applied"
+            assert not (await call("scene_04-get", scene_id=scene_id))["scene"]["direct_group_ids"]
             rows = (await call("scene_07-list"))["scenes"]
             assert [(row["name"], row["description"]) for row in rows] == [("Entry gallery", description)]
 
@@ -51,9 +61,14 @@ def test_scene_and_holon_contract(tmp_path, route):
             object_ids = [str(UUID(int=1))]
             rejected = await call(upsert, error=True, name="Bridge", object_ids=object_ids, scene_ids=[scene_id])
             assert rejected["error_code"] == "invalid_arguments"
-            holon_id = (await call(upsert, name="Bridge", object_ids=object_ids, meaning=meaning))["holon"]["holon_id"]
+            registered = await call(upsert, name="Bridge", object_ids=object_ids, meaning=meaning)
+            assert registered["display_sync"]["status"] == "not_applied"
+            holon_id = registered["holon"]["holon_id"]
             added = await call(change, scene_id=scene_id, holon_id=holon_id, operation="add")
             assert added["changed"] is True
+            assert added["display_sync"]["status"] == "not_applied"
+            aligned = await call("scene_11-sync_holon", holon_id=holon_id)
+            assert aligned["changed"] == 0 and aligned["display_sync"]["status"] == "not_applied"
             guide = added["next_step_guide"]
             assert guide["arguments"] == {**routing, "scene_id": scene_id}
             detail = (await call(guide["tool"], **guide["arguments"]))["scene"]
@@ -72,5 +87,146 @@ def test_scene_and_holon_contract(tmp_path, route):
             assert (await call("scene_04-get", scene_id=other))["scene"]["direct_holons"] == detail["direct_holons"]
             await call(change, scene_id=other, holon_id=holon_id, operation="remove")
             assert (await call("scene_05-get_holon", holon_id=holon_id))["holon"]["meaning"] == meaning
+
+            await call("scene_01-add_objects", scene_id=scene_id, group_ids=[SCENE_GROUP_ID])
+            canopy = (await call(upsert, name="Canopy", rhino_group_id=SCENE_GROUP_ID,
+                                 object_ids=[SCENE_GROUP_ID]))["holon"]["holon_id"]
+            registered = (await call("scene_04-get", scene_id=scene_id))["scene"]
+            assert registered["direct_group_ids"] == []
+            assert registered["direct_holons"][0]["holon_id"] == canopy
+
+            # Only the private transport fixture simulates Rhino's native Undo/Redo.
+            model_root = tmp_path / "model" if route == "beyond" else tmp_path
+            undo = model_root / "fixture-registration-undone"
+            undo.touch()
+            aligned = await call("scene_11-sync_holon", scene_id=scene_id)
+            assert aligned["changed"] == 1 and aligned["display_sync"]["status"] == "not_applied"
+            restored = (await call("scene_04-get", scene_id=scene_id))["scene"]
+            assert restored["direct_group_ids"] == [SCENE_GROUP_ID] and restored["direct_holons"] == []
+            undo.unlink()
+            assert (await call("scene_11-sync_holon", scene_id=scene_id))["changed"] == 1
+            redone = (await call("scene_04-get", scene_id=scene_id))["scene"]
+            assert redone["direct_group_ids"] == [] and redone["direct_holons"] == registered["direct_holons"]
+
+            # Redo an unlink without applying the intermediate registration Redo to the DB.
+            await call(change, scene_id=scene_id, operation="remove", holon_id=canopy)
+            sync, get_scene = "scene_11-sync_holon", "scene_04-get"
+            removal_undo = model_root / "fixture-membership-removal-undone"
+            assert (await call(sync, scene_id=scene_id))["changed"] == 0
+            removal_undo.touch()
+            undo.touch()
+            await call(sync, scene_id=scene_id)
+            assert (await call(get_scene, scene_id=scene_id))["scene"]["direct_group_ids"] == [SCENE_GROUP_ID]
+            undo.unlink()
+            removal_undo.unlink()
+            await call(sync, scene_id=scene_id)
+            unlinked = (await call(get_scene, scene_id=scene_id))["scene"]
+            assert unlinked["direct_group_ids"] == unlinked["direct_holons"] == []
+
+            # Sync between the two Undos, with no space yet for the recovered ordinary link.
+            removal_undo.touch()
+            await call(sync, scene_id=scene_id)
+            assert (await call(get_scene, scene_id=scene_id))["scene"]["direct_holons"] == registered["direct_holons"]
+            fillers = [str(UUID(int=n)) for n in range(100, 164)]
+            assert (await call("scene_01-add_objects", scene_id=scene_id, group_ids=fillers))["failed_group_indices"] == []
+            before = (await call(get_scene, scene_id=scene_id))["scene"]
+            undo.touch()
+            limit = await call(sync, scene_id=scene_id)
+            assert limit["status"] == "error" and limit["error_code"] == "scene_group_limit"
+            assert limit["mutation_applied"] is False and scene_id in limit["message"]
+            assert str(model_root / "disposable.3dm").lower() in limit["message"].lower()
+            assert "inspect_02-get_objects tool" in limit["next_action"]
+            assert (await call(get_scene, scene_id=scene_id))["scene"] == before
+            await call("scene_10-remove_objects", scene_id=scene_id, group_ids=fillers[:1])
+            await call(sync, scene_id=scene_id)
+            at_cap = (await call(get_scene, scene_id=scene_id))["scene"]
+            assert set(at_cap["direct_group_ids"]) == {SCENE_GROUP_ID, *fillers[1:]}
+            assert (await call(sync, scene_id=scene_id))["changed"] == 0
+            assert (await call(get_scene, scene_id=scene_id))["scene"] == at_cap
+
+            # Removing the restored ordinary link still blocks the old registration Redo.
+            await call("scene_10-remove_objects", scene_id=scene_id, group_ids=[SCENE_GROUP_ID])
+            before = (await call(get_scene, scene_id=scene_id))["scene"]
+            undo.unlink()
+            conflict = await call(sync, scene_id=scene_id)
+            assert conflict["error_code"] == "scene_group_redo_conflict" and conflict["mutation_applied"] is False
+            assert (await call(get_scene, scene_id=scene_id))["scene"] == before
+            unrelated = await call(sync, holon_id=holon_id)
+            assert unrelated["checked"] == 1 and unrelated["changed"] == 0 and unrelated["live_verified"] is True
+
+            repair_scene = (await call("scene_02-create", name="Repair"))["scene"]["scene_id"]
+            repair_group = str(UUID(int=200))
+            await call("scene_01-add_objects", scene_id=repair_scene, group_ids=[repair_group])
+            (model_root / "fixture-scene-repair").write_text(repair_group, encoding="ascii")
+            await call(sync, scene_id=repair_scene)
+            repaired = (await call(get_scene, scene_id=repair_scene))["scene"]
+            assert repaired["direct_group_ids"] == [] and repaired["direct_holons"][0]["holon_id"] == "repair"
+            transfer_undo = model_root / "fixture-repair-link-undo"
+            registration_undo = model_root / "fixture-repair-registration-undo"
+            transfer_undo.touch()
+            await call(sync, scene_id=repair_scene)
+            registration_undo.touch()
+            await call(sync, scene_id=repair_scene)
+            restored = (await call(get_scene, scene_id=repair_scene))["scene"]
+            assert restored["direct_group_ids"] == [repair_group] and restored["direct_holons"] == []
+            registration_undo.unlink()
+            await call(sync, scene_id=repair_scene)
+            assert (await call(get_scene, scene_id=repair_scene))["scene"]["direct_group_ids"] == [repair_group]
+            transfer_undo.unlink()
+            await call(sync, scene_id=repair_scene)
+            redone = (await call(get_scene, scene_id=repair_scene))["scene"]
+            assert redone["direct_group_ids"] == [] and redone["direct_holons"] == repaired["direct_holons"]
+
+            # Add the ordinary group during registration Undo, then move it after registration Redo.
+            for intermediate in (False, True):
+                hall = (await call("scene_02-create", name=f"Active transfer {intermediate}"))["scene"]["scene_id"]
+                group = str(UUID(int=302 if intermediate else 301))
+                inputs: dict[str, Any] = dict(name="Active canopy", rhino_group_id=group, object_ids=[group])
+                active = (await call(upsert, **inputs))["holon"]["holon_id"]
+                active_undo = model_root / "fixture-active-upsert-undo"
+                active_undo.write_text(f"{active} registration", encoding="ascii")
+                await call("scene_01-add_objects", scene_id=hall, group_ids=[group])
+                active_undo.unlink()
+
+                if intermediate:
+                    missing_proof = model_root / "fixture-upsert-missing-proof"
+                    missing_proof.touch()
+                    before = (await call(get_scene, scene_id=hall))["scene"]
+                    failed = await call(upsert, holon_id=active, **inputs)
+                    assert failed["error_code"] == "component_reconciliation_required" and failed["requires_reconciliation"]
+                    assert before["direct_group_ids"] == [group] and (await call(get_scene, scene_id=hall))["scene"] == before
+                    missing_proof.unlink()
+                    await call(sync, holon_id=active)
+                else:
+                    assert (await call(upsert, holon_id=active, **inputs))["holon"]["holon_id"] == active
+
+                moved = (await call(get_scene, scene_id=hall))["scene"]
+                assert moved["direct_group_ids"] == [] and [h["holon_id"] for h in moved["direct_holons"]] == [active]
+                if intermediate:
+                    active_undo.write_text(f"{active} link", encoding="ascii")
+                    await call(sync, holon_id=active)
+                    undone_link = (await call(get_scene, scene_id=hall))["scene"]
+                    assert undone_link["direct_group_ids"] == undone_link["direct_holons"] == []
+                active_undo.write_text(f"{active} registration", encoding="ascii")
+                await call(sync, scene_id=hall)
+                restored = (await call(get_scene, scene_id=hall))["scene"]
+                assert restored["direct_group_ids"] == [group] and restored["direct_holons"] == []
+                active_undo.write_text(f"{active} link", encoding="ascii")
+                await call(sync, scene_id=hall)
+                assert (await call(get_scene, scene_id=hall))["scene"]["direct_group_ids"] == [group]
+                active_undo.unlink()
+                await call(sync, scene_id=hall)
+                redone = (await call(get_scene, scene_id=hall))["scene"]
+                assert redone["direct_group_ids"] == [] and redone["direct_holons"] == moved["direct_holons"]
+
+                if not intermediate:
+                    active_undo.write_text(f"{active} registration", encoding="ascii")
+                    await call(sync, scene_id=hall)
+                    await call("scene_10-remove_objects", scene_id=hall, group_ids=[group])
+                    before = (await call(get_scene, scene_id=hall))["scene"]
+                    active_undo.unlink()
+                    conflict = await call(sync, scene_id=hall)
+                    assert conflict["error_code"] == "scene_group_redo_conflict" and conflict["mutation_applied"] is False
+                    assert (await call(get_scene, scene_id=hall))["scene"] == before
 
     asyncio.run(run())

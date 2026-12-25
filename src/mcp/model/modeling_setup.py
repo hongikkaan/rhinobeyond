@@ -5,7 +5,8 @@ import json
 
 from almond_mcp.model import modeling_policy
 
-ASSIGNMENT_METADATA_VERSION = 4
+ASSIGNMENT_METADATA_VERSION = 5
+LAYER_ASSIGNMENT_VERSION = 2
 
 
 def literal(value) -> str:
@@ -27,13 +28,20 @@ def script(call: str) -> str:
 
 
 def material_script(material, guids, extra_strings):
+    floor = extra_strings.get("Floor", "")
+    floor_argument = ""
+    if isinstance(floor, list):
+        names = ", ".join(json.dumps(name, ensure_ascii=True) for name in floor)
+        floor_argument = f", new string[] {{ {names} }}"
+        extra_strings = {key: value for key, value in extra_strings.items() if key != "Floor"}
+
     entries = ", ".join("{ " + json.dumps(key) + ", " + json.dumps(value, ensure_ascii=True) + " }"
                         for key, value in extra_strings.items())
     ids = ", ".join("new Guid(" + json.dumps(value) + ")" for value in guids)
     payload = recipe(material)
     payload["layer_settings"] = modeling_policy.material_layer(material)
     return script(f"ModelingMaterials.ApplyAssignment(doc, {literal(payload)}, new Guid[] {{ {ids} }}, "
-                  f"new Dictionary<string, string> {{ {entries} }})")
+                  f"new Dictionary<string, string> {{ {entries} }}{floor_argument})")
 
 
 def dispatch(code, send, timeout=60.0):
@@ -68,9 +76,10 @@ def check_bridge(send, *, require_assignment=False, require_material_layer=False
             return {"status": "error", "error_code": "unsupported_material_assignment_metadata", "mutation_state": "not_started",
                     "message": f"Load a Bridge with material_assignment_metadata={ASSIGNMENT_METADATA_VERSION} "
                                "before assigning material."}
-        if require_material_layer and context.get("capabilities", {}).get("material_layer_assignment") != 1:
+        if require_material_layer and context.get("capabilities", {}).get("material_layer_assignment") != LAYER_ASSIGNMENT_VERSION:
             return {"status": "error", "error_code": "unsupported_material_layer_assignment", "mutation_state": "not_started",
-                    "message": "Load the updated Bridge (material_layer_assignment=1) before assigning a material layer."}
+                    "message": f"Load a Bridge with material_layer_assignment={LAYER_ASSIGNMENT_VERSION} "
+                               "to assign ByLayer material and ByMaterial display color."}
     except Exception as exc:
         return {"status": "error", "mutation_state": "not_started", "message": str(exc)}
     return None

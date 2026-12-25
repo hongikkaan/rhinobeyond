@@ -1,10 +1,8 @@
 """Document admission for tools served without a bound Rhino transport."""
-import json
 
 from fastmcp.server.middleware import Middleware
 from fastmcp.tools import ToolResult
 
-from almond_mcp.output_contracts import public_tool_contract
 from almond_mcp.tool_declarations import public_result
 from almond_mcp.tool_response import document_required
 
@@ -26,8 +24,4 @@ class StandaloneTools(Middleware):
             return await call_next(context)
 
         body = public_result(name, error)
-        serialized = json.dumps(body, ensure_ascii=False)
-        structured = {"result": serialized} if public_tool_contract(name)["wrapped"] else body
-        # The camera contract carries its human-readable diagnostic in the text block.
-        return ToolResult(content=serialized if "message" in body else error["message"],
-                          structured_content=structured, is_error=True)
+        return ToolResult(content=[], structured_content={"message": error["message"], **body}, is_error=True)

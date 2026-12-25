@@ -85,6 +85,7 @@ class Clipping:
     Id = "ccb9aeaf-d185-47b5-8165-75985b869510"
     Name = "Third floor"
     IsReference = False
+    Geometry = None
     ClippingPlaneGeometry = SimpleNamespace(Plane=Plane.WorldXY)
 
     def __init__(self):
@@ -111,8 +112,10 @@ def load_plan_section():
             ClippingPlaneObject=Clipping,
             ObjectEnumeratorSettings=SimpleNamespace,
             ActiveSpace=model_space,
-            ObjectColorSource=SimpleNamespace(ColorFromLayer="layer"),
-            ObjectPlotColorSource=SimpleNamespace(PlotColorFromLayer="layer"),
+            ObjectColorSource=SimpleNamespace(ColorFromLayer="ColorFromLayer", ColorFromObject="ColorFromObject",
+                                              ColorFromParent="ColorFromParent"),
+            ObjectPlotColorSource=SimpleNamespace(PlotColorFromLayer="layer", PlotColorFromObject="object",
+                                                  PlotColorFromDisplay="display"),
             ObjectPlotWeightSource=SimpleNamespace(PlotWeightFromLayer="layer", PlotWeightFromObject="object"),
         ),
         RhinoApp=SimpleNamespace(Wait=lambda: None, EscapeKeyPressed=Events()),
@@ -385,6 +388,138 @@ class UpdatePlacement(unittest.TestCase):
 
 
 class OutputCommit(unittest.TestCase):
+    def test_attachment_scope(self):
+        ps = load_plan_section()
+        clip = Clipping()
+        doc = document(clip)
+
+        class Brep(Geometry):
+            def Duplicate(self):
+                return Brep()
+
+            def GetBoundingBox(self, _accurate):
+                return SimpleNamespace(Transform=lambda _: None,
+                                       GetCorners=lambda: [Point(0, 0, -1), Point(0, 0, 1)])
+
+        ps.G.Brep = Brep
+        for kind in ("Surface", "Extrusion", "SubD", "ClippingPlaneSurface"):
+            setattr(ps.G, kind, type(kind, (), {}))
+        ps.D.InstanceObject = type("InstanceObject", (), {})
+        ps.G.Transform.Identity = None
+        for name, serial in (("local", None), ("attached", 42), ("unattached", 43)):
+            source = drawing_object(name, Attributes({}), Brep())
+            source.IsReference = serial is not None
+            source.ReferenceModelSerialNumber = serial
+            doc.Objects.active[name] = source
+        doc.Layers.AddPath("Model walls")
+
+        def sections(_doc, records, *_options):
+            return [ps.output(Geometry(), Attributes({}), "section", {row["source"]}) for row in records]
+
+        plane = clip.ClippingPlaneGeometry.Plane
+        cut = dict(plane=plane, target=plane, enabled=False, ids=set(), layers=set())
+        cases = (
+            ("Create", {}, False),
+            ("Create", {"include_attachments": True}, True),
+            ("Update", {}, True),
+            ("Update", {"include_attachments": False}, False),
+            ("Update", {}, False),
+        )
+        with (redirect_stdout(io.StringIO()), patch.object(ps, "read_clip", return_value=cut),
+              patch.object(ps, "sections", side_effect=sections),
+              patch.object(ps, "resolved_attributes", side_effect=lambda _, attrs, __: attrs.Duplicate()),
+              patch.object(ps, "drawing_transform", return_value=Point(0, 0, 0))):
+            for operation, options, expected in cases:
+                with self.subTest(operation=operation, options=options, include=expected):
+                    result = ps.run(doc, operation, [clip.Id], elevation=False,
+                                    observe_attachments=lambda: lambda serial: serial == 42, **options)
+                    self.assertEqual(result["status"], "completed", result)
+                    output = result["results"][0]
+                    self.assertIs(output["extraction"]["include_attachments"], expected)
+                    source_names = set()
+                    for identity in output["object_ids"]:
+                        attrs = doc.Objects.FindId(identity).Attributes
+                        source_names.update(json.loads(attrs.GetUserString("ps:sources")))
+                    self.assertEqual(source_names, {"local", "attached"} if expected else {"local"})
+
+    def test_elevation_color_at_bake(self):
+        ps = load_plan_section()
+        use_linear_curves(ps)
+        ps.G.Curve.JoinCurves = staticmethod(lambda curves, *_: (curves, list(range(len(curves)))))
+        ps.G.Intersect.Intersection.CurveSelf = lambda *_: []
+        clip = Clipping()
+        doc = document(clip)
+        colors = ps.D.ObjectColorSource
+        ps.D.ObjectLinetypeSource = SimpleNamespace(LinetypeFromObject="object")
+        ps.D.ObjectSectionAttributesSource = SimpleNamespace(FromObject="object", FromSectioner="sectioner")
+
+        class Rgb(tuple[int, int, int]):
+            def ToArgb(self):
+                return int.from_bytes(bytes(self), "big")
+
+        class Source(Attributes):
+            PlotColorSource = PlotWeightSource = LinetypeSource = SectionAttributesSource = "object"
+            LinetypeIndex = -1
+            LinetypePatternScale = 1
+
+            def __init__(self, mode, color, layer):
+                super().__init__({})
+                self.ColorSource, self.ObjectColor, self.LayerIndex = mode, color, layer
+
+            def DrawColor(self, doc):
+                if self.ColorSource == colors.ColorFromLayer:
+                    return doc.Layers[self.LayerIndex].Color
+                return self.ObjectColor
+
+            def ComputedPlotColor(self, _doc):
+                return (0, 0, 0)
+
+            def ComputedPlotWeight(self, _doc):
+                return self.PlotWeight
+
+            def GetCustomLinetype(self):
+                return None
+
+        ps.D.ObjectAttributes = lambda: Source(colors.ColorFromObject, None, 0)
+        layer_index = doc.Layers.AddPath("Model walls")
+        layer = doc.Layers[layer_index]
+        layer.Color = Rgb((31, 97, 193))
+        doc.Layers.Modify(layer, layer_index, True)
+        custom = Source(colors.ColorFromObject, Rgb((211, 32, 53)), layer_index)
+        by_layer = Source(colors.ColorFromLayer, (9, 9, 9), layer_index)
+        by_parent = Source(colors.ColorFromParent, (8, 8, 8), layer_index)
+        parent = Source(colors.ColorFromObject, Rgb((102, 56, 149)), layer_index)
+        samples = (
+            ("custom", custom, (), (211, 32, 53), 51, .09),
+            ("layer", by_layer, (), (31, 97, 193), 96, .065),
+            ("nested", by_parent, (parent, by_parent), (102, 56, 149), 140, .04),
+        )
+
+        def lines(_doc, _records, *_options):
+            outputs = []
+            for index, (name, source, parents, _, gray, width) in enumerate(samples):
+                attrs = ps.resolved_attributes(doc, source, parents)
+                attrs.PlotColor, attrs.PlotWeight = Rgb((gray, gray, gray)), width
+                outputs.append(ps.output(LinearCurve(index * 200, index * 200 + 100), attrs, "elevation", {name}))
+            return outputs
+
+        result = run_section(ps, doc, clip, lines)
+        self.assertEqual(result["status"], "completed", result)
+        baked = {}
+        for identity in result["results"][0]["object_ids"]:
+            attrs = doc.Objects.FindId(identity).Attributes
+            name, = json.loads(attrs.GetUserString("ps:sources"))
+            baked[name] = attrs
+        self.assertEqual(set(baked), {row[0] for row in samples})
+        elevation = doc.Layers.FindByFullPath("D::PlanSection::Elevation", -1)
+        for name, _, _, expected, gray, width in samples:
+            with self.subTest(source=name):
+                attrs = baked[name]
+                self.assertEqual(attrs.LayerIndex, elevation)
+                self.assertEqual((attrs.ColorSource, attrs.ObjectColor), (colors.ColorFromObject, expected))
+                self.assertEqual((attrs.PlotColorSource, attrs.PlotColor), ("object", (gray, gray, gray)))
+                self.assertEqual((attrs.PlotWeightSource, attrs.PlotWeight), ("object", width))
+
     def test_update_with_no_geometry_clears_only_its_drawing(self):
         ps = load_plan_section()
         clip = Clipping()
@@ -672,7 +807,8 @@ class OutputCommit(unittest.TestCase):
             self.assertIsNone(baked.GetUserString("Construction"))
             self.assertNotIn("ConstructionId", baked.UserDictionary)
             self.assertEqual(baked.Name, "")
-            self.assertEqual(baked.ColorSource, "layer")
+            self.assertEqual(baked.ColorSource, ps.D.ObjectColorSource.ColorFromLayer)
+            self.assertEqual(baked.PlotColorSource, "layer")
         self.assertEqual(section.Attributes.PlotWeight, .14)
         self.assertEqual(section.Attributes.PlotWeightSource, "object")
         self.assertEqual(hatch.Attributes.PlotWeightSource, "layer")

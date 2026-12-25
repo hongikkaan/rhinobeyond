@@ -33,7 +33,7 @@ class StoreDatabase:
             connection.close()
 
     def initialize(self, store: "AlmondStore") -> None:
-        from almond_mcp.plan.file_schema import check_file_name_collisions, migrate_project_file_keys
+        from almond_mcp.plan.file_schema import check_file_name_collisions
         from almond_mcp.scene.schema import initialize_scene_tables, initialize_semantics
         if self.database_path.exists():
             with closing(sqlite3.connect(self.database_path.as_uri() + "?mode=ro", uri=True)) as preflight:
@@ -194,7 +194,6 @@ class StoreDatabase:
             )
             initialize_semantics(store, connection)
             store._initialize_generation_plans(connection)
-            migrate_project_file_keys(connection)
             store._retire_drawing_sheet_constraints(connection)
             if connection.execute("PRAGMA foreign_key_check").fetchone():
                 raise ValueError("DB migration found invalid relationships; all migration changes were rolled back.")

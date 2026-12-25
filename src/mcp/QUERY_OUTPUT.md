@@ -1,6 +1,6 @@
 # Public query and write responses
 
-The [generated tool reference](../../TOOL-DECLARATIONS-CURRENT.md) specifies each tool’s inputs, result fields and follow-up calls. `tools/list` publishes the declarations for the current connection. Structured results return a JSON object. A `JsonResult` puts JSON text in `structuredContent.result`, with the decoded shape declared in `contentSchema`. Image results can also carry separate image and usage blocks. Public schema projection leaves the remaining keys and values intact in open fields such as a script’s `result` or an asset `manifest`.
+The [generated tool reference](../../TOOL-DECLARATIONS-CURRENT.md) specifies each tool’s inputs, result fields and follow-up calls. `tools/list` publishes the declarations for the current connection. Read fields directly from the JSON object in `structuredContent`. Tool errors preserve `isError` and give diagnostics in the object. Images and files remain separate content blocks; capture warnings and estimates are in `structuredContent.warnings` and `structuredContent.usage`. Open fields such as a script’s `result` or an asset `manifest` retain their original values.
 
 ## Field selection
 

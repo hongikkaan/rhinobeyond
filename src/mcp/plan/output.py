@@ -10,11 +10,15 @@ PHASE_CORE = {"phase_id", "name", "status", "plan_count", "depends_on", "previou
 AUDIT_FIELDS = {"created_at", "updated_at"}
 PHASE_GROUPS = {
     "description": {"description"},
-    "scope": {"file_name", "model_path", "rhino_group_id"},
+    "scope": set(),  # Preserve existing Phase list requests after file links move to Plan.
     "audit": AUDIT_FIELDS,
 }
 REVISION_GROUPS = {"audit": AUDIT_FIELDS}
 STEP_HANDOFF_FIELDS = ("takeaways", "design_rationale")
+FINAL_OUTPUT_GUIDE = (
+    "최종 PDF가 필요하면 최신 회차를 정상 종료한 같은 연결에서 "
+    "script_01-run_project_python tool 또는 script_02-run_rhino tool로 기존 회차 폴더에 내보내고 확인하세요."
+)
 
 
 def encode(payload: dict) -> str:
@@ -35,6 +39,11 @@ def update_ack(update: PlanningUpdate, kind: str, step_id: str = "") -> dict:
     if step_id:
         step = next(item for item in update.record["steps"] if item["step_id"] == step_id)
         result["step"] = {"step_id": step_id, "status": step["status"]}
+    if kind == "plan" and not step_id and update.plan_completed:
+        result["next_step_guide"] = (
+            "이 Plan에서만 사용했고 더 이상 필요 없는 객체·레이어·레이아웃·Named View를 정리하세요. "
+            "해당 회차의 기존 파일 위치는 plan_05-get tool로 확인하세요."
+        )
     return result
 
 
@@ -49,13 +58,16 @@ def phase_detail(phase: dict, include_details: bool = False) -> dict:
     result = {"phase_id": phase["phase_id"], "type": "phase", "name": phase["name"], "status": phase["status"]}
     if include_details:
         result["phase"] = {key: phase[key] for key in ("description", "depends_on", "previous_id", "plan_titles")}
-        result["phase"]["file_name"] = phase["file_names"]
+        if "legacy_file_candidates" in phase:
+            result["phase"]["legacy_file_candidates"] = phase["legacy_file_candidates"]
     return result
 
 
 def plan_detail(plan: dict, include_details: bool = False, *, historical: bool = False) -> dict:
     result = {"type": "plan", "name": plan["title"], "status": plan["status"],
               "plan_id": plan["plan_id"], "loop_no": plan["loop_no"], "revision": plan["revision"], "read_only": historical}
+    if "file_name" in plan:
+        result["file_name"] = plan["file_name"]
     if include_details:
         detail = {key: plan[key] for key in (
             "goal", "scope", "phase", "scene_ids", "artifact_dir", "artifact_refs", "previous_id",
@@ -81,13 +93,7 @@ def project(payload: dict, groups: list[str] | None) -> dict:
         return payload
     result = dict(payload)
     if "phases" in result:
-        phases = []
-        for record in result["phases"]:
-            phase = dict(record)
-            if "file_names" in phase:
-                phase["file_name"] = phase.pop("file_names")
-            phases.append(select_fields(phase, groups, PHASE_CORE, PHASE_GROUPS))
-        result["phases"] = phases
+        result["phases"] = [select_fields(row, groups, PHASE_CORE, PHASE_GROUPS) for row in result["phases"]]
 
     if "revisions" in result:
         core = {"loop_no", "revision", "operation", "step_id"}

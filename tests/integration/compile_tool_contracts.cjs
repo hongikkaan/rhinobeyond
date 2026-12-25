@@ -7,13 +7,13 @@ const {parseArgs} = require('node:util');
 const ROOT = path.resolve(__dirname, '..', '..');
 const DOCUMENT = path.join(ROOT, 'TOOL-DECLARATIONS-CURRENT.md');
 const TARGET = path.join(ROOT, 'src', 'mcp', 'public_contract_data.json');
-const SHARED_TYPES = path.join(ROOT, 'src/mcp/tool-types.ts');
 const CONNECTION_SCHEMA = path.join(ROOT, 'src/runtime/beyond/connection_id.schema.json');
 // Preserve the published navigation order when a declaration changes owner.
 const TOPICS = [
   'connect', 'context', 'plan', 'script', 'inspect', 'model', 'intersect', 'research',
   'diagram', 'analysis', 'scene', 'capture', 'grasshopper', 'drawing', 'asset',
 ];
+const CONSTRUCTION_SYSTEMS = path.join(ROOT, 'src', 'mcp', 'profiles', 'construction_system', 'manifest.json');
 const TS_IN_VSCODE = path.join('resources', 'app', 'extensions', 'node_modules',
                                'typescript', 'lib', 'typescript.js');
 const {values: options} = parseArgs({
@@ -149,6 +149,11 @@ function reference(node, input, locals) {
     throw Error(`${name} expects ${expected} type arguments.`);
   }
   if (name === 'Integer') { return {type: 'integer'}; }
+  if (name === 'StructuralRole') {
+    const {systems} = JSON.parse(fs.readFileSync(CONSTRUCTION_SYSTEMS, 'utf8'));
+    const categories = systems.map(system => system.category);
+    return {type: 'string', enum: dedupe(['column', 'beam', 'frame', 'support', ...categories])};
+  }
   if (name === 'Array') { return {type: 'array', items: parameters[0]}; }
   if (name === 'Record') { return record(...parameters); }
   if (name === 'Partial') {
@@ -299,11 +304,10 @@ function readDeclaration({name, description, code, constraints}) {
   }
   const result = method.type.typeArguments[0];
   if (!ts.isTypeReferenceNode(result) || result.typeArguments?.length !== 1 ||
-      !['JsonResult', 'CallToolResult'].includes(result.typeName.text)) {
-    throw Error(`Expected JsonResult or CallToolResult for ${name}.`);
+      result.typeName.text !== 'CallToolResult') {
+    throw Error(`Expected CallToolResult for ${name}.`);
   }
-  const wrapped = result.typeName.text === 'JsonResult';
-  return {name, description, code, wrapped, constraints, input: method.parameters[0].type, output: result.typeArguments[0]};
+  return {name, description, code, constraints, input: method.parameters[0].type, output: result.typeArguments[0]};
 }
 
 function checkComments({name, code}) {
@@ -362,14 +366,6 @@ function normalized(file) {
   return fs.readFileSync(file, 'utf8').replace(/\r\n?/g, '\n');
 }
 
-function sourceFiles() {
-  // Include uncommitted migrations and ignore removed tracked files.
-  const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard',
-    '--', ':(glob)src/**/tool-declarations.md'], {cwd: ROOT, encoding: 'utf8'})
-    .split('\0').filter(Boolean).map(file => path.join(ROOT, file)).filter(fs.existsSync);
-  return files.sort();
-}
-
 function addTopic(content, file, topics, owners) {
   const [header, ...sections] = content.trimEnd().split(/\n(?=### )/);
   const [, topic, intro] = /^## ([a-z0-9_]+)(?:\n\n([\s\S]+?))?\s*$/.exec(header) ?? [];
@@ -392,19 +388,27 @@ function addTopic(content, file, topics, owners) {
   }
 }
 
-function readTopics() {
+function readDocumentSources() {
+  const sections = normalized(DOCUMENT).split(/\n(?=## )/);
   const topics = new Map();
   const owners = new Map();
-  for (const file of sourceFiles()) {
-    for (const section of normalized(file).split(/\n(?=## )/)) {
-      addTopic(section, file, topics, owners);
+  let types = null;
+  for (const section of sections.slice(1)) {
+    if (section.startsWith('## 공통 타입\n')) {
+      const match = /^## 공통 타입\n\n```ts\n([\s\S]+?)\n```\s*$/.exec(section.trimEnd());
+      if (!match) { throw Error(`Invalid shared types section in ${DOCUMENT}`); }
+      if (types !== null) { throw Error(`Repeated shared types section in ${DOCUMENT}`); }
+      types = match[1].trimEnd();
+      continue;
     }
+    addTopic(section, DOCUMENT, topics, owners);
   }
+  if (types === null) { throw Error(`Missing shared types section (## 공통 타입) in ${DOCUMENT}`); }
 
   const priority = name => TOPICS.includes(name) ? TOPICS.indexOf(name) : TOPICS.length;
   const ordered = [...topics].sort(([a], [b]) => priority(a) - priority(b) || a.localeCompare(b));
   for (const [, group] of ordered) { group.tools.sort((a, b) => a.name.localeCompare(b.name)); }
-  return ordered;
+  return {types, topics: ordered};
 }
 
 function readRegistration() {
@@ -419,10 +423,11 @@ function renderDocument(topics, types, registry, connectionSchema) {
   const terminal = Object.keys(registry.document).length;
   const sections = [
     '# 현행 툴 선언',
-    `이 문서는 기능별 원본에서 생성한다. beyond는 도구 ${terminal + management}개, RhinoTerminal은 연결 관리 도구 ${management}개를 제외한 ${terminal}개를 제공한다. RhinoTerminal은 현재 문서에 연결되어 있어 \`connection_id\`를 받지 않는다. 실제 두 경로의 스키마는 [런타임 선언 스냅샷](tests/integration/tool_catalogs.md)에서 확인한다. [원본 편집·생성 절차](tests/README.md#공개-선언-이관과-생성)를 따른다.`,
+    `이 문서는 공개 도구의 단일 원본이다. beyond는 도구 ${terminal + management}개, RhinoTerminal은 연결 관리 도구 ${management}개를 제외한 ${terminal}개를 제공한다. RhinoTerminal은 현재 문서에 연결되어 있어 \`connection_id\`를 받지 않는다. 실제 두 경로의 스키마는 [런타임 선언 스냅샷](tests/integration/tool_catalogs.md)에서 확인한다. [원본 편집·생성 절차](tests/README.md#공개-선언-편집과-생성)를 따른다.`,
     '`connection_id`는 `connect_02-session` 또는 `connect_03-start_session`에서 받는다. 이 인자를 받는 도구에는 다음 공통 입력 제약이 적용된다.',
     '```json\n' + JSON.stringify(connectionSchema) + '\n```',
-    '\`Integer\`는 정수다. \`JsonResult<T>\`는 \`CallToolResult<{ result: string }>\`이며, \`result\`를 JSON으로 파싱하면 \`T\`를 얻는다. \`ConditionalInput<T>\`는 검증 분기를 유지하면서 전체 인자를 최상위에 표시한다.',
+    '\`Integer\`는 정수다. \`CallToolResult<T>\`는 \`structuredContent\`에 JSON 객체 \`T\`를 반환한다. 이미지나 파일 콘텐츠는 별도로 전달한다. \`ConditionalInput<T>\`는 검증 분기를 유지하면서 전체 인자를 최상위에 표시한다.',
+    'Antigravity 응답 모드는 beyond와 문서 전용 연결 모두에서 같은 JSON 객체를 text 콘텐츠에도 한 번 제공한다. 다른 클라이언트의 구조화 응답 모드는 이 중복 text를 제공하지 않는다. 첨부 콘텐츠와 실패의 \`isError\` 표시는 두 모드에서 유지한다.',
     '## 공통 타입', '```ts\n' + types + '\n```',
   ];
   for (const [name, group] of topics) {
@@ -435,7 +440,7 @@ function renderDocument(topics, types, registry, connectionSchema) {
 
 function compile() {
   const registry = readRegistration();
-  const topics = readTopics();
+  const {types, topics} = readDocumentSources();
   const tools = topics.flatMap(([, group]) => group.tools);
   const declared = new Set(tools.map(tool => tool.name));
   const entries = [...Object.entries(registry.document), ...Object.entries(registry.management)];
@@ -451,13 +456,12 @@ function compile() {
   const operations = Object.fromEntries(entries.map(([name, operation]) => [operation, name]));
   if (Object.keys(operations).length !== registered.length) { throw Error('Duplicate internal operation name.'); }
 
-  const types = normalized(SHARED_TYPES).trimEnd();
   readTypes('shared', types);
   const declarations = tools.map(readDeclaration);
   const connectionSchema = JSON.parse(normalized(CONNECTION_SCHEMA));
   const contracts = Object.fromEntries(declarations.map(d => [
     d.name, {description: d.description, input_schema: constrainedInput(d, connectionSchema),
-             payload_schema: root(convert(d.output, false), false), wrapped: d.wrapped},
+             payload_schema: root(convert(d.output, false), false)},
   ]));
   declarations.forEach(checkComments);
   checkComments({name: 'shared', code: types});

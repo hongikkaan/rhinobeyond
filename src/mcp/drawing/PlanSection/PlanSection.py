@@ -1249,11 +1249,9 @@ def output_attributes(original, role=None, section_width_source='source'):
     selected = (SOURCE_PATHS_KEY, 'ps:source_layer', 'ps:placement', ATTACHMENT_SCOPE_KEY)
     values = [(key, attrs.GetUserString(key)) for key in selected]
     attrs.DeleteAllUserStrings()
-    # Elevation already carries the distance-interpolated object print style.
-    # Do not replace it at the final Document/Files output boundary.
-    if role in ('section', 'elevation', 'hatch'):
-        attrs.ColorSource = D.ObjectColorSource.ColorFromLayer
+    # Only cut geometry takes layer colors; elevation keeps its resolved display and print styles.
     if role in ('section', 'hatch'):
+        attrs.ColorSource = D.ObjectColorSource.ColorFromLayer
         attrs.PlotColorSource = D.ObjectPlotColorSource.PlotColorFromLayer
     if role == 'hatch' or (role == 'section' and section_width_source == 'output_layer'):
         attrs.PlotWeightSource = D.ObjectPlotWeightSource.PlotWeightFromLayer

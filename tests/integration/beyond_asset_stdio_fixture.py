@@ -7,7 +7,7 @@ import sys
 
 import mcp_types as types
 
-import codex_host
+import beyond_host
 from render_tool_declarations import ROOT, open_stdio, stdio_parameters
 
 sys.path.insert(0, str(ROOT / "src/runtime/beyond/tests"))
@@ -40,13 +40,13 @@ async def run(root, *, targets=None):
                 return types.CallToolResult.model_validate(result.model_dump(mode="json"))
 
         offline_rhino.WorkerDouble = StdioWorker
-        catalog = offline_rhino.CATALOG = await asyncio.to_thread(codex_host.load_catalog)
+        catalog = offline_rhino.CATALOG = await asyncio.to_thread(beyond_host.load_catalog)
         async with offline_rhino.broker_for(root / "host", targets) as broker:
-            adapter = codex_host.SessionAdapter
-            codex_host.SessionAdapter = lambda catalog, data: adapter(
+            adapter = beyond_host.SessionAdapter
+            beyond_host.SessionAdapter = lambda catalog, data: adapter(
                 catalog, data, broker_factory=lambda *_args, **_kwargs: broker,
             )
-            await codex_host.serve(catalog, root / "host")
+            await beyond_host.serve(catalog, root / "host")
 
 
 if __name__ == "__main__":

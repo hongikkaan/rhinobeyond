@@ -217,7 +217,7 @@ Clipping plane의 CPlane Z가 World Z와 평행하지 않을 때 CPlane을 180°
 | --- | --- | --- |
 | 단면선 | `D::PlanSection::Section` | 화면 주황색, 인쇄 검은색(ByLayer). 유효 원본 선폭(기본) 또는 출력 레이어 선폭. |
 | 해치 | `D::PlanSection::Hatch` | 화면·인쇄 진회색, 레이어 인쇄 선폭. SectionStyle 패턴·스케일(객체 지정 우선). |
-| 입면선 | `D::PlanSection::Elevation` | 화면 연두색, 거리별 객체 인쇄색·인쇄 선폭 유지. |
+| 입면선 | `D::PlanSection::Elevation` | 유효 원본 표시색을 객체색으로 저장. 거리별 객체 인쇄색·인쇄 선폭 유지. |
 
 원본의 숨김·잠금·그룹·참조 소유권·재질은 출력 속성으로 복사하지 않는다. 목적 레이어나 부모가 참조·숨김·잠금이면 Document 출력은 명시적으로 실패한다. Document·Files·PDF는 같은 출력 표현을 적용한다. 기존 출력 레이어의 선폭은 덮어쓰지 않는다. 새 Hatch 레이어는 Rhino 기본 인쇄 선폭을 사용한다. `section_width_source`는 `source`(원본 객체 또는 원본 레이어의 유효 선폭)와 `output_layer`(출력 레이어 선폭)를 받으며 Section 선폭에만 적용된다. SectionAttributesSource.FromSectioner는 지원하지 않는다. BoundaryVisible/화면용 BoundaryWidthScale, 재질, viewport별 override를 일반 도면 속성으로 변환하지 않는다.
 

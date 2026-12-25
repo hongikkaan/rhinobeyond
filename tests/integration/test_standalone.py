@@ -70,11 +70,11 @@ def test_default_server_requires_document(tmp_path):
             catalogue = await client.read_resource("almond://assets/catalogue")
             assert json.loads(catalogue.contents[0].text)["library_id"] == "model_assets"
             local = await client.call_tool("scene_07-list", {})
-            assert json.loads(local.content[0].text)["scenes"] == []
+            assert local.structured_content["scenes"] == []
             missing = await client.call_tool("asset_02-place", {"asset_id": "absent", "space": "ModelSpace"})
             assert missing.structured_content["error_code"] == "asset_not_found"
             missing_diagram = await client.call_tool("diagram_03-place", {"asset_id": "absent", "space": "ModelSpace"})
-            assert "Unknown diagram asset_id" in missing_diagram.content[0].text
+            assert "Unknown diagram asset_id" in missing_diagram.structured_content["message"]
             before = set(library.rglob("*"))
             for name, args in [
                 ("inspect_03-get_document_context", {}),
@@ -84,7 +84,8 @@ def test_default_server_requires_document(tmp_path):
                 ("scene_05-get_holon", {"holon_id": "fixture", "live": True}),
             ]:
                 rejected = await client.call_tool(name, args)
-                body = json.loads(rejected.content[0].text)
+                body = rejected.structured_content
+
                 assert rejected.is_error and body["error_code"] == "document_connection_required", body
                 if name == "script_02-run_rhino":
                     assert body["mutation_state"] == "not_started"
@@ -101,7 +102,7 @@ def test_step_cleanup_requires_document_before_save(tmp_path):
 
     async def call(client, name, **request):
         result = await client.call_tool(name, {"request": request})
-        return json.loads(result.content[0].text)
+        return result.structured_content
 
     async def check():
         async with open_stdio(params) as (client, _):
@@ -130,7 +131,7 @@ def test_egress_only_observes_valid_object_ids(tmp_path):
                 result = await client.call_tool("analysis_05-check_egress", {
                     "exits": [{**exit_, **fields}], "plate_bounds_mm": [0, 0, 10000, 10000],
                 })
-                return json.loads(result.content[0].text)
+                return result.structured_content
 
             assert (await review())["checks"]
             invalid = await review(object_id="not-a-guid")

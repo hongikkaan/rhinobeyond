@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Rhino.DocObjects;
 
 namespace RhinoAlmondBridge
@@ -23,9 +24,9 @@ namespace RhinoAlmondBridge
         private readonly string _system;
         private readonly string _category;
 
-        internal string Floor { get; }
+        internal object Floor { get; }
 
-        private MaterialAssignmentMetadata(string floor, string role, string detail, string system, string category)
+        private MaterialAssignmentMetadata(object floor, string role, string detail, string system, string category)
         {
             Floor = floor;
             _role = role;
@@ -34,12 +35,17 @@ namespace RhinoAlmondBridge
             _category = category;
         }
 
-        internal static MaterialAssignmentMetadata Read(IDictionary<string, string> metadata)
+        internal static MaterialAssignmentMetadata Read(IDictionary<string, string> metadata, string[] floors = null)
         {
-            if (metadata == null || !metadata.TryGetValue(FloorKey, out var floor) || floor == null ||
+            if (metadata == null ||
+                (floors == null && !metadata.ContainsKey(FloorKey)) ||
                 !metadata.TryGetValue(RoleKey, out var role) || role == null)
             {
                 throw new ArgumentException("Floor and structural_role are required.");
+            }
+            if (floors != null && (metadata.ContainsKey(FloorKey) || floors.Any(name => name == null)))
+            {
+                throw new ArgumentException("Floor requires one string or an array of strings.");
             }
             foreach (var pair in metadata)
             {
@@ -54,7 +60,9 @@ namespace RhinoAlmondBridge
             {
                 throw new ArgumentException("Invalid construction category: " + category);
             }
-            return new MaterialAssignmentMetadata(floor, role, detail, system, category);
+            metadata.TryGetValue(FloorKey, out var floor);
+            object inputFloor = floors == null ? floor : floors.Length == 0 ? "" : floors;
+            return new MaterialAssignmentMetadata(inputFloor, role, detail, system, category);
         }
 
         // Populate detached attributes and retain an independent expectation for re-reading Rhino.
@@ -65,9 +73,9 @@ namespace RhinoAlmondBridge
             {
                 writes.Add(RoleKey, _role);
             }
-            if (_detail != null || !expected.ContainsKey(DetailKey))
+            if (_detail != null)
             {
-                writes.Add(DetailKey, _detail ?? "");
+                writes.Add(DetailKey, _detail);
             }
             if (!String.IsNullOrEmpty(_system))
             {

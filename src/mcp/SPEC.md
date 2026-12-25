@@ -67,9 +67,9 @@ runtime 메타데이터 도구는 `context_04-get_project_info` tool, beyond 내
 
 ### 공개 도구 위치
 
-공개 호출명은 `<category>_<NN>-<name>`이다. 기능의 `@public_tool(mcp, 공개명, standalone=…)`에 실행 이름과 단독 정책을 둔다. 문서 전용 등록은 `../runtime/mcp_server.py`와 해당 기능이, 외부 연결 관리 이름은 `../runtime/beyond/codex_host.py`의 `MANAGEMENT_TOOLS`가 소유한다. `public_names.py`는 생성 패키지의 실행 이름 대응표를 읽는다.
+공개 호출명은 `<category>_<NN>-<name>`이다. 기능의 `@public_tool(mcp, 공개명, standalone=…)`에 실행 이름과 단독 정책을 둔다. 문서 전용 등록은 `../runtime/mcp_server.py`와 해당 기능이, 외부 연결 관리 이름은 `../runtime/beyond/beyond_host.py`의 `MANAGEMENT_TOOLS`가 소유한다. `public_names.py`는 생성 패키지의 실행 이름 대응표를 읽는다.
 
-공개 설명·스키마는 [기능별 선언](../../tests/README.md#공개-선언-이관과-생성)을 편집하고 컴파일과 실제 stdio에서 대조한다. 경로별 도구 목록과 개수는 [전체 선언집](../../TOOL-DECLARATIONS-CURRENT.md)에서 확인한다.
+공개 설명·스키마는 루트 [현행 툴 선언](../../TOOL-DECLARATIONS-CURRENT.md) 한 파일에서 편집하고 [편집·생성 절차](../../tests/README.md#공개-선언-편집과-생성)에 따라 컴파일과 실제 stdio에서 대조한다.
 
 ### 공용 서비스와 DB 연결
 
@@ -119,7 +119,7 @@ Component는 `component_registry=2`의 문서 private registry를 사용하며 �
 
 ### 계획 저장·참조
 
-Phase·Plan 참조, Step 선행 조건, 회차별 산출물과 revision의 동작은 [Plan 기능 스펙](plan/SPEC.md)을 따른다. [Plan 도구 선언](plan/tool-declarations.md)에 각 도구의 입력과 결과를 정의한다.
+Phase·Plan 참조, Step 선행 조건, 회차별 산출물과 revision의 동작은 [Plan 기능 스펙](plan/SPEC.md)을 따른다. [Plan 도구 선언](../../TOOL-DECLARATIONS-CURRENT.md#plan)에 각 도구의 입력과 결과를 정의한다.
 
 ## 재료·도면·자산
 
@@ -129,7 +129,7 @@ Phase·Plan 참조, Step 선행 조건, 회차별 산출물과 revision의 동�
 
 ## 도구 설명과 공통 지침
 
-기능별 선언에서 [전체 도구 선언집](../../TOOL-DECLARATIONS-CURRENT.md)과 [패키지 스키마](public_contract_data.json)를 함께 생성한다. `public_tool` 등록과 beyond 카탈로그가 이 데이터를 공용으로 읽는다. 새 클라이언트에서 보이는 실제 `tools/list`는 [공개 카탈로그](../../tests/integration/tool_catalogs.md) 및 [입출력 기준](../../tests/integration/tool_schemas.json)과 대조한다. 편집·재생성 절차는 [검사 안내](../../tests/README.md), 설계 작업 지침은 [RhinoBeyond 스킬](../../.agents/skills/rhinobeyond/SKILL.md)을 따른다.
+루트 [현행 툴 선언](../../TOOL-DECLARATIONS-CURRENT.md)에서 [패키지 스키마](public_contract_data.json)를 생성한다. `public_tool` 등록과 beyond 카탈로그가 이 데이터를 공용으로 읽는다. 새 클라이언트에서 보이는 실제 `tools/list`는 [공개 카탈로그](../../tests/integration/tool_catalogs.md) 및 [입출력 기준](../../tests/integration/tool_schemas.json)과 대조한다. 편집·재생성 절차는 [검사 안내](../../tests/README.md), 설계 작업 지침은 [RhinoBeyond 스킬](../../.agents/skills/rhinobeyond/SKILL.md)을 따른다.
 
 ## 조회와 작업자료 계약
 

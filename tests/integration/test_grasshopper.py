@@ -27,7 +27,8 @@ def make_capsule(params, capsule_id, *, capability="generate", audited=True):
 
 async def call(client, tool, **arguments):
     result = await client.call_tool(tool, arguments)
-    return json.loads(result.content[0].text)
+    assert result.content == []
+    return result.structured_content
 
 
 def test_lookup_parses_ghx_and_filters_capsules(tmp_path):

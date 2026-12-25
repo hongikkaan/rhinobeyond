@@ -5,7 +5,7 @@ from almond_mcp.query_output import compact_ack
 from almond_mcp.query_output import validate_field_groups, InvalidFieldGroups
 from almond_mcp.plan.completion import update_step
 from almond_mcp.plan.output import (
-    PHASE_GROUPS, REVISION_GROUPS, project,
+    FINAL_OUTPUT_GUIDE, PHASE_GROUPS, REVISION_GROUPS, project,
     encode, phase_detail, plan_detail, step_detail, update_ack,
 )
 from almond_mcp.plan.requests import CreateRequest, GetRequest, ListRequest, UpdateRequest
@@ -30,11 +30,11 @@ def register(mcp, context):
         try:
             store = context.retrieval_store
             if request.target == "phase":
-                phase = store.create_phase(request.name, request.description, request.file_name,
-                    request.status, request.depends_on, request.previous_id)
+                phase = store.create_phase(request.name, description=request.description,
+                    status=request.status, depends_on=request.depends_on, previous_id=request.previous_id)
                 return json.dumps({"status": "success", "phase": compact_ack(phase, PHASE_ACK_FIELDS)})
             plan = store.create_plan(goal=request.goal, title=request.title, scope=request.scope,
-                phase_id=request.phase_id, scene_ids=request.scene_ids,
+                phase_id=request.phase_id, file_name=request.file_name, scene_ids=request.scene_ids,
                 component_ids=request.holon_ids, depends_on=request.depends_on,
                 previous_id=request.previous_id, parent_plan=request.parent_plan, child_plan=request.child_plan)
             return json.dumps({"status": "success", "plan": compact_ack(plan, PLAN_ACK_FIELDS)})
@@ -98,18 +98,33 @@ def register(mcp, context):
         try:
             store = context.retrieval_store
             if request.target == "phase":
-                return json.dumps(update_ack(store.edit_phase(request.phase_id, request.name,
-                    request.description, request.file_name, request.status,
-                    request.depends_on, request.previous_id), "phase"))
+                return json.dumps(update_ack(store.edit_phase(request.phase_id, name=request.name,
+                    description=request.description, status=request.status, depends_on=request.depends_on,
+                    previous_id=request.previous_id), "phase"))
             if request.target == "step":
-                result = update_step(store, request, getattr(context, "_send_and_receive", None))
+                result = update_step(store, request, getattr(context, "_send_and_receive", None),
+                                     step_selection=getattr(context, "_step_selection", None))
                 return json.dumps(result, ensure_ascii=False)
-            return json.dumps(update_ack(store.edit_plan(request.plan_id,
-                goal=request.goal, phase_id=request.phase_id, scene_ids=request.scene_ids,
+            update = store.edit_plan(request.plan_id,
+                goal=request.goal, phase_id=request.phase_id, file_name=request.file_name, scene_ids=request.scene_ids,
                 component_ids=request.holon_ids, expected_revision=request.expected_revision,
                 depends_on=request.depends_on, status=request.status, artifact_refs=request.artifact_refs,
                 title=request.title, previous_id=request.previous_id, parent_plan=request.parent_plan,
-                child_plan=request.child_plan, loop_no=request.loop_no), "plan"))
+                child_plan=request.child_plan, loop_no=request.loop_no)
+            result = update_ack(update, "plan")
+            confirm = getattr(context, "_confirm_loop_output", None)
+            approval_requested = update.plan_completed or (not update.changed and request.loop_no is not None)
+            if confirm is not None and request.status == "completed" and approval_requested and not update.issues:
+                # The Plan update has committed before this connection checks output eligibility.
+                try:
+                    approved = confirm(update)
+                except Exception as exc:
+                    result["message"] = f"Plan 상태는 completed입니다. 이 연결의 관리 출력 승인을 확인하지 못했습니다. {exc}"
+                else:
+                    if approved:
+                        guide = result.get("next_step_guide", "")
+                        result["next_step_guide"] = f"{guide} {FINAL_OUTPUT_GUIDE}".lstrip()
+            return json.dumps(result)
         except DocumentConnectionRequired:
             return wrapped_json_error(json.dumps({**document_required(), "changed": False, "cleanup_state": "not_started"}))
         except StepPrerequisiteError as exc:

@@ -62,18 +62,18 @@ def _capture_result(response: dict, scale_percent: int, include_usage: bool,
     image_file = save_png(raw, kind)
     metadata = {"status": "success", "image_file": image_file}
     metadata.update({key: response[key] for key in ("view_change", "mutation_applied", "requires_reconciliation") if key in response})
-    content = [ImageContent(type="image", data=encoded, mimeType="image/png"),
-               TextContent(type="text", text=json.dumps(metadata, ensure_ascii=False))]
+    content = [ImageContent(type="image", data=encoded, mimeType="image/png")]
     if response.get("warnings"):
-        content.append(TextContent(type="text", text=json.dumps({"warnings": response["warnings"]}, ensure_ascii=False)))
+        metadata["warnings"] = response["warnings"]
     if include_usage:
         # Pixel patches, not compressed PNG bytes, drive this example estimate.
         # The client model/detail is not supplied by MCP; never call it actual usage.
         patches = ((dimensions[0] + 31) // 32) * ((dimensions[1] + 31) // 32)
-        usage = {"width": dimensions[0], "height": dimensions[1], "scale_percent": scale_percent,
-                 "patches_32px": patches, "estimated_image_tokens": math.ceil(patches * 1.2),
-                 "assumption": "32px patches x 1.2, no provider resizing; actual model/detail may differ"}
-        content.append(TextContent(type="text", text=json.dumps(usage)))
+        metadata["usage"] = {
+            "width": dimensions[0], "height": dimensions[1], "scale_percent": scale_percent,
+            "patches_32px": patches, "estimated_image_tokens": math.ceil(patches * 1.2),
+            "assumption": "32px patches x 1.2, no provider resizing; actual model/detail may differ",
+        }
     return ToolResult(content=content, structured_content=metadata)
 
 

@@ -1,6 +1,6 @@
 # 설계 조사
 
-[공개 선언](tool-declarations.md)은 구법, 유형 서사와 상세 출처 도구의 입출력을 정의한다. 세 도구는 단독 MCP에서도 라이브러리를 읽는다.
+[공개 선언](../../../TOOL-DECLARATIONS-CURRENT.md#research)은 구법, 유형 서사와 상세 출처 도구의 입출력을 정의한다. 세 도구는 단독 MCP에서도 라이브러리를 읽는다.
 
 ## The problem it solves
 
@@ -43,7 +43,7 @@ research_01-get_construction_guidance tool(material="Wood", structure_type="beam
 script_02-run_rhino tool          — generate members at real sections/spacings
         ▼
 model_01-assign_material tool(guids, "wood-oak",
-                floor="2F", structural_role="joist", category="floor",
+                floor=["2F", "3F"], structural_role="beam", category="floor",
                 construction_system="wood-joist-floor")
         │  applies material and the supported metadata described below
         ▼
