@@ -84,10 +84,12 @@ def _snapshot_plan(view, plan_id, number, revision):
 
 
 def read_history(view, plan_id, number):
-    """Read the last revision of this Version or the surviving Version row."""
+    """Read persisted Version row (with read-only fallback for legacy plan_revisions DBs)."""
     plan = {}
-    revision = None
     complete = False
+    version = version_row(view, plan_id, number)
+    if version:
+        complete = True
     if view.has("plan_revisions", "plan_id", "version_no", "revision", "snapshot_json"):
         row = view.db.execute(
             """SELECT revision FROM plan_revisions
@@ -95,15 +97,14 @@ def read_history(view, plan_id, number):
             (plan_id, number),
         ).fetchone()
         if row:
-            revision = row[0]
-            plan = _snapshot_plan(view, plan_id, number, revision)
-            complete = "goal" in plan and "status" in plan
-            if not complete:
-                view.notes.append("해당 revision의 전체 기록을 읽을 수 없어 남아 있는 버전 자료를 표시합니다.")
+            snap = _snapshot_plan(view, plan_id, number, row[0])
+            if snap:
+                plan = snap
+                if not complete:
+                    complete = "goal" in plan and "status" in plan
+                    if not complete:
+                        view.notes.append("이전 버전의 전체 기록을 읽을 수 없어 남아 있는 버전 자료를 표시합니다.")
 
-    version = version_row(view, plan_id, number)
     plan = saved_version_fields(version, plan)
-    if revision is None and version.get("revision") is not None:
-        revision = version["revision"]
-    plan.update(plan_id=plan_id, version_no=number, revision=revision)
+    plan.update(plan_id=plan_id, version_no=number)
     return plan, complete

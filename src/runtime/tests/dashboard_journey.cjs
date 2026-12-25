@@ -75,6 +75,34 @@ async function checkJourney(page, { url, plan, phase }) {
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 }
 
+async function checkPlanTree(page) {
+  await page.setViewportSize({ width: 480, height: 760 });
+  await page.evaluate(() => {
+    const items = [
+      ["a", "공용 그리드 모듈 정합", [], 1],
+      ["b", "유닛 배치 확정", [], 8],
+      ["c", "01 · 학교에서 1F Grand Stair로 들어가는 진입부", ["b"], 9],
+      ["d", "02 · 중간참–B1 연결과 어린이 도착 공간", ["b"], 1],
+    ].map(([id, name, parents, version_no]) => ({
+      id, name, parents, version_no, matches: true, status: "pending", file_relation: "assigned",
+    }));
+    items[3].previous = { id: "c", name: items[2].name };
+    document.body.replaceChildren(explorer.planOutline({ items }, { selected: "b" }));
+  });
+  const tree = page.locator(".plan-outline");
+  const title = id => tree.locator(`[data-outline-plan="${id}"]`);
+  assert.equal((await title("a").boundingBox()).x, (await title("b").boundingBox()).x);
+  assert((await title("c").boundingBox()).x > (await title("b").boundingBox()).x);
+  assert.equal(await tree.getByText("V8", { exact: true }).count(), 1);
+  assert(!(await tree.innerText()).includes("직전 Plan"));
+  assert(await tree.evaluate(el => el.scrollWidth <= el.clientWidth));
+  const toggle = tree.getByRole("button", { name: /접기/ });
+  await toggle.click();
+  assert(await title("c").isHidden());
+  await toggle.click();
+  assert(await title("c").isVisible());
+}
+
 async function checkDisplay(page, { url, plan }) {
   page.setDefaultTimeout(8_000);
   const errors = [];
@@ -120,7 +148,7 @@ async function checkDisplay(page, { url, plan }) {
   await field(card, "plan_evidence").getByText("Live plan only", { exact: true }).waitFor();
   await versionEvidence.getByRole("listitem").getByText("Live version only", { exact: true }).waitFor();
   const versionPicker = card.getByRole("combobox", { name: "조회할 버전" });
-  assert.equal(await versionPicker.locator("option:checked").textContent(), "Ver 02 · 현재");
+  assert.equal(await versionPicker.locator("option:checked").textContent(), "Ver 2 · 현재");
   await versionPicker.selectOption("1");
   await field(card, "Feedback").getByText("기존 입구 검토", { exact: true }).waitFor();
   await versionEvidence.getByRole("listitem").getByText("Saved version only", { exact: true }).waitFor();
@@ -157,6 +185,7 @@ async function main(fixtureName, check, report) {
     const wide = await browser.newPage();
     await wide.setViewportSize({ width: 1280, height: 900 });
     await check(wide, sample);
+    if (check === checkJourney) await checkPlanTree(wide);
   } finally {
     if (!fixture.stdin.destroyed) {
       fixture.stdin.end();
@@ -174,7 +203,7 @@ async function main(fixtureName, check, report) {
   console.log(report);
 }
 
-main("dashboard_sample.py", checkJourney, "Dashboard Plan/Version journey passed at 360px and 1280px.")
+main("dashboard_sample.py", checkJourney, "Dashboard Plan/Version journey passed at 360px and 1280px, Plan tree at 480px.")
   .then(() => main("dashboard_display_sample.py", checkDisplay,
     "Dashboard display definitions and stored values passed at 360px and 1280px."))
   .catch((error) => { console.error(error); process.exitCode = 1; });

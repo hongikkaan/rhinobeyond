@@ -87,7 +87,7 @@ def test_dashboard_filters_stored_context_and_keeps_previous_version_evidence(tm
         task = body["groups"][0]
         assert task["version_no"] == 2
         assert task["version_numbers"] == [1, 2]
-        assert task["artifact_dir"] == ".almond/produced/261211_entrance/v02"
+        assert task["artifact_dir"] == ".almond/produced/261211_entrance/Version_02"
         assert task["file_names"] == ["Courtyard.3dm", "Lobby.3dm"]
         assert task["assigned_file_names"] == ["Lobby.3dm"]
         assert task["context_file_names"] == ["Courtyard.3dm"]
@@ -116,7 +116,7 @@ def test_dashboard_filters_stored_context_and_keeps_previous_version_evidence(tm
         status, body = request_domain("domain-detail", view="tasks", id=plan, version_no=2)
         assert status == HTTPStatus.OK
         current_fields = body["fields"]
-        assert current_fields["artifact_dir"] == ".almond/produced/261211_entrance/v02"
+        assert current_fields["artifact_dir"] == ".almond/produced/261211_entrance/Version_02"
         assert current_fields["review_url"] == "https://example.com/entrance"
         assert current_fields["artifact_refs"] == []
         assert not {"snapshot_json", "artifact_refs_json", "internal_note", "file_name", "status"} & current_fields.keys()

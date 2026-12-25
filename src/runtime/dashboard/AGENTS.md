@@ -13,7 +13,7 @@
 ## 실행과 검증
 
 - 독립 실행기는 사용자 선택에 따라 Git 공통 저장소 정보로 **원본 리포의 Python**을 찾고, **명령을 실행한 워크트리의 Dashboard 소스**를 실행한다. 원본 환경을 생성·수정하거나 복사하지 않는다.
-- Python 조회 엔진과 웹은 Rhino 없이 실행한다. RHP의 명령과 패널은 `src/bridge/Asset_Panel`이 소유한다. Rhino 안에서는 공용 `RuntimeEnvironment`를 통해 로드된 RHP와 같은 체크아웃의 소스·Python을 사용하며, Terminal에 의존하지 않는다. 빌드·등록·실제 로드의 검증 범위는 루트 지침과 RHP 사양을 따르며 기존 런타임을 덮어쓰지 않는다.
+- Python 조회 엔진과 웹은 Rhino 없이 실행한다. RHP의 명령과 패널은 `src/bridge/Asset_Panel`이 소유한다. Rhino 안에서는 공용 `RuntimeEnvironment`를 통해 로드된 RHP와 같은 체크아웃의 소스·Python을 사용하며, Terminal에 의존하지 않는다. 빌드·디스크 반영·등록·실제 로드의 검증 범위는 루트 지침과 RHP 사양을 따른다. 기존 Rhino를 유지한 채 디스크의 런타임을 갱신할 수 있다.
 - 사용자 UI는 File·Scene·Holon·Phase·Task·Step의 저장된 맥락을 제공한다. 원시 테이블 브라우저 UI를 추가하지 않으며 파일의 테이블·뷰·데이터는 보존한다.
 - 회귀 검사는 `src/runtime/tests/test_dashboard*.py`에 둔다. 테스트 데이터 생성은 테스트의 일회용 DB에서만 수행한다.
 - 읽기 경로 변경 시 DB 바이트·스키마 보존, DML/DDL 거절, WAL 읽기, 잠금 보존과 HTTP 접근을 확인한다. 검사 명령은 README를 따른다.

@@ -339,26 +339,30 @@ class DomainViews:
         matched_ids = {row["plan_id"] for row in matches}
         catalogue = {row["plan_id"]: row for row in (*self.outline_catalogue[:LINK_LIMIT], *matches)}
         parents = {key: set() for key in catalogue}
+        children_map = {key: set() for key in catalogue}
         for key, row in catalogue.items():
-            parents[key].update(
-                value for value in json_list(row.get("parent_plan_json"))
-                if isinstance(value, str) and 0 < len(value) <= 200
-            )
+            for value in json_list(row.get("parent_plan_json")):
+                if isinstance(value, str) and 0 < len(value) <= 200:
+                    parents[key].add(value)
+                    if value in children_map and value != key:
+                        children_map[value].add(key)
             for child in json_list(row.get("child_plan_json")):
-                if isinstance(child, str) and child in parents:
+                if isinstance(child, str) and child in parents and child != key:
                     parents[child].add(key)
+                    children_map[key].add(child)
 
         included = set(matched_ids)
         pending = sorted(matched_ids, reverse=True)
         truncated = len(self.outline_catalogue) > LINK_LIMIT
         while pending:
-            for parent in sorted(parents[pending.pop()]):
-                if parent in catalogue and parent not in included:
+            cur = pending.pop()
+            for related in (*sorted(parents[cur]), *sorted(children_map[cur])):
+                if related in catalogue and related not in included:
                     if len(included) >= LINK_LIMIT:
                         truncated = True
                         continue
-                    included.add(parent)
-                    pending.append(parent)
+                    included.add(related)
+                    pending.append(related)
         statuses = self._current_statuses(list(included))
         items = []
         for key in sorted(included, key=lambda key: (label(catalogue[key], "title", "name"), key)):
@@ -373,6 +377,8 @@ class DomainViews:
             item = {
                 **self._task_ref(row, file_relations),
                 "status": statuses.get(key, row.get("status")),
+                "version_no": row.get("version_no"),
+                "child_count": len(children_map[key]),
                 "matches": key in matched_ids,
                 "parents": sorted(parents[key]),
                 "previous": previous_ref,
@@ -762,12 +768,7 @@ class DomainViews:
                 fields = public_ref_fields(plan)
                 result.append({
                     **navigation,
-                    **{k: fields.get(k) for k in (
-                        "grounding", "goal", "takeaways", "design_rationale",
-                        "input_refs", "output_refs", "artifact_refs",
-                        "artifact_dir", "plan_artifact_dir", "feedback",
-                        "status", "revision", "version_created_at", "version_updated_at",
-                    ) if k in fields},
+                    **{k: fields[k] for k in (*PLAN_STORAGE["version"], "plan_artifact_dir") if k in fields},
                     "id": row["plan_id"],
                     "name": label(plan, "title", "name"),
                     "version_no": selected,
@@ -788,7 +789,6 @@ class DomainViews:
                 "id": row["plan_id"],
                 "name": label(row, "title", "name"),
                 "version_no": row.get("version_no"),
-                "revision": version.get("revision", row.get("revision")),
                 "status": version.get("status", row.get("status")),
                 **extra_version,
                 "plan_artifact_dir": row.get("artifact_dir"),

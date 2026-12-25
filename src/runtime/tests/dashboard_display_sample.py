@@ -50,12 +50,12 @@ def _display_sample(path, plan, scene):
     PLAN_STORAGE["plan"]["plan_evidence"] = "plan_evidence"
     PLAN_STORAGE["version"]["version_evidence"] = "version_evidence"
     VIEWS["tasks"]["body"].append(item("version_evidence", "Version list evidence", format="json", owner="version"))
-    VIEWS["tasks"]["meta"][0]["label"] = "Revision evidence"
+    VIEWS["tasks"]["meta"].append(item("version_no", "Revision evidence", separator=" "))
     LABELS["copy"]["version_number"] = "Ver {value}"
     LABELS["plan_relations"]["next"] = "Next evidence"
     LABELS["file_relations"]["assigned"] = "Assignment evidence"
-    LABELS["statuses"]["pending"] = "Status evidence"
-    STATUS_TONES["pending"] = "active"
+    LABELS["statuses"]["running"] = "Status evidence"
+    STATUS_TONES["running"] = "active"
     FILTERS["phase"].update(label="Phase filter evidence", all="Any phase evidence")
 
 

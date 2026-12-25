@@ -45,18 +45,19 @@ def create_sample(path):
         lambda p: json.loads(p.read_text(encoding="utf-8")),
         lambda p, v: p.write_text(json.dumps(v), encoding="utf-8"),
     )
-    artifacts.set_working(plan_id, mode="continue", feedback="기존 입구 검토", artifact_name="261211_entrance")
+    artifacts.set_working(plan_id, mode="start", feedback="기존 입구 검토", artifact_name="261211_entrance")
     store.edit_plan(
         plan_id,
         takeaways="기존 입구 유지",
         design_rationale="기존 보행 축 보존",
         output_refs=["drawings/old.pdf"],
     )
-    artifacts.set_working(plan_id, mode="new_version", feedback="새 입구 검토")
+    artifacts.set_working(plan_id, mode="next_version")
     store.edit_plan(
         plan_id,
         takeaways="새 입구 확장",
         design_rationale="북측 개구부 확장",
+        feedback="새 입구 검토",
         input_refs=["named view: Entrance"],
         output_refs=["file: drawings/new.pdf", "layout: A-101"],
     )
@@ -70,15 +71,30 @@ def create_sample(path):
 
 
 def add_version_display_sample(path, plan_id):
+    # Ensure legacy plan_revisions read-only fallback stays covered for older DBs.
     with closing(sqlite3.connect(path)) as writer, writer:
-        writer.execute(
-            """UPDATE plan_revisions SET snapshot_json=json_set(snapshot_json,
-               '$.review_url', 'https://example.com/entrance', '$.snapshot_json', 'internal')
-               WHERE plan_id=? AND (version_no, revision)=(SELECT p.version_no, v.revision
-               FROM generation_plans p JOIN plan_versions v ON v.plan_id=p.plan_id AND v.version_no=p.version_no
-               WHERE p.plan_id=?)""",
-            (plan_id, plan_id),
-        )
+        writer.execute("""
+            CREATE TABLE IF NOT EXISTS plan_revisions (
+                plan_id TEXT NOT NULL,
+                version_no INTEGER NOT NULL,
+                revision INTEGER NOT NULL,
+                operation TEXT NOT NULL,
+                snapshot_json TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                PRIMARY KEY (plan_id, version_no, revision)
+            )
+        """)
+        for vno in (1, 2):
+            extra = {"review_url": "https://example.com/entrance", "snapshot_json": "internal"} if vno == 2 else {}
+            snap = json.dumps({"plan_id": plan_id, "version_no": vno, "revision": 1, "file_name": ["Lobby.3dm"], **extra})
+            writer.execute(
+                "INSERT OR REPLACE INTO plan_revisions(plan_id, version_no, revision, operation, snapshot_json, created_at) "
+                "VALUES (?, ?, 1, 'snapshot', ?, '2026-12-11T00:00+00:00')",
+                (plan_id, vno, snap),
+            )
+        cols = {r[1] for r in writer.execute("PRAGMA table_info(plan_versions)")}
+        if "revision" not in cols:
+            writer.execute("ALTER TABLE plan_versions ADD COLUMN revision INTEGER NOT NULL DEFAULT 1")
 
 
 @contextmanager

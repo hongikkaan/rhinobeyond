@@ -70,7 +70,7 @@ VIEWS: dict[str, dict[str, Any]] = {
             item("legacy_phase_file_names", "legacy_phase", "joined", labels="file_relations", style="task-files"),
         ],
         "badges": [item("status", format="status")],
-        "meta": [item("revision", "REV", separator=" ", empty="미기록", style="task-revision")],
+        "meta": [],
         "body": [
             item("grounding", "Grounding (현황)", format="value", owner="version"),
             item("goal", "Goal (설계 방향)", format="value", owner="version"),
@@ -138,13 +138,13 @@ LABELS = {
     },
     "history": {
         "partial": "일부 기록 · 이 버전에 남아 있는 자료만 표시합니다.",
-        "snapshot": "과거 버전 · 마지막으로 저장된 revision",
+        "snapshot": "과거 버전 · 저장된 버전 기록",
     },
     "copy": {
         "plan_detail": "Plan 상세",
         "plan_detail_button": "Plan 상세 ↗",
         "version_choice": "조회할 버전",
-        "version_number": "v{value}",
+        "version_number": "Version {value}",
         "version_live": "현재",
         "version_missing": "버전 미기록",
         "partial": "일부 기록",

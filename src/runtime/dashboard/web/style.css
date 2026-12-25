@@ -287,6 +287,9 @@ h1 {
   margin-top: 6px;
 }
 .plan-outline-line {
+  position: relative;
+  --toggle-space: 1.5rem;
+  padding-inline-start: var(--toggle-space);
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -302,23 +305,56 @@ h1 {
   text-decoration: underline;
 }
 .plan-children {
-  list-style: disc outside;
-  margin: 4px 0 0;
-  padding-inline-start: min(2ch, 10%);
+  list-style: none;
+  margin: 6px 0 0 8px;
+  padding-inline-start: 12px;
+  border-left: 2px solid var(--line);
 }
 .plan-children > li + li {
-  margin-top: 4px;
+  margin-top: 5px;
 }
-.plan-previous,
+.plan-outline-entry.is-selected > .plan-outline-line {
+  background: var(--accent-soft, rgba(70, 110, 160, 0.08));
+  border-radius: 4px;
+  padding: 2px 4px;
+  padding-inline-start: calc(var(--toggle-space) + 4px);
+  margin: -2px -4px;
+}
+.plan-outline-entry.is-collapsed > .plan-children {
+  display: none;
+}
+.plan-outline-entry.is-selected > .plan-outline-line .plan-tree-toggle {
+  inset: 2px auto auto 4px;
+}
+.plan-outline-line .plan-tree-toggle {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: var(--toggle-space);
+  height: 1.5em;
+  text-align: center;
+  border: 0;
+  background: transparent;
+  color: var(--muted, #5c6670);
+  padding: 0 3px;
+  font-size: 11px;
+  cursor: pointer;
+  line-height: 1;
+}
+.plan-version-pill {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted, #495460);
+  background: var(--surface-alt, rgba(0, 0, 0, 0.05));
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 0 6px;
+  white-space: nowrap;
+}
 .plan-context,
 .filter-help {
   font-size: 11px;
   color: var(--muted);
   overflow-wrap: anywhere;
-}
-.plan-previous {
-  display: flex;
-  gap: 4px;
 }
 @container plan-outline (max-width: 620px) {
   .plan-sequence {
@@ -328,9 +364,6 @@ h1 {
   }
   .plan-sequence-level {
     flex-basis: auto;
-  }
-  .plan-sequence-arrow {
-    transform: rotate(90deg);
   }
 }
 #task-count {

@@ -585,7 +585,7 @@ window.DomainExplorer = class {
     }
     const rootIds = [...records.keys()].filter((id) => !parentOf.has(id));
     const pendingChildren = [];
-    const appendPlan = (container, id, { nested = false, linked = false, ordered = false } = {}) => {
+    const appendPlan = (container, id, { nested = false, linked = false } = {}) => {
       const item = records.get(id);
       const entry = this.node(nested ? "li" : "div", undefined, "plan-outline-entry");
       entry.dataset.planEntry = id;
@@ -601,8 +601,29 @@ window.DomainExplorer = class {
         }
       });
       button.dataset.outlinePlan = id;
-      if (selected === id) button.setAttribute("aria-current", "true");
-      line.append(button, this.status(item.status));
+      if (selected === id) {
+        button.setAttribute("aria-current", "true");
+        entry.classList.add("is-selected");
+      }
+      const hasKids = !linked && children.has(id);
+      if (hasKids) {
+        const toggle = this.node("button", "▾", "plan-tree-toggle");
+        toggle.type = "button";
+        toggle.setAttribute("aria-expanded", "true");
+        toggle.setAttribute("aria-label", `${item.name} 하위 Plan 접기/펼치기`);
+        toggle.addEventListener("click", () => {
+          const open = toggle.getAttribute("aria-expanded") === "true";
+          toggle.setAttribute("aria-expanded", String(!open));
+          toggle.textContent = open ? "▸" : "▾";
+          entry.classList.toggle("is-collapsed", open);
+        });
+        line.append(toggle);
+      }
+      line.append(button);
+      if (Number.isInteger(item.version_no) && item.version_no >= 1) {
+        line.append(this.node("span", `V${item.version_no}`, "plan-version-pill"));
+      }
+      line.append(this.status(item.status));
       const fileRelation = this.label("file_relations", item.file_relation, "");
       if (fileRelation) line.append(this.node("span", fileRelation, "plan-context"));
       if (!item.matches) {
@@ -613,25 +634,14 @@ window.DomainExplorer = class {
       if (item.parents.some((parent) => parent === id || !records.has(parent)))
         line.append(this.node("span", this.copy("unavailable_parent"), "plan-context"));
       entry.append(line);
-      if (item.previous) {
-        const previous = this.node("div", undefined, "plan-previous");
-        if (ordered) {
-          const arrow = this.node("span", nested ? "↑" : "→",
-            nested ? "plan-sibling-arrow" : "plan-sequence-arrow");
-          arrow.setAttribute("aria-hidden", "true");
-          previous.append(arrow);
-        }
-        previous.append(this.node("span", this.label("plan_relations", "previous") + " · " + (item.previous.name || item.previous.id)));
-        entry.append(previous);
-      }
       container.append(entry);
       if (!linked && children.has(id)) pendingChildren.push([entry, id]);
     };
     for (const sequence of planSequences(rootIds, records)) {
       const strip = this.node("div", undefined, "plan-sequence");
-      for (const [depth, ids] of sequence.entries()) {
+      for (const ids of sequence) {
         const level = this.node("div", undefined, "plan-sequence-level");
-        for (const id of ids) appendPlan(level, id, { ordered: depth > 0 });
+        for (const id of ids) appendPlan(level, id);
         strip.append(level);
       }
       box.append(strip);
@@ -639,9 +649,9 @@ window.DomainExplorer = class {
     for (const [entry, parent] of pendingChildren) {
       const list = this.node("ul", undefined, "plan-children");
       for (const sequence of planSequences(children.get(parent), records))
-        for (const [depth, ids] of sequence.entries())
+        for (const ids of sequence)
           for (const id of ids)
-            appendPlan(list, id, { nested: true, linked: parentOf.get(id) !== parent, ordered: depth > 0 });
+            appendPlan(list, id, { nested: true, linked: parentOf.get(id) !== parent });
       entry.append(list);
     }
     if (outline.truncated)
@@ -758,8 +768,7 @@ window.DomainExplorer = class {
     return frame;
   }
   versionName(number) {
-    const padded = String(number).padStart(2, "0");
-    return this.copy("version_number").replace("{value}", padded);
+    return this.copy("version_number").replace("{value}", String(number));
   }
   versionPicker(group, card, adjacent, location) {
     const numbers = group.version_numbers || [];
