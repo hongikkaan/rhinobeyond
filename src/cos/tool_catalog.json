@@ -1,0 +1,3940 @@
+{
+  "format": 1,
+  "packages": {
+    "almond-mcp": "0.7.0rc2",
+    "fastmcp": "4.1.0",
+    "mcp": "2.3.0"
+  },
+  "sources": {
+    "project": "477e3fba58515bbe6fbc1cc777cfe814b77a936f15bcecec712eda5221a90329",
+    "entry": "0e21319767f94bc721910efaea3436ef41a5d66a2f753c301b2bbf5e869a0aef",
+    "shared_store": "9b1c0ab8ee94d64bf3cc75ba6876bdf3a524a8b8cf930bb26d9df680e65c33bd",
+    "native_request": "a49132b8745d8c38ea4a1417c22771b2c8a6b3be88c19f950ae816a3157b29b9",
+    "compat_almond": "cd2d09825a932b61a72cf6d019ecdbaf48b596d94ebbca462739c2953f37a735",
+    "library_paths": "68aa94e41941fa67dcbabc5d0d1313e5cf036bf4dfeb0e33e5fb9f5c25fd3ec0",
+    "server": "d75f4455dec6c83a453540ecbdf446584f47e9a482b7c584f57bd00fcf8b29c7",
+    "retrieval_store": "fa81131c258acc6800d59b872e72243cacaf1633e94122dc993de2408e3427c8",
+    "modeling_policy": "2413787470706414552407b4a0b7214b81aaf8c06630a9ac420fe488e075909b",
+    "modeling_setup": "7b7d210d241d6b3abf78534583fb7c9917d18dba30d4e3c4d039d7a663493ccc",
+    "modeling_policy_json": "a2bbf427f6b7b3d61901516fca39a54d045beebd891ba2bea48cb6d5c59e2948",
+    "drawing_assets": "cb38289f9f0050003ac74c45089b258fe09c1abbb483eea442c64b736cea7e35",
+    "drafting": "6da253d969f999950309b9dfded4587443f5f7d4bd18d535fa3a9a1c25f18b9d",
+    "asset_repository": "211b919e1d28c7952673d3f8922414cf08936186f7ae887acc53fcb7415ea96d"
+  },
+  "tools": [
+    {
+      "name": "almond_project_info",
+      "title": "Almond Project Info",
+      "description": "Read the bound model, DB and artifact_dir before the first Rhino action.\n\nUse artifact_dir as the explicit absolute base for task-local reports,\nscreenshots and temporary code, including C# executed inside Rhino and\nshell/image reads. mcp_temp/effective_temp belong to Python; Rhino's original\nTEMP (rhino_temp_at_attach) may differ and is not the project output path.\nThis is binding metadata, not a live active-document check. For a terminal\nconnection, use /exit, switch the saved document, then almond to reconnect.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "apply_drawing_style",
+      "title": "Apply Drawing Style",
+      "description": "Creates or updates the Rhino layer hierarchy, plot weights, colours, and\nlinetypes defined by an audited drawing recipe.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "recipe_id": {
+            "default": "technical_axon_v1",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "assign_material",
+      "title": "Assign Material",
+      "description": "Assigns a curated PBR material and its canonical M:: layer to explicit Rhino objects.\nThe compiled helper creates only the chosen material/layer on demand and reuses\nexisting entries. Returns applied GUIDs without adding automatic dimensions.\n\nFor structural members, also declare what the object IS in construction\nterms: structural_role (e.g. \"joist\", \"girder\", \"stud\", \"truss_chord\")\nand construction_system (a system_id from get_construction_guidance).\nAn explicit structural_role retains its legacy user-text key. A system is\nstored as the typed construction_reference described below. If the chosen material_id is\nnot a typical finish for the declared system, the response carries a\nwarning (it still applies).\n\nfloor is a user-supplied level label. construction_detail is a readable label;\nconstruction_reference optionally identifies a known source as\n{\"kind\": \"construction_system\", \"id\": \"<system_id>\"}. These source records\nare preliminary system guidance, not verified construction details. The old\nconstruction_system argument is accepted and produces the same typed reference.\nA source name supplies the detail label when no explicit label is given.\n\nTwo effects, independently switchable:\n- apply_render_material: creates/reuses a physically-based Rhino\n  material using the library name and assigns it per object, so GLB\n  export (publish_to_chestnut) and Datasmith carry real PBR channels. The\n  object's layer is always preserved. If false, no native material is\n  changed or created.\n- attach_metadata: writes only material_id when a native material is\n  applied, plus supplied floor/detail/reference metadata. PBR channels\n  remain on the native material. A metadata-only call preserves the\n  current material identity and writes only the supplied metadata.\n\nUnspecified metadata and asset provenance are preserved. Requires a Bridge\nwith modeling_materials=2; older Bridges are rejected before any mutation.\nWorks on breps, meshes, and block instances (an instance's material\napplies to definition geometry set to 'by parent'; the metadata is\nalways attached to the instance itself). Call list_materials first to\ndiscover material_ids.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "guids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "material_id": {
+            "type": "string"
+          },
+          "apply_render_material": {
+            "default": true,
+            "type": "boolean"
+          },
+          "attach_metadata": {
+            "default": true,
+            "type": "boolean"
+          },
+          "structural_role": {
+            "default": "",
+            "type": "string"
+          },
+          "construction_system": {
+            "default": "",
+            "type": "string"
+          },
+          "floor": {
+            "default": "",
+            "type": "string"
+          },
+          "construction_detail": {
+            "default": "",
+            "type": "string"
+          },
+          "construction_reference": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "guids",
+          "material_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "audit_asset_drawing",
+      "title": "Audit Asset Drawing",
+      "description": "Check exported files and whether source geometry changed. Custom packages\nneed the current source_glb to check staleness; library assets resolve automatically.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "package_dir": {
+            "type": "string"
+          },
+          "source_glb": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "required": [
+          "package_dir"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "capture_conditioning_pass",
+      "title": "Capture Conditioning Pass",
+      "description": "Capture RGB + edge (line drawing) + depth frames along a camera path from the LIVE Rhino\ndocument, as conditioning for geometry-guided video generation (Wan VACE / ControlNet).\nDepth and edges are read from the model itself, not estimated, and every frame's camera is\nrecorded so the generated video can be re-projected against the source geometry.\n\nThe shot JSON describes a camera path in model units, usually mm, using one of these forms.\n  {\"type\":\"orbit\",\"center\":[x,y,z],\"radius\":r,\"height\":z,\"frames\":81,\n   \"start_deg\":0,\"end_deg\":90,\"lens\":35,\"target_height\":z}\n  {\"type\":\"track\",\"cam0\":[x,y,z],\"cam1\":[..],\"target0\":[..],\"target1\":[..],\"frames\":81,\"lens\":35}\n  {\"type\":\"keyframes\",\"keyframes\":[{\"camera\":[..],\"target\":[..],\"lens\":35}, ...],\"frames\":81}\nUse 4n+1 frames for Wan models (17, 33, 49, 65, 81). 81 frames = 5 s at 16 fps.\n\nWrites to out_dir: rgb/ edge/ depth/ (f0000.png ...), rgb.mp4 / edge.mp4 / depth.mp4\n(when ffmpeg is available), camera.json (per-frame camera receipt, schema building0.camera/0.1),\nzrange.csv (per-frame depth range), doc.json, summary.json. Depth is grayscale with near = bright\n(Rhino's native convention, what Wan/ControlNet depth expects); set invert_depth for near = dark.\nCamera restoration is best effort after the pass. Returns the summary JSON.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "shot": {
+            "type": "string"
+          },
+          "out_dir": {
+            "type": "string"
+          },
+          "width": {
+            "default": 832,
+            "type": "integer"
+          },
+          "height": {
+            "default": 480,
+            "type": "integer"
+          },
+          "passes": {
+            "default": "rgb,edge,depth",
+            "type": "string"
+          },
+          "fps": {
+            "default": 16,
+            "type": "integer"
+          },
+          "chunk": {
+            "default": 16,
+            "type": "integer"
+          },
+          "rgb_mode": {
+            "default": "Rendered",
+            "type": "string"
+          },
+          "edge_mode": {
+            "default": "Technical",
+            "type": "string"
+          },
+          "invert_depth": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "shot",
+          "out_dir"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "check_egress",
+      "title": "Check Egress",
+      "description": "Checks a floor plate's means of egress against the construction library's\negress rules (BCI A.10-A.13 framework + IBC-typical numeric factors -\nalways verify against the governing code; the response repeats this).\n\nCall AFTER laying out cores/exits and BEFORE detailing: it verifies exit\ncount, exit separation, egress width, travel distances and dead ends in\none pass, and names the failing requirement so the layout can be fixed\n(add an exit, move a core, widen a stair) instead of guessed at.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "plate_bounds_mm": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "description": "Floor plate [min_x, min_y, max_x, max_y] in mm\n(sets gross area and the diagonal used for exit separation)."
+          },
+          "exits": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "description": "One entry per exit (stair door or exterior exit door):\n{\"name\": str, \"x_mm\": float, \"y_mm\": float, \"width_mm\": float}.\nPositions are the door centers; width is the clear egress width."
+          },
+          "occupancy": {
+            "default": "business",
+            "type": "string",
+            "description": "Occupant-load key: business, mercantile, assembly_\nunconcentrated, classroom, residential, storage."
+          },
+          "stories": {
+            "default": 1,
+            "type": "integer",
+            "description": "Stories served. Above 1, at least two exits are required\nand exit width demand uses the stair factor (7.6 mm/occupant)\ninstead of the door factor (5.1)."
+          },
+          "sprinklered": {
+            "default": true,
+            "type": "boolean",
+            "description": "Sprinklered throughout (affects separation fraction,\ntravel-distance and dead-end limits)."
+          },
+          "net_area_m2": {
+            "default": 0.0,
+            "type": "number",
+            "description": "Override the occupied area; 0 uses the gross plate area."
+          },
+          "travel_distances_m": {
+            "default": [],
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "description": "Measured worst-case travel distances (e.g. from\ndrawn egress paths); empty skips the travel check."
+          },
+          "dead_end_m": {
+            "default": 0.0,
+            "type": "number",
+            "description": "Longest dead-end corridor in metres; 0 skips the check."
+          }
+        },
+        "required": [
+          "plate_bounds_mm",
+          "exits"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "create_design_scene",
+      "title": "Create Design Scene",
+      "description": "Creates a persistent scene handle for a house or interior generation.\nScene metadata remains local and is retrieved by ID instead of being\nrepeated in the model context.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "units": {
+            "default": "mm",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "create_generation_phase",
+      "title": "Create Generation Phase",
+      "description": "Create an organizational Phase for Plans; this does not edit Rhino geometry.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "create_generation_plan",
+      "title": "Create Generation Plan",
+      "description": "Create a dependency-ordered Plan in an optional organizational Phase.\nscope is house, interior, structure, drawing, or component; component uses\ninspect_context, design, model, validate. scene_ids are context; component_ids\nexplicitly bind targets without requiring membership in those Scenes.\nLegacy scene_id must match the first scene_ids entry when both are supplied.\nPlans record state and evidence, do not execute steps, and do not authorize edits.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "goal": {
+            "type": "string"
+          },
+          "scope": {
+            "default": "house",
+            "type": "string"
+          },
+          "scene_id": {
+            "default": "",
+            "type": "string"
+          },
+          "phase_id": {
+            "default": "",
+            "type": "string"
+          },
+          "scene_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "component_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "goal"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "execute_rhino_script",
+      "title": "Execute Rhino Script",
+      "description": "Sends a C# RhinoCommon script to the Rhino 3D Bridge for compilation and execution.\nThe script is compiled by Roslyn inside Rhino and executed natively as JIT-compiled C#.\n\nThe script MUST define a class with a public static Run(RhinoDoc doc) method.\nThe existing modelling form returns a List<Guid>:\n\n    public class Script\n    {\n        public static List<Guid> Run(RhinoDoc doc)\n        {\n            var guids = new List<Guid>();\n            // Use doc.Objects.AddSphere(), doc.Objects.AddBrep(), etc.\n            // Append each GUID: guids.Add(guid);\n            return guids;\n        }\n    }\n\nFor numeric or inspection results, Run may instead return a JSON-safe object, for example:\n\n    public static object Run(RhinoDoc doc)\n    {\n        return new { object_count = doc.Objects.Count };\n    }\n\nSupported results are finite scalars, anonymous objects, arrays/lists and string-keyed\ndictionaries of supported values, limited to 16 container levels and 64 KiB of compact\nUTF-8 JSON. Void/null and List<Guid> retain their existing behaviour. A result_error\nmeans the result could not be represented; already executed model changes are not\nrolled back for that reason. Inspect the current state and do not automatically retry.\nThe guids field contains the script's declared IDs, not a complete change history.\nThis executor can modify layers and create dimensions even for an inspection script;\nuse get_rhino_context for a fixed read-only document snapshot. Execution success does\nnot validate the geometry's design intent. Check meaningful invariants before Replace/Delete.\n\nAvailable namespaces (auto-imported if not present):\n    System, System.Collections.Generic, System.Linq,\n    Rhino, Rhino.Geometry, Rhino.DocObjects",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "script": {
+            "type": "string",
+            "description": "C# source code containing a class with public static Run(RhinoDoc doc)."
+          }
+        },
+        "required": [
+          "script"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "export_asset_contract",
+      "title": "Export Asset Contract",
+      "description": "Exports Rhino objects as a portable Almond asset: a GLB plus an asset\ncontract (.almond.json) carrying what the file cannot.\n\nThe contract records real dimensions in mm, the anchor and support plane,\nclearances, and the Almond material_id of every object - so another\napplication (Blender, Unreal, another Rhino) can restore full meaning\neven though glTF drops per-object metadata. Pair with\nimport_asset_contract on the receiving side.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "guids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Rhino object GUIDs to export (from execute_rhino_script)."
+          },
+          "asset_id": {
+            "type": "string",
+            "description": "Stable id, e.g. \"canopy-pavilion-01\" (letters, digits, . _ -)."
+          },
+          "name": {
+            "default": "",
+            "type": "string",
+            "description": "Human-readable name; defaults to asset_id."
+          },
+          "output_dir": {
+            "default": "",
+            "type": "string",
+            "description": "Destination folder. Default: <user data dir>/exchange."
+          }
+        },
+        "required": [
+          "guids",
+          "asset_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "export_structural_report",
+      "title": "Export Structural Report",
+      "description": "Renders the persisted validate_structure history to a Markdown report.\n\nEvery successful validate_structure call is recorded in the local state\ndatabase (inputs, analysis method, confidence, numbers, warnings). This\ntool writes them to a .md file, newest first, with an explanation of the\nanalysis pathways and pass criteria.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "default": "",
+            "type": "string",
+            "description": "Output file path. Default:\n<user data dir>/reports/structural-validation-<timestamp>.md"
+          },
+          "limit": {
+            "default": 50,
+            "type": "integer",
+            "description": "Maximum number of runs to include (default 50, max 500)."
+          }
+        },
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "focus_components",
+      "title": "Focus Components",
+      "description": "Select, isolate and zoom to current recursive members of 1-32 Components.\n\nUses Rhino's existing Isolate/Unisolate history; other hidden/locked context\nand any existing document state are subject to the native helper's guards.\nThe operation changes the live selection/visibility/view. An uncertain native\nresult must be inspected; it is never automatically retried.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_model_path": {
+            "type": "string"
+          },
+          "component_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "expected_model_path",
+          "component_ids"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "annotations": {
+        "destructiveHint": false
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "generate_asset_drawing_views",
+      "title": "Generate Asset Drawing Views",
+      "description": "Generate plan/front/right mesh silhouettes with source metadata, full-size DXF,\nscaled SVG and A3 SVG sheets where they fit. Writes a NEW local drawing-runs folder.\nChoose a library asset_id OR an absolute custom source_glb path. Custom files\nREQUIRE input_units mm or m; up_axis y or z. Scales default to [50,100].\nSupports static, uncompressed triangle GLBs only (max 100 MB/250k triangles).\nNo hidden lines, inferred construction or product-front recognition.\nOptional item-level source_references require source_id/title/url/publisher/\nlocator/accessed_on/relationship/used_for/terms_url. They describe references\nattached to this drawing, never retroactive generation inputs.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "asset_id": {
+            "default": "",
+            "type": "string"
+          },
+          "source_glb": {
+            "default": "",
+            "type": "string"
+          },
+          "input_units": {
+            "default": "",
+            "type": "string"
+          },
+          "up_axis": {
+            "default": "y",
+            "type": "string"
+          },
+          "scales": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "source_references": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "get_asset_drawing",
+      "title": "Get Asset Drawing",
+      "description": "Retrieve a registered 3DM's linked drawings and dimensions, or a legacy pilot package.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "asset_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "asset_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "get_blender_helper_script",
+      "title": "Get Blender Helper Script",
+      "description": "Returns Python to run inside Blender (via blender-mcp's execute_code) so\nBlender participates in the Almond workflow without a dedicated bridge.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "\"export\" or \"materials\"."
+          },
+          "asset_id": {
+            "default": "",
+            "type": "string"
+          },
+          "name": {
+            "default": "",
+            "type": "string"
+          },
+          "output_dir": {
+            "default": "",
+            "type": "string"
+          },
+          "material_id": {
+            "default": "",
+            "type": "string"
+          },
+          "object_names": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "get_component_intersections",
+      "title": "Get Component Intersections",
+      "description": "Inspect actual solid overlaps among the current recursive members of 1-32 Components.\n\nThe native helper resolves current group members inside the same callback,\ntests bounded candidate pairs, and reports unsupported/truncated/unknown work.\nA successful call is not proof of no collision unless complete is true.\nThis helper does not modify Rhino objects or the local Scene ledger.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_model_path": {
+            "type": "string"
+          },
+          "component_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "max_pairs": {
+            "default": 64,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expected_model_path",
+          "component_ids"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "get_construction_guidance",
+      "title": "Get Construction Guidance",
+      "description": "Curated construction-system guidance for generating structures that are\nbuilt the way real buildings are built - not arbitrary members in space.\nParameters are distilled from Ching's Building Construction Illustrated\n(4th ed.): per-system span ranges, depth rules of thumb (depth = span/N),\nmember spacing, element roles, and assembly notes.\n\nCall this BEFORE generating structural geometry: pick a system, size and\nspace members from its rules, then generate and run validate_structure\n(which cross-checks the result against this same library). Each system\nnames its structural_material (validate_structure vocabulary) and\nrender_material_ids (assign_material vocabulary), so the declared\nconstruction material flows through analysis AND appears on the Rhino\nobjects.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "query": {
+            "default": "",
+            "type": "string",
+            "description": "Free-text filter (e.g. \"glulam\", \"longspan\", \"bearing wall\")."
+          },
+          "category": {
+            "default": "",
+            "type": "string",
+            "description": "\"floor\", \"wall\", \"roof\", \"foundation\" (empty = all)."
+          },
+          "material": {
+            "default": "",
+            "type": "string",
+            "description": "\"Wood\", \"Steel\", \"Concrete\" - validate_structure names."
+          },
+          "structure_type": {
+            "default": "",
+            "type": "string",
+            "description": "validate_structure type (\"beam\", \"truss\", \"shell\",\n\"frame\", \"canopy\", \"gridshell\", \"membrane\", \"highrise\")."
+          },
+          "span_m": {
+            "default": 0.0,
+            "type": "number",
+            "description": "If > 0, each returned system reports fits_span and\nsuggested member depths from its span-ratio rules."
+          },
+          "include_reference_data": {
+            "default": false,
+            "type": "boolean",
+            "description": "Also return occupancy live loads (kPa) and\nmaterial densities (kg/m3) for choosing load_kn inputs."
+          }
+        },
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "get_design_component",
+      "title": "Get Design Component",
+      "description": "Read cached direct/nested Component members or inspect live Rhino group membership.\n\nlive=True reads the actual group, including unowned group-added TextDots as\npending_objects requiring explicit sync; it never changes Rhino or the ledger.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "component_id": {
+            "type": "string"
+          },
+          "live": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "component_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "get_design_scene",
+      "title": "Get Design Scene",
+      "description": "Returns a token-efficient scene summary by stable handle.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "scene_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "scene_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "get_diagram_asset",
+      "title": "Get Diagram Asset",
+      "description": "Returns one diagram asset's metadata.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "asset_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "asset_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "get_drawing_asset",
+      "title": "Get Drawing Asset",
+      "description": "Returns one drawing asset's provenance, scale guidance, and availability.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "asset_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "asset_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "get_drawing_recipe",
+      "title": "Get Drawing Recipe",
+      "description": "Returns one complete audited drawing recipe.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "recipe_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "recipe_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "get_drawing_sheet",
+      "title": "Get Drawing Sheet",
+      "description": "Read a cached sheet title, scale, paper, modelspace bounds, Layout and context refs.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "sheet_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sheet_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "get_generation_phase",
+      "title": "Get Generation Phase",
+      "description": "Read a Phase's name, description and Plan count.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "phase_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "phase_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "get_generation_plan",
+      "title": "Get Generation Plan",
+      "description": "Read the current Plan or an immutable saved revision, including legacy baseline 0.\n\nSnapshots contain Plan metadata, step state and handles; they are not Rhino\ngeometry backups. A missing requested revision never falls back to current state.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "plan_id": {
+            "type": "string"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "plan_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "get_logic_by_id",
+      "title": "Get Logic By Id",
+      "description": "Retrieves parsed physics context for a specific Kangaroo2 or Karamba3D archetype.\nReturns detected components, descriptions, and metadata extracted from the\nGrasshopper binary file.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "logic_id": {
+            "type": "string",
+            "description": "The filename (without extension) of the Grasshopper file.\n      Use list_library() first to see available IDs.\n      Examples: catenary, bending, 01_simplebeam"
+          }
+        },
+        "required": [
+          "logic_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "get_modeling_policy",
+      "title": "Get Modeling Policy",
+      "description": "Return JSON-defined object/group metadata keys and material-layer naming rules.\n\nNames are free. New modeling normally needs only component_id (registration),\noptional floor and construction_detail, plus material identity and a typed source\nreference when used. Internal compatibility keys are not a checklist to fill.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "get_retrieval_status",
+      "title": "Get Retrieval Status",
+      "description": "Returns compact diagnostics for the local structured retrieval system.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "get_rhino_context",
+      "title": "Get Rhino Context",
+      "description": "Read the LIVE bound Rhino document, selection and current viewport on the UI thread.\n\nIncludes document identity/path, units/tolerances, object/layer counts, a bounded\nselection summary and camera/display metadata. This query does not create layers,\ngeometry, dimensions or an Undo record. Unavailable values are null with warnings.\nCounts and the current view are context, not a geometric or visibility validation.\nUse this snapshot before focused object inspection or editing an existing model.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "selection_limit": {
+            "default": 50,
+            "type": "integer",
+            "description": "Maximum selected object summaries, from 0 to 200; total/truncated are still reported."
+          }
+        },
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "get_rhino_probe",
+      "title": "Get Rhino Probe",
+      "description": "Read fixed geometry observations on the bound Rhino UI thread without modifying the document.\n\nDoes not execute supplied C#, create layers/Undo records, edit geometry, select objects,\nchange views or write files. Requires the Bridge fixed_probes capability. Requests and\nresponses are limited to 256 KiB of UTF-8 JSON. Unknown/omitted/truncated observations\ndo not mean zero, clearance, structural approval or design correctness.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "probe": {
+            "type": "string",
+            "description": "One of outline, resolve-block, sections, vertical-probe, joint-pairs."
+          },
+          "options": {
+            "additionalProperties": true,
+            "type": "object",
+            "description": "Fixed helper options: outline uses scope/ids/path/depth; resolve-block uses\npath (1..65 GUIDs); sections uses ids/axis/stations; vertical-probe uses ids/xy;\njoint-pairs uses pairs and optional compare_operations. Coordinates are model units."
+          },
+          "expected_model_path": {
+            "type": "string",
+            "description": "Absolute normalized saved .3dm path from project_info; must match the active document."
+          }
+        },
+        "required": [
+          "probe",
+          "options",
+          "expected_model_path"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "get_rhino_viewport_image",
+      "title": "Get Rhino Viewport Image",
+      "description": "Return the LIVE current Rhino viewport as a JPEG image with document/view metadata.\n\nCaptures the current view without changing its camera, projection, display mode,\nclipping, selection or Undo history. The image preserves the viewport aspect ratio\nwithin the requested bounds; it does not zoom to fit or prove geometric correctness.\nA missing view, failed capture or oversized image is an explicit error, never a stale\nfile. Use capture_conditioning_pass for deliberate camera paths and multiple passes.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "max_width": {
+            "default": 1280,
+            "type": "integer",
+            "description": "Maximum image width in pixels, from 64 to 2048."
+          },
+          "max_height": {
+            "default": 960,
+            "type": "integer",
+            "description": "Maximum image height in pixels, from 64 to 2048."
+          }
+        },
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "get_scene_objects",
+      "title": "Get Scene Objects",
+      "description": "Read cached direct Scene objects and all descendant Component members as one set.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "scene_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "scene_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "get_typology_narrative",
+      "title": "Get Typology Narrative",
+      "description": "Architectural typology narratives for project storytelling - precedents,\neras, and urban roles distilled from Ching, Jarzombek & Prakash's\nA Global History of Architecture, with page references (gha_ref).\n\nNARRATION ONLY: use these entries to caption, contextualize and narrate\na design (which tradition a courtyard block belongs to, what a truss\nhall's civic ancestors are). They must NEVER drive geometry, member\nsizing, or structural decisions - that is get_construction_guidance's\njob. A natural pairing: after building with a construction system, call\nthis with construction_system=<that system_id> to fetch the lineage for\nthe project description.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "query": {
+            "default": "",
+            "type": "string",
+            "description": "Free text (e.g. \"courtyard\", \"skyscraper\", \"timber hall\")."
+          },
+          "construction_system": {
+            "default": "",
+            "type": "string",
+            "description": "Filter to entries related to a construction\nlibrary system_id (e.g. \"steel-column-frame\")."
+          },
+          "structure_type": {
+            "default": "",
+            "type": "string",
+            "description": "Filter by validate_structure type (\"shell\",\n\"truss\", \"frame\", \"membrane\", ...)."
+          },
+          "limit": {
+            "default": 5,
+            "type": "integer",
+            "description": "Maximum entries returned (default 5)."
+          }
+        },
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "import_asset_contract",
+      "title": "Import Asset Contract",
+      "description": "Imports an Almond asset contract (from Blender, Unreal, or another Rhino)\ninto the open Rhino document, restoring everything the file format drops.\n\nRuns the full receive sequence: import the GLB, collapse the duplicate\nmaterials glTF creates, restore canonical PBR values from the Almond\nmaterial library (glTF round trips shift base colours), re-attach the\nalmond:* metadata keyed off the surviving material name, place the asset\nat the requested point using the contract's anchor, and verify the\nmeasured size against the contract's recorded dimensions.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "contract_path": {
+            "type": "string",
+            "description": "Path to a .almond.json contract file."
+          },
+          "x_mm": {
+            "default": 0,
+            "type": "number"
+          },
+          "y_mm": {
+            "default": 0,
+            "type": "number"
+          },
+          "z_mm": {
+            "default": 0,
+            "type": "number"
+          },
+          "rotation_degrees": {
+            "default": 0,
+            "type": "number",
+            "description": "Rotation about world Z."
+          },
+          "layer": {
+            "default": "ALMOND-EXCHANGE",
+            "type": "string",
+            "description": "Destination layer, created if absent."
+          }
+        },
+        "required": [
+          "contract_path"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "import_drawing_hatch_patterns",
+      "title": "Import Drawing Hatch Patterns",
+      "description": "Imports the AutoCAD-style .pat hatch definitions of an indexed drawing\nasset into the active Rhino document's hatch pattern table.\n\nThe tool accepts only .pat files resolved from the controlled\nasset/drawing/DrawingAssetfiles manifest, mirroring the placement tools' security\nboundary.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "asset_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "asset_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "list_capsules",
+      "title": "List Capsules",
+      "description": "Lists Grasshopper capsules: GH definitions with a typed, audited input/output\ncontract that can be executed via run_gh_definition.\n\nCall this FIRST to discover what capsules exist before calling run_gh_definition.\nEach entry is a compact card with capsule_id, capability, structure_type,\naudited flag, and the reserved ALMOND_IN_* / ALMOND_OUT_* port names. Only\ncapsules with audited=true can actually run; audited=false capsules are\nretrieval context only (read them via get_logic_by_id instead).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "capability": {
+            "default": "",
+            "type": "string",
+            "description": "Optional filter: \"analyze\", \"generate\", \"form_find\", or \"aggregate\"."
+          },
+          "audited_only": {
+            "default": false,
+            "type": "boolean",
+            "description": "When true, list only capsules that run_gh_definition will accept."
+          }
+        },
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "list_design_codes",
+      "title": "List Design Codes",
+      "description": "Lists the design code profiles validate_structure / visualize_structure accept as design_code.\n\nA profile holds the numbers a design code or National Annex sets (load factors gamma_G,\ngamma_Q, psi_0, xi; the ULS expression; material factors gamma_M0, gamma_M1; the deflection\nlimit; suggested imposed floor loads), each with its source clause and a verified flag.\n\"eurocode\" (EN recommended values) is built in and the default; \"off\" is unfactored mechanics.\nPractices add National Annex profiles as JSON files in user_dir (see docs/structure/design-codes.md).\nUnverified values are allowed but flagged in every result that uses them.\n\nReturns JSON: default, profiles [{id, name, basis, origin, verified, unverified,\nuls_expression, uls_default, deflection_limit_ratio, imposed_floor_kn_m2}], problems\n(files that failed validation), user_dir.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "list_design_components",
+      "title": "List Design Components",
+      "description": "List compact cached Components, optionally restricted to one saved model path.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_model_path": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "list_diagram_assets",
+      "title": "List Diagram Assets",
+      "description": "Lists available vector and CAD diagram assets (people, trees, symbols).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "default": "",
+            "type": "string"
+          },
+          "limit": {
+            "default": 20,
+            "type": "integer"
+          },
+          "offset": {
+            "default": 0,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "list_drawing_assets",
+      "title": "List Drawing Assets",
+      "description": "Lists representation-only entourage and graphic proxy assets.\n\nDrawing assets are representation elements and do\nnot participate in room collision checks unless explicitly registered.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "default": "",
+            "type": "string"
+          },
+          "limit": {
+            "default": 20,
+            "type": "integer"
+          },
+          "offset": {
+            "default": 0,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "list_drawing_recipes",
+      "title": "List Drawing Recipes",
+      "description": "Lists compact audited layer, lineweight, projection, and export recipes.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "list_drawing_sheets",
+      "title": "List Drawing Sheets",
+      "description": "List named sheets for Plan wrapup or Scene/Component/model review; combine filters with AND.\n\nReturns cached registration data, total and truncation. Review names and locations\nbefore deciding whether drawings are unnecessary; listing never deletes geometry.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "plan_id": {
+            "default": "",
+            "type": "string"
+          },
+          "scene_id": {
+            "default": "",
+            "type": "string"
+          },
+          "component_id": {
+            "default": "",
+            "type": "string"
+          },
+          "expected_model_path": {
+            "default": "",
+            "type": "string"
+          },
+          "limit": {
+            "default": 100,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "list_generation_phases",
+      "title": "List Generation Phases",
+      "description": "List organizational Phases with totals and an explicit truncation flag; limit is 1-500.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "default": 50,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "list_generation_plan_revisions",
+      "title": "List Generation Plan Revisions",
+      "description": "List saved Plan revisions newest first, with operation labels and truncation metadata.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "plan_id": {
+            "type": "string"
+          },
+          "limit": {
+            "default": 50,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "plan_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "list_generation_plans",
+      "title": "List Generation Plans",
+      "description": "List compact Plan summaries, optionally filtered by Phase, contextual Scene or status.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "phase_id": {
+            "default": "",
+            "type": "string"
+          },
+          "scene_id": {
+            "default": "",
+            "type": "string"
+          },
+          "status": {
+            "default": "",
+            "type": "string"
+          },
+          "limit": {
+            "default": 50,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "list_library",
+      "title": "List Library",
+      "description": "Lists all available physics logic archetypes in the Grasshopper library.\nUse this tool first to discover what logic IDs are available before\ncalling get_logic_by_id.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "list_materials",
+      "title": "List Materials",
+      "description": "Lists the curated PBR material library used by assign_material without changing Rhino.\n\nEach entry carries metallic/roughness PBR channels, an Unreal material\nslot name (ue_material_slot) for deterministic remapping after import,\nand tags. Materials do not define object layers. setup_modeling creates\nM/category/system/role layers from the construction library separately.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "default": "",
+            "type": "string"
+          },
+          "query": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "place_diagram_asset",
+      "title": "Place Diagram Asset",
+      "description": "Places an indexed diagram asset (SVG, DWG, DXF).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "asset_id": {
+            "type": "string"
+          },
+          "x": {
+            "default": 0,
+            "type": "number"
+          },
+          "y": {
+            "default": 0,
+            "type": "number"
+          },
+          "z": {
+            "default": 0,
+            "type": "number"
+          },
+          "rotation_degrees": {
+            "default": 0,
+            "type": "number"
+          },
+          "scale": {
+            "default": 1,
+            "type": "number"
+          }
+        },
+        "required": [
+          "asset_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "place_drawing_asset",
+      "title": "Place Drawing Asset",
+      "description": "Places an indexed representation asset as a reusable Rhino block.\n\nx/y/z and returned bounds use the active document's units; scale is dimensionless.\nPrepared 3DM geometry is converted from its stored millimeters by Rhino on import.\nDrawing assets are placed on ALMOND-DRAW::ASSETS and remain distinct from\ngenerated model blocks. The tool accepts only files resolved from the\ncontrolled asset/drawing/DrawingAssetfiles manifest.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "asset_id": {
+            "type": "string"
+          },
+          "x": {
+            "default": 0,
+            "type": "number"
+          },
+          "y": {
+            "default": 0,
+            "type": "number"
+          },
+          "z": {
+            "default": 0,
+            "type": "number"
+          },
+          "rotation_degrees": {
+            "default": 0,
+            "type": "number"
+          },
+          "scale": {
+            "default": 1,
+            "type": "number"
+          }
+        },
+        "required": [
+          "asset_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "publish_objects_to_chestnut",
+      "title": "Publish Objects To Chestnut",
+      "description": "Exports specific Rhino objects as one GLB and publishes them to Chestnut.\n\nUse this after execute_rhino_script (and optionally validate_structure), passing\nthe returned object GUIDs. Reusing asset_id updates the existing Chestnut asset\nwithout changing placements that already reference it.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "guids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Rhino object GUIDs to export. Unrelated document objects are excluded."
+          },
+          "asset_name": {
+            "type": "string",
+            "description": "Human-readable name shown in Chestnut."
+          },
+          "asset_id": {
+            "default": "",
+            "type": "string",
+            "description": "Stable optional ID for linked updates. Generated deterministically\n      from the Rhino document and GUIDs when omitted."
+          },
+          "body_type": {
+            "default": "static",
+            "type": "string",
+            "description": "\"static\" for architecture, \"dynamic\" for loose props, or\n       \"kinematic\" for script-driven objects."
+          },
+          "collider": {
+            "default": "box",
+            "type": "string",
+            "description": "Collider intent: \"box\", \"convex\", \"compound\", or \"trimesh\".\n      Chestnut currently falls back to a box where needed."
+          },
+          "preserve_scale": {
+            "default": true,
+            "type": "boolean",
+            "description": "Keep Rhino's real-world dimensions instead of normalizing\n            the model to a one-metre display prop."
+          },
+          "mass": {
+            "default": 0.0,
+            "type": "number",
+            "description": "Physics mass in kilograms. Static bodies always use zero."
+          }
+        },
+        "required": [
+          "guids",
+          "asset_name"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "publish_to_chestnut",
+      "title": "Publish To Chestnut",
+      "description": "Publishes Rhino objects to Chestnut using safe semantic defaults.\n\nThis is the preferred publishing tool for normal use. It hides collider,\nscale, mass, and rigid-body details. Call it when the user says things such\nas \"publish that to Chestnut\".",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "guids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Rhino object GUIDs returned by execute_rhino_script."
+          },
+          "asset_name": {
+            "type": "string",
+            "description": "Human-readable asset name."
+          },
+          "behavior": {
+            "default": "auto",
+            "type": "string",
+            "description": "Optional semantic preset:\n\"auto\"         — infer architecture versus movable object from name\n\"architecture\" — fixed building, terrain, structure, or enclosure\n\"object\"       — movable physical prop affected by gravity\n\"animated\"     — script-driven door, lift, platform, or mechanism"
+          },
+          "asset_id": {
+            "default": "",
+            "type": "string",
+            "description": "Optional stable link ID. Omit for a deterministic Rhino link."
+          }
+        },
+        "required": [
+          "guids",
+          "asset_name"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "register_drawing_asset",
+      "title": "Register Drawing Asset",
+      "description": "Register a reviewed 3DM and automatically derive linked plan/front/right drawings.\n\nFinish cleanup/orientation review with the asset-converter workflow first.\nSupply an absolute prepared 3DM path: millimeters, Z up, bottom-center at origin.\nNative geometry checks support meshes, Breps, extrusions, surfaces, SubD and nested\nblocks, up to 100 MB/250k triangles. Unsupported objects reject the whole asset.\nCopies the source, measures dimensions and writes DXF at full-size mm, SVG at\n1:50/1:100 and A3 sheets where they fit. These are mesh silhouettes, not hidden\nlines or construction details; visual classification/front are not verified.\nExisting IDs require replace_existing=true. Prior files and manifest backups\nare retained. Refreshes this MCP process's index after atomic publication;\nother running processes must reconnect. The bundled Rhino panel is a release\nsnapshot; use MCP placement for newly registered local assets.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "source_3dm": {
+            "type": "string"
+          },
+          "asset_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "category": {
+            "default": "other",
+            "type": "string"
+          },
+          "tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "description": {
+            "default": "",
+            "type": "string"
+          },
+          "source_url": {
+            "default": "",
+            "type": "string"
+          },
+          "replace_existing": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "source_3dm",
+          "asset_id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "register_scene_instance",
+      "title": "Register Scene Instance",
+      "description": "Registers or moves an asset instance in millimetres without retransmitting\nits full metadata. Returns a stable instance handle and scene revision.\nWhen z_mm is omitted the instance stands on its room's floor (the room's\nmin_z), so rooms at storey elevation validate correctly.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "scene_id": {
+            "type": "string"
+          },
+          "asset_id": {
+            "type": "string"
+          },
+          "x_mm": {
+            "type": "number"
+          },
+          "y_mm": {
+            "type": "number"
+          },
+          "z_mm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "rotation_degrees": {
+            "default": 0,
+            "type": "number"
+          },
+          "scale": {
+            "default": 1,
+            "type": "number"
+          },
+          "room_id": {
+            "default": "",
+            "type": "string"
+          },
+          "instance_id": {
+            "default": "",
+            "type": "string"
+          },
+          "locked": {
+            "default": false,
+            "type": "boolean"
+          },
+          "rhino_guid": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scene_id",
+          "asset_id",
+          "x_mm",
+          "y_mm"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "register_scene_objects",
+      "title": "Register Scene Objects",
+      "description": "Link top-level objects directly to a Scene without an asset instance or Component.\n\nmode is add, remove or replace for this document's direct links. Other model\nlinks and Component membership are retained. Observe current GUIDs/bounds live;\nthis updates the local ledger and does not edit Rhino geometry or object names.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "scene_id": {
+            "type": "string"
+          },
+          "expected_model_path": {
+            "type": "string"
+          },
+          "object_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "mode": {
+            "default": "add",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scene_id",
+          "expected_model_path",
+          "object_ids"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "annotations": {
+        "destructiveHint": false
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "remove_design_component",
+      "title": "Remove Design Component",
+      "description": "Unregister Component ownership while preserving Rhino geometry and the ordinary group.\n\nA root Component may have children; they become roots and keep their object\nownership, registered Rhino groups and Scene links. A Component that still has\nits own parent must first be detached. Plan/Step/Sheet references to the\nremoved Component must be cleared first. No geometry is deleted or copied.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "component_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "component_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "annotations": {
+        "destructiveHint": false
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "remove_design_room",
+      "title": "Remove Design Room",
+      "description": "Removes a room from the scene ledger. Instances that referenced it stay\nin the scene, orphaned (re-home them with register_scene_instance).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "scene_id": {
+            "type": "string"
+          },
+          "room_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "scene_id",
+          "room_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "remove_drawing_sheet",
+      "title": "Remove Drawing Sheet",
+      "description": "Unregister a sheet while preserving its Rhino Layout, detail and modelspace drawing geometry.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "sheet_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sheet_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "annotations": {
+        "destructiveHint": false
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "remove_scene_instance",
+      "title": "Remove Scene Instance",
+      "description": "Removes an instance from the scene ledger (recorded as a revision delta).\nThe Rhino geometry, if any, is not touched.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "scene_id": {
+            "type": "string"
+          },
+          "instance_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "scene_id",
+          "instance_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "resolve_generation_targets",
+      "title": "Resolve Generation Targets",
+      "description": "Resolve registered Step targets, or Plan targets when the Step has no override.\n\nAn explicit empty Step selection stays empty. Contextual Scenes never expand\ntargets. Returned group/document identities have live_verified=false; inspect\ncurrent Rhino state and user intent before editing. This does not grant authority.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "plan_id": {
+            "type": "string"
+          },
+          "step_id": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "required": [
+          "plan_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "run_gh_definition",
+      "title": "Run Gh Definition",
+      "description": "Runs an audited Grasshopper capsule (GH definition + typed contract) through\nthe Rhino bridge and returns its declared outputs.\n\nWorkflow: call list_capsules() first to pick a capsule_id and see its input/\noutput port names. Create any geometry with execute_rhino_script, then pass\nthe returned GUIDs here. Inputs are validated client-side against the capsule\nmanifest before anything is sent to Rhino, so errors from this tool name the\nexact port at fault.\n\nInput value forms (keyed by the exact ALMOND_IN_* port name):\n  - Geometry ports (point/curve/mesh/brep and their [] list forms):\n    {\"guids\": [\"<rhino-object-guid>\", ...]} referencing objects already in\n    the Rhino document.\n  - number / integer / string / bool ports: the raw JSON value.\n  - number[] / integer[] / string[] ports: a flat JSON list.\nUnits are declared per port in the manifest — supply values in those units;\nnothing is guessed or auto-converted client-side. Optional inputs may be\nomitted; the capsule's declared defaults then apply inside the definition.\n\nOnly audited capsules run. audited=false means the GHX has no verified\nALMOND_IN_*/ALMOND_OUT_* harness params yet; this tool refuses it\n(see asset/capsules/AUTHORING.md for how to harness one).\n\nThe response's \"outputs\" object is keyed by ALMOND_OUT_* names; interpret\neach value using the manifest's semantics field (e.g. max_nodal_displacement,\nper_element_utilization) and declared units. The response also carries\nanalysis_method (api|template|rule_based), confidence (high|medium|low),\nwarnings, and baked_guids — report method and confidence honestly;\nrule_based/low means an estimate, not FEA.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "capsule_id": {
+            "type": "string",
+            "description": "Stable capsule identifier from list_capsules (e.g. \"karamba_beam_v1\")."
+          },
+          "inputs": {
+            "additionalProperties": true,
+            "type": "object",
+            "description": "Object mapping ALMOND_IN_* port names to values (forms above)."
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional integer seed for stochastic definitions; omit for deterministic ones."
+          },
+          "timeout_s": {
+            "default": 60.0,
+            "type": "number",
+            "description": "Solver budget in seconds (default 60, max 600)."
+          }
+        },
+        "required": [
+          "capsule_id",
+          "inputs"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "search_asset_repository",
+      "title": "Search Asset Repository",
+      "description": "Search the unified model/drawing archive. kind: all, model or element.\n\nReturns stable IDs, file availability, dimensions and MCP resource URIs.\nDrawing-ready means a derived projection package is linked to the object.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "query": {
+            "default": "",
+            "type": "string"
+          },
+          "kind": {
+            "default": "all",
+            "type": "string"
+          },
+          "drawing_ready": {
+            "default": false,
+            "type": "boolean"
+          },
+          "limit": {
+            "default": 20,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "search_detail_sources",
+      "title": "Search Detail Sources",
+      "description": "Search six curated free architectural source directories offline.\nReturns links, formats and rights notes; no external content is fetched.\nResults are research candidates, not attributed inputs or certified details.\nDETAIL subscription access is not required.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "query": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "search_diagram_assets",
+      "title": "Search Diagram Assets",
+      "description": "Searches the diagram asset library.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "query": {
+            "default": "",
+            "type": "string"
+          },
+          "category": {
+            "default": "",
+            "type": "string"
+          },
+          "max_width_mm": {
+            "default": 0,
+            "type": "number"
+          },
+          "max_depth_mm": {
+            "default": 0,
+            "type": "number"
+          },
+          "max_height_mm": {
+            "default": 0,
+            "type": "number"
+          },
+          "limit": {
+            "default": 10,
+            "type": "integer"
+          },
+          "offset": {
+            "default": 0,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "search_drawing_assets",
+      "title": "Search Drawing Assets",
+      "description": "Searches only the controlled architectural drawing-asset library.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "query": {
+            "default": "",
+            "type": "string"
+          },
+          "category": {
+            "default": "",
+            "type": "string"
+          },
+          "max_width_mm": {
+            "default": 0,
+            "type": "number"
+          },
+          "max_depth_mm": {
+            "default": 0,
+            "type": "number"
+          },
+          "max_height_mm": {
+            "default": 0,
+            "type": "number"
+          },
+          "limit": {
+            "default": 10,
+            "type": "integer"
+          },
+          "offset": {
+            "default": 0,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "setup_modeling",
+      "title": "Setup Modeling",
+      "description": "Register materials or create construction layers in the current Rhino document.\n\noperation=\"materials\" registers the curated PBR library using readable names.\nFor matching names overwrite=true updates PBR channels, false preserves them;\nomit it to choose Yes/No once in Rhino. Cancel performs no changes.\n\noperation=\"layers\" creates/reuses M/category/system.name/element.role paths,\nassigns materials and matching display/print colors. A system uses its first\nrender_material_ids recipe; connection/reinforcement/decking use galvanized\nsteel, and Wood subfloor/sheathing use birch plywood. These are setup defaults,\nnot a role mapping supplied by the construction manifest. Container layers\nare gray. Existing matching materials are reused; overwrite is only for\noperation=\"materials\". No object is moved or stamped with metadata.\n\nRequires Bridge modeling_materials=2. The whole operation is one Undo step.\nSuccess reports API execution, not visual review or a saved 3DM. An uncertain\nresult must be inspected before any retry.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "operation": {
+            "type": "string"
+          },
+          "overwrite": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "operation"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "sync_design_component",
+      "title": "Sync Design Component",
+      "description": "Reconcile a Component after inspecting live Rhino group membership.\n\nWhen group editing adds unowned TextDots/objects, one explicit native sync may\nadopt their direct ownership under Undo and normalize ancestor memberships.\nUnchanged components stay read-only. Conflicting ownership requires explicit\nrepair. A timed-out mutation is never automatically replayed.\nA complete live proof of a previously registered but now unregistered group\nalso releases its cached registration, after checking Plan/Step/Sheet references.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_model_path": {
+            "type": "string"
+          },
+          "component_id": {
+            "type": "string"
+          },
+          "rhino_group_id": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_model_path",
+          "component_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "sync_drawing_sheet",
+      "title": "Sync Drawing Sheet",
+      "description": "Reconcile a sheet from read-only native Layout inspection without replaying a mutation.\n\nUse after a lost response, failed database commit or manual edits. Registered\nsnapshots can restore a missing ledger row. Verified unregistered retained\nLayouts can release an existing ledger row; a missing Layout is not that proof.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_model_path": {
+            "type": "string"
+          },
+          "sheet_id": {
+            "type": "string"
+          },
+          "layout_id": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_model_path",
+          "sheet_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "annotations": {
+        "destructiveHint": false
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "update_generation_phase",
+      "title": "Update Generation Phase",
+      "description": "Update Phase organization; omitted fields retain their values.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "phase_id": {
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "phase_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "update_generation_plan",
+      "title": "Update Generation Plan",
+      "description": "Update Plan metadata and bindings atomically, recording a new saved revision.\n\nOmitted fields retain prior values; [] clears refs, and phase_id='' detaches\nthe Phase. expected_revision rejects stale updates without changing the Plan.\nReferences provide context and explicit targets, not permission to edit geometry.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "plan_id": {
+            "type": "string"
+          },
+          "goal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "phase_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "scene_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "component_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "expected_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "plan_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "update_generation_step",
+      "title": "Update Generation Step",
+      "description": "Record a Step's status, evidence and optional explicit Component targets.\nOmitted refs retain prior values; [] clears them. Step component_ids=null in a\nreturned Plan inherits Plan targets; explicit [] selects none. Scene refs never\nexpand the selection. running/completed require completed prerequisites, and a\nprerequisite cannot regress while descendants run or remain completed.\nexpected_revision rejects stale updates. No Rhino operation is executed here.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "plan_id": {
+            "type": "string"
+          },
+          "step_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "input_refs": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "output_refs": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "component_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "expected_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "plan_id",
+          "step_id",
+          "status"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "upsert_design_component",
+      "title": "Upsert Design Component",
+      "description": "Register direct objects and optional nested child Components in an explicit Rhino group.\n\nobject_ids names DIRECT top-level owners (possibly [] when child_component_ids\ncontains existing children). child_component_ids=None preserves existing children;\n[] explicitly detaches them. Each object has exactly one direct Component owner,\nand each child at most one parent in the same document without cycles. Parent\ngroup selection includes descendants without rewriting their direct owner IDs.\nEvery Component needs at least one existing Scene; omitting scene_ids preserves\nan existing association. Geometry is not copied or duplicated.\nexpected_model_path must match the active saved document. After an uncertain\nnative result, inspect and sync_design_component; do not replay the mutation.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_model_path": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "object_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "scene_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "component_id": {
+            "default": "",
+            "type": "string"
+          },
+          "rhino_group_id": {
+            "default": "",
+            "type": "string"
+          },
+          "child_component_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "expected_model_path",
+          "name",
+          "object_ids"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "upsert_design_room",
+      "title": "Upsert Design Room",
+      "description": "Creates or updates a legacy room envelope for asset-placement containment checks.\nUse upsert_design_component for physical architectural assemblies.\nbounds_mm is [min_x, min_y, min_z, max_x, max_y, max_z]. When room_id is\nomitted, an existing room with the same name in the scene is updated\ninstead of creating a duplicate.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "scene_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "bounds_mm": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "room_id": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scene_id",
+          "name",
+          "bounds_mm"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "upsert_drawing_sheet",
+      "title": "Upsert Drawing Sheet",
+      "description": "Register one authored modelspace drawing region with one Rhino Layout tab.\n\nSupply world-XY bounds [minX,minY,minZ,maxX,maxY,maxZ] in mm, positive XY\nextents, paper [width,height] in mm, and a positive scale denominator (100 = 1:100).\nThe native Layout uses a parallel Top detail; the region must fit at that scale.\ndrawing_type is plan, section, elevation, detail, axonometric, perspective,\nschedule or other. These are labels; this tool does not generate drawing geometry.\nNew sheets create a Layout when layout_id is empty. Existing identities cannot\nchange model or Layout. Omitted refs preserve existing values; [] clears refs,\nplan_id='' unlinks a Plan. List sheets by Plan at wrapup to inspect duplicates.\nAfter an uncertain result, sync_drawing_sheet; do not replay the mutation.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_model_path": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "drawing_type": {
+            "type": "string"
+          },
+          "scale_denominator": {
+            "type": "number"
+          },
+          "paper_mm": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "model_bounds_mm": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "scene_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "component_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "plan_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "sheet_id": {
+            "default": "",
+            "type": "string"
+          },
+          "layout_id": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_model_path",
+          "title",
+          "drawing_type",
+          "scale_denominator",
+          "paper_mm",
+          "model_bounds_mm"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "annotations": {
+        "destructiveHint": false
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "validate_scene_layout",
+      "title": "Validate Scene Layout",
+      "description": "Runs cached legacy asset-instance AABB collisions and room-containment checks.\nComponent/raw-object geometry is reported as unvalidated; inspect it with native probes.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "scene_id": {
+            "type": "string"
+          },
+          "detail_limit": {
+            "default": 50,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "scene_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "validate_structure",
+      "title": "Validate Structure",
+      "description": "Validates AI-generated geometry with a structural analysis.\nCall this AFTER execute_rhino_script to verify the generated structure is buildable.\n\nengine=\"auto\" (default) analyses line models (beams, columns, trusses, frames) with\nAlmond's built-in 3D frame solver: analysis_method \"native\", confidence \"high\",\nno Karamba install needed. It is a linear-elastic first-order frame analysis with\nEN 1993-1-1 member checks (elastic moduli; flexural buckling with L_cr = member\nlength; no lateral-torsional buckling), benchmarked against closed-form results\nand live Karamba runs. Models with shells, and shell/gridshell/membrane structure\ntypes, go to Karamba. engine=\"karamba\" forces the Karamba route, which tries three\npathways in strict order of confidence and always tells you which one ran:\n    analysis_method \"api\"        — direct Karamba 3.1 API solve, confidence \"high\"\n    analysis_method \"template\"   — audited capsule GHX template,  confidence \"medium\"\n    analysis_method \"rule_based\" — heuristic span/slenderness rules, confidence \"low\"\nThe verdict string names the method (e.g. \"[RULE-BASED ESTIMATE, LOW CONFIDENCE] ...\").\nTreat rule_based/low results as estimates, NOT finite element analysis, and say so\nwhen reporting to the user.\n\nIf the structure FAILS, modify the design (add supports, increase member size,\nchange material) and call execute_rhino_script + validate_structure again.\nWhen worst_member_guids is present, edit only those offending members instead\nof regenerating everything. Iterate up to 3 times before reporting the best attempt.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "guids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "List of Rhino object GUID strings from execute_rhino_script output."
+          },
+          "structure_type": {
+            "default": "beam",
+            "type": "string",
+            "description": "Analysis template to use. Options:\n\"beam\"       — simple beam bending/deflection\n\"truss\"      — axial force/buckling analysis\n\"shell\"      — shell stress/displacement\n\"frame\"      — moment/shear frame analysis\n\"canopy\"     — cantilevered canopy\n\"gridshell\"  — large deformation gridshell\n\"membrane\"   — form-finding membrane\n\"highrise\"   — high-rise structural systems"
+          },
+          "load_kn": {
+            "default": 10.0,
+            "type": "number",
+            "description": "Applied load in kN (default 10.0)."
+          },
+          "material": {
+            "default": "Steel",
+            "type": "string",
+            "description": "Material type: \"Steel\", \"S355\", \"Concrete\", \"Wood\", \"Aluminium\" (default \"Steel\")."
+          },
+          "engine": {
+            "default": "auto",
+            "type": "string",
+            "description": "\"auto\" | \"native\" | \"karamba\" (see above)."
+          },
+          "fixed_supports": {
+            "default": true,
+            "type": "boolean",
+            "description": "True = fully fixed supports, False = pinned (rotations free)."
+          },
+          "self_weight": {
+            "default": true,
+            "type": "boolean",
+            "description": "include member self weight."
+          },
+          "span_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "structural span in meters for the L/250 limit when members are split at\nevery node (e.g. a 6.2 m joist drawn as two 3.1 m segments). Native engine only."
+          },
+          "asset_loads": {
+            "default": false,
+            "type": "boolean",
+            "description": "add the gravity loads of placed library assets (estimated self weight\nplus in-use contents/occupants from each asset's load entry, e.g. a filled\nbathtub) where they stand on (or hang from) the frame. Placements come from\nRhino objects tagged with an Almond asset id, or from the scene ledger when\nscene_id is given. Native engine only; the result's \"asset_loads\" lists every\nplacement with its load and carrying members, or why it was not applied."
+          },
+          "scene_id": {
+            "default": "",
+            "type": "string",
+            "description": "scene ledger to read placements from (default: tagged Rhino objects)."
+          },
+          "floor_load_kn_m2": {
+            "default": 0.0,
+            "type": "number",
+            "description": "imposed floor load in kN/m2 (e.g. 2.0 for homes, EN 1991-1-1\ncategory A) on every bay enclosed by beams on a level; the beams take it by the\n45-degree rule (two-way, one-way above 2:1). Native engine only. A code floor load\nalready covers movable furniture and people: combine it with asset_loads only for\nheavy specific items, and set load_kn to 0 to avoid double counting."
+          },
+          "floor_dead_kn_m2": {
+            "default": 0.0,
+            "type": "number",
+            "description": "superimposed dead load in kN/m2 (floor build-up, finishes) on the\nsame bays."
+          },
+          "design_basis": {
+            "default": "en1990",
+            "type": "string",
+            "description": "\"en1990\" (default): deflection at SLS characteristic (G + Q), member\nchecks at ULS 1.35 G + 1.5 Q. G = self weight, floor build-up and the weight of\nplaced items; Q = load_kn, the occupancy floor load, contents and occupants.\n\"unfactored\" checks both at G + Q (the Karamba route's basis). Native engine."
+          },
+          "uls_combination": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "\"6.10\" or \"6.10ab\" (the worse of 6.10a and 6.10b per member). Default:\nthe design code's choice (Eurocode profile: 6.10). A profile that prescribes one\nexpression overrides the request (with a warning)."
+          },
+          "connections": {
+            "default": "rigid",
+            "type": "string",
+            "description": "\"rigid\" (default: every joint transmits moment) or \"simple\": beams are\npinned (major-axis bending released) and braces pinned in both axes where they\nstop - not where another member carries on in line - while columns stay\ncontinuous. Typical bolted steel and timber framing is closer to \"simple\"; rigid\njoints can flatter beam deflection. A curve's user text almond:release = \"pinned\" |\n\"pinned_start\" | \"pinned_end\" | \"rigid\" overrides either mode. Native engine."
+          },
+          "stability": {
+            "default": "auto",
+            "type": "string",
+            "description": "\"auto\" (default): elastic critical load factor alpha_cr for every ULS\ncombination (EN 1993-1-1 5.2.1) and sway imperfections phi = 1/200 x alpha_h x alpha_m\n(5.3.2) in +/-x and +/-y; alpha_cr < 10 runs a second-order (P-Delta) ULS analysis,\nalpha_cr <= 1 fails as unstable. \"off\": first-order without imperfections."
+          },
+          "design_code": {
+            "default": "eurocode",
+            "type": "string",
+            "description": "design code profile for the numbers a code or National Annex sets\n(gamma_G, gamma_Q, psi_0, xi, gamma_M0, gamma_M1, deflection limit): \"eurocode\"\n(default, EN recommended values), any profile from list_design_codes, or \"off\"\n(unfactored G + Q, no partial factors; same as design_basis=\"unfactored\").\nResults carry \"design_code\" with the values used and any unverified ones."
+          },
+          "detail": {
+            "default": false,
+            "type": "boolean",
+            "description": "native engine only. Adds \"members\" (per member: role, length, section, ULS design\nforces N/V/M/T, governing combination and check, slenderness, chi, stress,\nutilization, SLS deflection and span/deflection ratio, pinned ends) and \"supports\"\n(reactions Fx..Mz at SLS and each ULS combination). Off by default to keep replies short."
+          },
+          "fabrication": {
+            "default": "cold_formed",
+            "type": "string",
+            "description": "hollow steel sections (CHS/RHS) are \"cold_formed\" (default, EN 10219,\nbuckling curve c) or \"hot_finished\" (EN 10210, curve a; a0 for S460). The difference\nis up to about 23 % in buckling resistance; use hot_finished only when specified."
+          }
+        },
+        "required": [
+          "guids"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "visualize_structure",
+      "title": "Visualize Structure",
+      "description": "Run a live structural analysis on a line model and SHOW it in every Rhino viewport:\nthe undeformed wireframe, the exaggerated deformed shape coloured blue -> red by\ndisplacement (or by utilization), supports, load arrows and a legend panel with\nmax deflection, the L/limit check and PASS/FAIL. Nothing is baked into the document.\n\nUse it to make structural behaviour visible while designing: model the structural\naxes as curves, include Rhino point objects at the supports, call this tool, then\nfix the members it shows in red (add a column, shorten a cantilever, upsize the\nsection via beam_diameter_mm) and call it again. validate_structure gives the\nauditable verdict; this tool is the visual, iterative view of the same solve.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "guids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Curve GUIDs of the structural axes plus point GUIDs marking supports\n(see fixed_supports). Without points, the lowest nodes are supported."
+          },
+          "load_kn": {
+            "default": 10.0,
+            "type": "number",
+            "description": "Total imposed load in kN, shared equally by the free nodes (-Z)."
+          },
+          "material": {
+            "default": "Steel",
+            "type": "string",
+            "description": "\"Steel\", \"S355\", \"Concrete\", \"Wood\", \"Aluminium\"."
+          },
+          "beam_diameter_mm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "beam_wall_mm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "self_weight": {
+            "default": true,
+            "type": "boolean",
+            "description": "include gravity."
+          },
+          "fixed_supports": {
+            "default": true,
+            "type": "boolean",
+            "description": "True = fully fixed supports, False = pinned (rotations free)."
+          },
+          "deflection_limit_ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "span/ratio limit, e.g. 250 for L/250. Default: the design code's\nlimit (Eurocode profile: 250)."
+          },
+          "span_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "reference span in meters for the limit (default: longest member).\nSet it when members are split at every node, e.g. a 6.2 m joist drawn\nas two 3.1 m segments."
+          },
+          "color_by": {
+            "default": "displacement",
+            "type": "string",
+            "description": "\"displacement\" or \"utilization\"."
+          },
+          "scale": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "deformation exaggeration; omit for automatic (~6% of span)."
+          },
+          "reveal": {
+            "default": 1.0,
+            "type": "number",
+            "description": "0..1 fraction of members drawn (for staged construction playback)."
+          },
+          "reanalyze": {
+            "default": true,
+            "type": "boolean",
+            "description": "False re-uses the last solve and only changes the display\n(scale / color_by / reveal / physics / title) - cheap enough to animate."
+          },
+          "physics": {
+            "default": true,
+            "type": "boolean",
+            "description": "False draws the same members as plain geometry with no analysis\noverlay (\"physics off\"), for before/after comparisons."
+          },
+          "display_guids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "draw only these members (e.g. one frame line for a section\nview); the analysis still covers every member in guids."
+          },
+          "title": {
+            "default": "",
+            "type": "string",
+            "description": "legend title."
+          },
+          "clear": {
+            "default": false,
+            "type": "boolean",
+            "description": "remove the overlay."
+          },
+          "engine": {
+            "default": "auto",
+            "type": "string",
+            "description": "\"auto\" (default: Almond's native frame solver, no Karamba needed; Karamba\nwhen the selection has shells or the bridge cannot export a model),\n\"native\" or \"karamba\"."
+          },
+          "asset_loads": {
+            "default": false,
+            "type": "boolean"
+          },
+          "scene_id": {
+            "default": "",
+            "type": "string"
+          },
+          "floor_load_kn_m2": {
+            "default": 0.0,
+            "type": "number"
+          },
+          "floor_dead_kn_m2": {
+            "default": 0.0,
+            "type": "number"
+          },
+          "design_basis": {
+            "default": "en1990",
+            "type": "string"
+          },
+          "uls_combination": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "connections": {
+            "default": "rigid",
+            "type": "string",
+            "description": "\"rigid\" or \"simple\", as in validate_structure; pinned ends are drawn\nas small circles."
+          },
+          "stability": {
+            "default": "auto",
+            "type": "string",
+            "description": "\"auto\" or \"off\", as in validate_structure."
+          },
+          "design_code": {
+            "default": "eurocode",
+            "type": "string"
+          },
+          "fabrication": {
+            "default": "cold_formed",
+            "type": "string"
+          },
+          "view": {
+            "default": "deflection",
+            "type": "string",
+            "description": "\"deflection\" (default) or \"buckling\": draw the first buckling mode of the\ngoverning ULS combination with its alpha_cr (STABLE >= 10, SWAY-SENSITIVE 1-10,\nUNSTABLE <= 1) instead of the deflected shape."
+          }
+        },
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "x-fastmcp-wrap-result": true
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    }
+  ]
+}
