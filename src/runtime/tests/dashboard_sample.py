@@ -114,6 +114,7 @@ if __name__ == "__main__":
     database = project / "design" / "data" / Path(sys.argv[1]).name
     database.parent.mkdir(parents=True)
     plan, phase, _ = create_sample(database)
+    AlmondStore(database).create_plan(title="A · 로비 검토", goal="로비 검토", grounding="현황", file_name=["Lobby.3dm"])
     add_version_display_sample(database, plan)
     (database.parent / ".almond" / "produced").mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(database)) as db, db:
@@ -125,6 +126,7 @@ if __name__ == "__main__":
         "yard": {"rhino_file": "C:/modeling/Courtyard.3dm", "plan_id": plan,
                  "plan_title": "안뜰 작업", "status": "AGY_RUNNING", "note": "안뜰 메모"},
         "hall": {"rhino_file": "C:/modeling/Lobby.3dm", "plan_id": plan,
+                 "last_pdf_path": ".almond/produced/로비_01.pdf",
                  "status": "SUBMITTED", "version_no": 2, "note": "로비 메모",
                  "progress": [
                      {"wrapper": ["입구 검토 지시", "도면 전달"], "cli": ["폭 확인", "높이 미확인"]},

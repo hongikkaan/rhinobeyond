@@ -3,19 +3,47 @@ from http import HTTPStatus
 from http.client import HTTPConnection
 import json
 import sqlite3
+import sys
+import threading
 from urllib.parse import urlencode
 
-def test_occupied_dashboard_port_opens_a_separate_server():
+def test_dashboard_does_not_replace_an_unmanaged_listener():
     from dashboard.server import DashboardServer, _start_server
 
     with serve_database(None) as existing:
         with pytest.raises(OSError):
             DashboardServer(port=existing.server_port)
-        with _start_server(None, existing.server_port) as fresh:
-            assert fresh.server_port != existing.server_port
-            assert fresh.server_address[0] == "127.0.0.1"
-            assert fresh.origin in fresh.prepare_launch().read_text(encoding="utf-8")
-            assert _request(existing, "/api/schema", headers={"X-Dashboard-Token": fresh.token})[0] == 403
+        with pytest.raises(OSError):
+            _start_server(None, existing.server_port)
+        assert _request(existing, "/api/schema", headers={"X-Dashboard-Token": existing.token})[0] == 200
+
+
+def test_standalone_replaces_previous_run_at_the_same_address(tmp_path):
+    if sys.platform != "win32":
+        pytest.skip("Windows standalone launcher")
+    from dashboard.server import DashboardServer, _serve, _start_server
+
+    with DashboardServer() as probe:
+        port = probe.server_port
+    previous = _start_server(None, port)
+    launch = previous.prepare_launch()
+
+    def run():
+        with previous:
+            _serve(previous)
+
+    worker = threading.Thread(target=run, daemon=True)
+    worker.start()
+    headers = {"X-Dashboard-Token": previous.token}
+    with pytest.raises(FileNotFoundError):
+        _start_server(tmp_path / "missing.db", port)
+    assert _request(previous, "/api/schema", headers=headers)[0] == 200
+    with _start_server(None, port) as fresh:
+        worker.join(2)
+        assert not worker.is_alive() and not launch.exists()
+        assert fresh.origin == previous.origin
+        assert fresh.token != previous.token
+        assert fresh.origin in fresh.prepare_launch().read_text(encoding="utf-8")
 
 
 def test_tab_sharing_is_scoped_to_one_standalone_run():
@@ -157,6 +185,8 @@ def test_dashboard_filters_stored_context_and_keeps_previous_version_evidence(tm
             return _request(server, f"/api/{route}?{query}", headers={"X-Dashboard-Token": server.token})
 
         status, body = request_domain("domain", view="tasks", file="Courtyard.3dm", phase=phase, scene=scene)
+        assert status == HTTPStatus.OK and body["groups"] == []
+        status, body = request_domain("domain", view="tasks", file="Lobby.3dm", phase=phase, scene=scene)
         assert status == HTTPStatus.OK
         assert [group["id"] for group in body["groups"]] == [plan]
         task = body["groups"][0]
@@ -168,7 +198,7 @@ def test_dashboard_filters_stored_context_and_keeps_previous_version_evidence(tm
             ).fetchone()[0]
         expected_artifact_dir = f".almond/produced/{lobby_file_id}/261211_entrance/02"
         assert task["artifact_dir"] == expected_artifact_dir
-        assert task["file_names"] == ["Courtyard.3dm", "Lobby.3dm"]
+        assert task["file_names"] == ["Lobby.3dm"]
         assert task["assigned_file_names"] == ["Lobby.3dm"]
         assert task["context_file_names"] == ["Courtyard.3dm"]
         assert task["grounding"] == "기존 입구 폭 1200mm"
@@ -186,11 +216,11 @@ def test_dashboard_filters_stored_context_and_keeps_previous_version_evidence(tm
         status, body = request_domain("domain", view="files", focus="Courtyard.3dm")
         assert status == HTTPStatus.OK
         matches = {item["id"]: item["file_relation"] for item in body["groups"][0]["plan_outline"]["items"]}
-        assert matches[plan] == "context"
+        assert plan not in matches
 
         status, body = request_domain("domain-options", file="Courtyard.3dm", phase=phase)
         assert status == HTTPStatus.OK
-        assert [(item["id"], item["file_relation"]) for item in body["tasks"]] == [(plan, "context")]
+        assert body["tasks"] == []
         assert body["has_execution_history"] is True
 
         status, body = request_domain("domain-detail", view="tasks", id=plan, version_no=2)
@@ -234,6 +264,8 @@ def test_dashboard_reads_file_membership_from_the_stored_contract(tmp_path):
             INSERT INTO generation_phases VALUES ('review', 'Review');
             CREATE TABLE generation_plans (plan_id TEXT PRIMARY KEY, title TEXT, phase_id TEXT, version_no INTEGER DEFAULT 1);
             INSERT INTO generation_plans VALUES ('a', 'A', 'review', 1), ('b', 'B', 'review', 1), ('c', 'C', NULL, 1);
+            ALTER TABLE generation_plans ADD COLUMN parent_plan_json TEXT;
+            UPDATE generation_plans SET parent_plan_json='["a"]' WHERE plan_id IN ('b','c');
             CREATE TABLE plan_versions (plan_id TEXT, version_no INTEGER, status TEXT, grounding TEXT, goal TEXT,
                 takeaways TEXT, design_rationale TEXT, input_refs_json TEXT, output_refs_json TEXT,
                 artifact_refs_json TEXT, artifact_dir TEXT, feedback TEXT, revision INTEGER, created_at TEXT, updated_at TEXT);
@@ -254,6 +286,7 @@ def test_dashboard_reads_file_membership_from_the_stored_contract(tmp_path):
 
     file_view = dashboard.domain_page("files", focus="Design.3dm")["groups"][0]
     assert [task["id"] for task in file_view["tasks"]] == ["a", "c"]
+    assert [(item["id"], item["parents"]) for item in file_view["plan_outline"]["items"]] == [("a", []), ("c", ["a"])]
     assert {task["file_relation"] for task in file_view["tasks"]} == {"assigned"}
     assert [phase["id"] for phase in file_view["phases"]] == ["review"]
     task_view = dashboard.domain_page("tasks", file="Design.3dm")["groups"]
@@ -266,7 +299,8 @@ def test_dashboard_reads_file_membership_from_the_stored_contract(tmp_path):
     phase_view = dashboard.domain_page("phases", file="Design.3dm")["groups"]
     assert [item["id"] for item in phase_view] == ["review", None]
     assert [task["plan_id"] for task in phase_view[0]["tasks"]] == ["a"]
-    unassigned = dashboard.domain_page("tasks", focus="b", file="Survey.3dm")["groups"][0]
+    assert dashboard.domain_page("tasks", focus="b", file="Survey.3dm")["groups"] == []
+    unassigned = dashboard.domain_page("tasks", focus="b")["groups"][0]
     assert unassigned["assigned_file_names"] == []
     assert unassigned["context_file_names"] == ["Survey.3dm"]
     assert path.read_bytes() == original

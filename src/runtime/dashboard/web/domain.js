@@ -129,7 +129,7 @@ window.DomainExplorer = class {
       ? JSON.stringify(value, null, 2)
       : String(value);
   }
-  storedValue(original, format = "value") {
+  storedValue(original, format = "value", fieldKey = "") {
     const box = this.node("div", undefined, "stored-value");
     let value = original;
     const wrapped =
@@ -188,21 +188,11 @@ window.DomainExplorer = class {
             /^\.almond[\\/]/.test(artifactPath) ||
             /^produced[\\/]/.test(artifactPath) ||
             /^\.\.?[\\/]/.test(artifactPath) ||
+            /^(?:file|파일)\s*:/i.test(trimmed) ||
+            (/_refs(?:_json)?$/.test(fieldKey) && /^[^:<>|?*]+\.[^\s.\\/]+$/u.test(artifactPath)) ||
             /\.(pdf|png|jpe?g|webp|svg|md|txt|csv|json|3dm|dwg|dxf)$/i.test(artifactPath));
         if (isLocalArtifactPath) {
-          const btn = this.node("button", trimmed, "artifact-link");
-          btn.type = "button";
-          btn.title = "파일 열기 · 폴더 경로 복사";
-          btn.addEventListener("click", async () => {
-            try {
-              const res = await this.api("/api/open-artifact", { path: artifactPath });
-              if (res.copy) await this.copyText(res.copy);
-              else this.notify?.(`열기 요청: ${res.opened}`);
-            } catch (err) {
-              this.notify?.(err.message || "파일을 열지 못했습니다.", true);
-            }
-          });
-          parent.append(btn);
+          parent.append(this.artifactButton(artifactPath, trimmed));
         } else {
           let end = 0;
           const links = /^https?:\/\/\S+$/.test(text)
@@ -237,11 +227,11 @@ window.DomainExplorer = class {
       );
     return box;
   }
-  field(name, value, { className = "record-field", emptyLabel = "", format = "value" } = {}) {
+  field(name, value, { className = "record-field", emptyLabel = "", format = "value", key } = {}) {
     const field = this.node("section", undefined, className);
     const contents = value === "" && emptyLabel
       ? this.node("div", emptyLabel, "stored-value missing-value")
-      : this.storedValue(value, format);
+      : this.storedValue(value, format, key);
     field.append(
       this.node("h3", name),
       contents,
@@ -293,7 +283,7 @@ window.DomainExplorer = class {
     for (const [key, value] of Object.entries(fields)) {
       const spec = definitions.get(key);
       if (spec && key !== spec.key && Object.hasOwn(fields, spec.key)) { continue; }
-      host.append(this.field(spec?.label ?? key, value, { ...options, format: this.fieldFormat(spec, key) }));
+      host.append(this.field(spec?.label ?? key, value, { ...options, key, format: this.fieldFormat(spec, key) }));
     }
   }
   queryFile() {
@@ -326,12 +316,30 @@ window.DomainExplorer = class {
       } catch {}
     }
   }
+  artifactButton(path, label = path.split(/[\\/]/).pop() || path) {
+    const database = this.schema.path;
+    const button = this.button(label, async (event) => {
+      event.preventDefault();
+      try {
+        const action = event.ctrlKey ? "open" : "copy";
+        const result = await this.api("/api/open-artifact", { path, database, action });
+        if (result.copy) await this.copyText(result.copy);
+        else this.notify("열기 요청 · " + result.opened);
+      } catch (error) {
+        this.notify(error.message, true);
+      }
+    }, "record-link artifact-link");
+    button.title = path + "\n클릭 · 절대경로 복사 / Ctrl+클릭 · 열기";
+    return button;
+  }
   async setSchema(schema) {
     this.version++;
     const schemaVersion = ++this.schemaVersion;
     this.optionNotes = [];
     this.$("task-outline").replaceChildren();
-    const initialView = this.schema?.path === schema.path ? this.view : "status";
+    const sameDatabase = this.schema?.path === schema.path;
+    const scroll = sameDatabase ? window.scrollY : 0;
+    const initialView = sameDatabase ? this.view : "status";
     this.schema = schema;
     this.lastPlans = new Map();
     this.$("status-content").replaceChildren();
@@ -406,6 +414,8 @@ window.DomainExplorer = class {
     if (schemaVersion === this.schemaVersion) {
       this.chrome();
       await this.load();
+      if (schemaVersion === this.schemaVersion && this.view === initialView)
+        window.scrollTo(0, scroll);
     }
   }
   renderStatus({ status, message, source }, files) {
@@ -448,8 +458,15 @@ window.DomainExplorer = class {
         const label = this.node("dt");
         label.append(Array.isArray(entry) ? String(Number(key) + 1) : linkText(labels.get(key) || key, file));
         const body = this.node("dd");
-        if (typeof value === "string" && value && /(_path|_root|scene_db|rhino_file)$/.test(key))
-          body.append(value, this.button("복사", () => this.copyText(value)));
+        if (typeof value === "string" && value && /(_path|_root|scene_db|rhino_file)$/.test(key)) {
+          const path = value.trim().replace(/^"(.+)"$/, "$1");
+          const short = key === "last_pdf_path" || key === "rhino_file";
+          body.append(this.artifactButton(path, short ? undefined : path));
+          if (key === "last_pdf_path" && /[\\/]/.test(path)) {
+            const folder = path.slice(0, Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
+            body.append(this.artifactButton(folder, "폴더"));
+          }
+        }
         else body.append(fields(value, file, depth + 1));
         box.append(label, body);
       }
@@ -481,8 +498,9 @@ window.DomainExplorer = class {
         const record = typeof entry === "string" && /^plan_\w+$/i.test(entry)
           ? { plan_id: entry } : entry && typeof entry === "object" ? entry : { value: entry };
         const id = record.current_plan_id || record.active_plan_id || record.plan_id || record.last_plan_id;
-        if (file && typeof id === "string" && id && (!this.lastPlans.has(file) || record.last_plan_id))
-          this.lastPlans.set(file, id);
+        const last = record.last_plan_id || id;
+        if (file && typeof last === "string" && last && (!this.lastPlans.has(file) || record.last_plan_id))
+          this.lastPlans.set(file, last);
         rows.push({ file, name: file || path.split(/[\\/]/).pop(), key, record, id });
         return undefined;
       }
@@ -503,12 +521,23 @@ window.DomainExplorer = class {
     const namesByState = new Map([["AGY_RUNNING", "AGY 작업 중"], ["SUBMITTED", "제출 완료"]]);
     const stateName = (state) => namesByState.get(state) || state;
     const missing = new Map();
+    const rememberOpen = (element, key, fallback = false) => {
+      const saved = this.state.statusOpen ||= {};
+      element.open = saved[key] ?? fallback;
+      element.addEventListener("toggle", () => {
+        if (!element.isConnected) return;
+        saved[key] = element.open;
+        this.save();
+      });
+    };
     rows.sort((a, b) => this.fileNumber(a.name) - this.fileNumber(b.name));
     for (const { file, name, key, record, id } of rows) {
       const { note, last_pdf_path, status: code, version_no, plan_title, progress, ...rest } = record;
       const state = String(code || "상태 미기록");
       counts.set(state, (counts.get(state) || 0) + 1);
       const card = this.node("details", undefined, "status-row");
+      card.dataset.file = name;
+      rememberOpen(card, JSON.stringify([record.file_id || name, key]));
       const summary = this.node("summary");
       const title = plan_title || record.current_plan_title || record.plan_name;
       const plan = typeof id === "string" && id && file
@@ -521,8 +550,14 @@ window.DomainExplorer = class {
       const badge = this.node("span", stateName(state), "status-badge");
       badge.title = state;
       badge.dataset.state = state;
-      summary.append(this.node("strong", name), plan,
-        this.node("span", version_no == null ? "" : version_no + "회차", "hint"), badge);
+      const model = record.rhino_file;
+      const label = this.fileLabel(name);
+      summary.append(typeof model === "string" && model
+        ? this.artifactButton(model, label) : this.node("strong", label), plan,
+        this.node("span", version_no == null ? "" : version_no + "회차", "hint"), badge,
+        typeof last_pdf_path === "string" && last_pdf_path.trim()
+          ? this.artifactButton(last_pdf_path.trim().replace(/^"(.+)"$/, "$1"))
+          : this.node("span", "PDF 미기록", "hint"));
       card.append(summary);
       const detail = {};
       if (note !== undefined) detail.note = note;
@@ -538,19 +573,23 @@ window.DomainExplorer = class {
       host.append(card);
     }
     if (cards.length) {
+      const active = counts.has(this.state.statusFilter) ? this.state.statusFilter : "";
+      for (const item of cards) item.card.hidden = !!active && active !== item.state;
       for (const [state, count] of [["", cards.length], ...counts]) {
         const button = this.button((state ? stateName(state) : "전체") + " " + count, () => {
+          this.state.statusFilter = state;
+          this.save();
           for (const item of cards) item.card.hidden = !!state && state !== item.state;
           for (const chip of filters.children) chip.setAttribute("aria-pressed", String(chip === button));
         }, "secondary");
-        button.setAttribute("aria-pressed", String(!state));
+        button.setAttribute("aria-pressed", String(state === active));
         filters.append(button);
       }
     }
     if (common !== undefined) {
       const info = this.node("details", undefined, "status-info");
       info.append(this.node("summary", "프로젝트 정보"), fields(common));
-      info.open = !cards.length;
+      rememberOpen(info, "project", !cards.length);
       host.append(info);
     }
     // Limit concurrent reads when older records only contain IDs.
@@ -603,7 +642,19 @@ window.DomainExplorer = class {
   numberKey(name) {
     return JSON.stringify(["dashboard-file-number", this.schema.path, name]);
   }
+  fileLabel(name) {
+    const number = this.fileNumber(name);
+    return Number.isFinite(number) ? number + " · " + name : name;
+  }
   sortFiles() {
+    const host = this.$("status-content");
+    const info = host.querySelector(".status-info");
+    const cards = [...host.querySelectorAll(".status-row")];
+    cards.sort((a, b) => this.fileNumber(a.dataset.file) - this.fileNumber(b.dataset.file));
+    for (const card of cards) {
+      card.querySelector("summary").firstElementChild.textContent = this.fileLabel(card.dataset.file);
+      host.insertBefore(card, info);
+    }
     const select = this.filters.file?.select;
     if (!select) return;
     const selected = select.value;
@@ -611,8 +662,7 @@ window.DomainExplorer = class {
     files.sort((a, b) => this.fileNumber(a.value) - this.fileNumber(b.value)
       || a.value.localeCompare(b.value, "ko", { numeric: true }));
     for (const option of files) {
-      const number = this.fileNumber(option.value);
-      option.textContent = Number.isFinite(number) ? number + " · " + option.value : option.value;
+      option.textContent = this.fileLabel(option.value);
       select.append(option);
     }
     select.value = selected;
@@ -721,7 +771,7 @@ window.DomainExplorer = class {
   }
   select(view, focus = "", parent = "") {
     if (view !== "status" && !this.schema?.domain_views?.[view]) return;
-    if (view === "tasks" && focus && !this.state.filters.file) {
+    if (view === "tasks" && focus) {
       return this.openLinkedPlan("", focus);
     }
     this.version++;
@@ -783,13 +833,15 @@ window.DomainExplorer = class {
         );
         if (version !== this.version || request !== this.request) return;
         const candidates = options.tasks || [];
+        const last = this.lastPlans.get(filters.file);
+        const index = candidates.findIndex(item => item.id === last);
+        if (index > 0) candidates.unshift(...candidates.splice(index, 1));
         outline = options.plan_outline;
         taskNotes = options.notes || [];
-        task =
-          this.current.focus ||
-          (candidates.some((item) => item.id === this.current.task)
+        this.current.focus = "";
+        task = candidates.some((item) => item.id === this.current.task)
             ? this.current.task
-            : candidates[0]?.id || "");
+            : candidates[0]?.id || "";
         const names = new Map();
         for (const item of candidates)
           names.set(item.name, (names.get(item.name) || 0) + 1);
@@ -804,19 +856,13 @@ window.DomainExplorer = class {
             return option;
           }),
         );
-        if (task && !candidates.some((item) => item.id === task))
-          select.add(new Option("선택한 Plan", task));
         if (!task) select.add(new Option("조건에 맞는 Plan 없음", ""));
         select.value = task;
         select.disabled = !task;
-        this.$("task-count").textContent = this.current.focus
-          ? "직접 선택"
-          : `${candidates.length}개`;
-        if (!this.current.focus) {
-          this.current.file = filters.file;
-          this.current.task = task;
-          this.save();
-        }
+        this.$("task-count").textContent = `${candidates.length}개`;
+        this.current.file = filters.file;
+        this.current.task = task;
+        this.save();
       }
       const data =
         this.view === "tasks" && !task
@@ -825,7 +871,7 @@ window.DomainExplorer = class {
               this.path("domain", {
                 ...this.current,
                 ...filters,
-                ...(selected ? { search: "", ...Object.fromEntries(Object.keys(filters).map((key) => [key, ""])) } : {}),
+                ...(selected && this.view !== "tasks" ? { search: "", ...Object.fromEntries(Object.keys(filters).map((key) => [key, ""])) } : {}),
                 ...(this.view === "tasks"
                   ? { focus: task, search: "", offset: 0 }
                   : {}),
@@ -833,14 +879,14 @@ window.DomainExplorer = class {
               }),
             );
       if (version !== this.version || request !== this.request) return;
-      if (this.view === "tasks" && this.current.focus && data.groups[0])
-        this.$("task-select").selectedOptions[0].textContent =
-          data.groups[0].name;
       if (this.view === "tasks") {
         const active = outlineHost.contains(document.activeElement)
           ? document.activeElement.dataset.outlinePlan
           : "";
         outlineHost.replaceChildren(this.planOutline(outline, { selected: task }));
+        const current = outlineHost.querySelector("[aria-current=true]");
+        if (current && current.getBoundingClientRect().bottom > window.innerHeight)
+          current.scrollIntoView({ block: "center", inline: "nearest" });
         if (active)
           [...outlineHost.querySelectorAll("[data-outline-plan]")]
             .find((button) => button.dataset.outlinePlan === active)
@@ -876,7 +922,7 @@ window.DomainExplorer = class {
     b.type = "button";
     b.addEventListener("click", (e) => {
       e.stopPropagation();
-      action();
+      action(e);
     });
     return b;
   }
@@ -929,6 +975,11 @@ window.DomainExplorer = class {
       }
     }
     const rootIds = [...records.keys()].filter((id) => !parentOf.has(id));
+    const collapsed = this.state.collapsedPlans ||= {};
+    const scope = JSON.stringify([this.view, showCountFile || this.state.filters.file]);
+    const folded = new Set(collapsed[scope]);
+    for (let parent = parentOf.get(selected); parent; parent = parentOf.get(parent))
+      folded.delete(parent);
     const pendingChildren = [];
     const appendPlan = (container, id, { nested = false } = {}) => {
       const item = records.get(id);
@@ -936,9 +987,9 @@ window.DomainExplorer = class {
       entry.dataset.planEntry = id;
       const line = this.node("div", undefined, "plan-outline-line");
       const button = this.button(item.name, () => {
-        if (this.view !== "tasks" || !item.matches) {
-          if (this.view === "files") this.chooseFile(showCountFile, id);
-          this.select("tasks", id);
+        if (this.view === "files") {
+          this.chooseFile(showCountFile, id);
+          this.select("tasks");
         } else {
           Object.assign(this.current, { task: id, focus: "", parent: "", offset: 0 });
           this.save();
@@ -953,15 +1004,20 @@ window.DomainExplorer = class {
       }
       const hasKids = children.has(id);
       if (hasKids) {
-        const toggle = this.node("button", "▾", "plan-tree-toggle");
+        const toggle = this.node("button", folded.has(id) ? "▸" : "▾", "plan-tree-toggle");
         toggle.type = "button";
-        toggle.setAttribute("aria-expanded", "true");
+        toggle.setAttribute("aria-expanded", String(!folded.has(id)));
+        entry.classList.toggle("is-collapsed", folded.has(id));
         toggle.setAttribute("aria-label", `${item.name} 하위 Plan 접기/펼치기`);
         toggle.addEventListener("click", () => {
           const open = toggle.getAttribute("aria-expanded") === "true";
           toggle.setAttribute("aria-expanded", String(!open));
           toggle.textContent = open ? "▸" : "▾";
           entry.classList.toggle("is-collapsed", open);
+          if (open) folded.add(id);
+          else folded.delete(id);
+          collapsed[scope] = [...folded];
+          this.save();
         });
         line.append(toggle);
       }
@@ -972,10 +1028,6 @@ window.DomainExplorer = class {
       line.append(this.status(item.status));
       const fileRelation = this.label("file_relations", item.file_relation, "");
       if (fileRelation) line.append(this.node("span", fileRelation, "plan-context"));
-      if (!item.matches) {
-        const files = item.file_names?.join(" · ");
-        line.append(this.node("span", [this.copy("ancestor"), files].filter(Boolean).join(" · "), "plan-context"));
-      }
       if (item.parents.some((parent) => parent === id || !records.has(parent)))
         line.append(this.node("span", this.copy("unavailable_parent"), "plan-context"));
       entry.append(line);
@@ -1213,7 +1265,7 @@ window.DomainExplorer = class {
         const key = Object.hasOwn(group, spec.key) ? spec.key : spec.alias;
         const val = this.value(group, spec);
         if (val === undefined) continue;
-        body.append(this.field(spec.label, val, { emptyLabel: "비어 있음", format: this.fieldFormat(spec, key) }));
+        body.append(this.field(spec.label, val, { key, emptyLabel: "비어 있음", format: this.fieldFormat(spec, key) }));
       }
       if (body.childElementCount) card.append(body);
     }

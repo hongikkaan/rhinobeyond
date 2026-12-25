@@ -83,7 +83,6 @@ class DomainViews:
         self.db = connection
         self.columns = {}
         self.notes = []
-        self.outline_catalogue = None
         entries = {row[1]: (row[2], row[3]) for row in connection.execute("PRAGMA table_list") if row[0] == "main"}
         for name in (
             "project_files", PLAN_FILES, PHASE_FILES, "generation_plan_ontological",
@@ -333,13 +332,8 @@ class DomainViews:
     def plan_outline(self, matches, file_relations):
         if not matches:
             return {"items": [], "truncated": False}
-        if self.outline_catalogue is None:
-            self.outline_catalogue = self.rows(
-                "generation_plans", order=self.order("generation_plans", "title", "plan_id"),
-                fields=PLAN_OUTLINE_FIELDS,
-            )
-        matched_ids = {row["plan_id"] for row in matches}
-        catalogue = {row["plan_id"]: row for row in (*self.outline_catalogue[:LINK_LIMIT], *matches)}
+        # Relationships do not confer file membership.
+        catalogue = {row["plan_id"]: row for row in matches}
         parents = {key: set() for key in catalogue}
         children_map = {key: set() for key in catalogue}
         for key, row in catalogue.items():
@@ -353,21 +347,9 @@ class DomainViews:
                     parents[child].add(key)
                     children_map[key].add(child)
 
-        included = set(matched_ids)
-        pending = sorted(matched_ids, reverse=True)
-        truncated = len(self.outline_catalogue) > LINK_LIMIT
-        while pending:
-            cur = pending.pop()
-            for related in (*sorted(parents[cur]), *sorted(children_map[cur])):
-                if related in catalogue and related not in included:
-                    if len(included) >= LINK_LIMIT:
-                        truncated = True
-                        continue
-                    included.add(related)
-                    pending.append(related)
-        statuses = self._current_statuses(list(included))
+        statuses = self._current_statuses(list(catalogue))
         items = []
-        for key in sorted(included, key=lambda key: (label(catalogue[key], "title", "name"), key)):
+        for key in sorted(catalogue, key=lambda key: (label(catalogue[key], "title", "name"), key)):
             row = catalogue[key]
             previous = row.get("previous_id")
             previous_ref = None
@@ -381,14 +363,12 @@ class DomainViews:
                 "status": statuses.get(key, row.get("status")),
                 "version_no": row.get("version_no"),
                 "child_count": len(children_map[key]),
-                "matches": key in matched_ids,
+                "matches": True,
                 "parents": sorted(parents[key]),
                 "previous": previous_ref,
             }
-            if not item["matches"] and file_relations:
-                item["file_names"] = self.task_context(row)["file_names"]
             items.append(item)
-        return {"items": items, "truncated": truncated}
+        return {"items": items, "truncated": False}
 
     def task_filter(self, *, file="", phase="", scene="", status="", execution=""):
         clauses, params = [], []
@@ -428,11 +408,14 @@ class DomainViews:
             else:
                 clauses.append("0")
         if file:
-            matches, values = [], []
             explicit_match, _ = self._stored_file_filter()
-            if explicit_match:
-                matches.append(explicit_match)
-                values.append(file)
+            if explicit_match or PLAN_FILES in self.columns:
+                clauses.append(explicit_match or "0")
+                if explicit_match:
+                    params.append(file)
+                return " AND ".join(clauses), tuple(params)
+            # Only legacy schemas without file assignment support use scene context.
+            matches, values = [], []
             if self.has("scenes", "scene_id", "file_name"):
                 if "generation_plan_scenes" in self.columns:
                     if self.has("generation_plan_scenes", "plan_id", "scene_id"):
@@ -472,17 +455,8 @@ class DomainViews:
     def _file_relations(self, records, file):
         if not records or not file:
             return {}
-        ids = [row["plan_id"] for row in records]
-        relations = dict.fromkeys(ids, "context")
-        where, relation = self._stored_file_filter()
-        if where:
-            placeholders = ",".join("?" for _ in ids)
-            rows = self.db.execute(
-                f"SELECT plan_id FROM generation_plans WHERE {where} AND plan_id IN ({placeholders})",
-                (file, *ids),
-            )
-            relations.update((plan_id, relation) for plan_id, in rows)
-        return relations
+        _, relation = self._stored_file_filter()
+        return {row["plan_id"]: relation or "context" for row in records}
 
     def _task_ref(self, row, file_relations):
         result = self.ref(row, "plan_id", "title", "name")
@@ -706,13 +680,16 @@ class DomainViews:
             ids = [right for _, right in self.links("generation_plan_ontological", "plan_id", "ontological_id", [record["plan_id"]])]
             holons = self.indexed(self.holon_table, self.holon_key, ids)
             context_files.update(row["file_name"] for row in holons.values() if isinstance(row.get("file_name"), str) and row["file_name"])
+        membership = assigned_files
+        if PLAN_FILES not in self.columns:
+            membership = legacy_files if self._stored_file_filter()[0] else context_files
         return {
             "phase": self.ref(phase, "phase_id", "name") if phase else None,
             "scenes": [self.ref(row, "scene_id", "name") for row in scenes.values()],
             "assigned_file_names": assigned_files,
             "context_file_names": sorted(context_files),
             "legacy_phase_file_names": legacy_files,
-            "file_names": sorted(context_files.union(assigned_files, legacy_files)),
+            "file_names": sorted(membership),
         }
 
     @staticmethod

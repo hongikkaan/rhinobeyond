@@ -26,8 +26,27 @@ async function checkJourney(page, { url, plan, phase, launch }) {
   assert.equal(await page.locator(".status-row[open]").count(), 0);
   await rows.getByText("안뜰 작업", { exact: true }).waitFor();
   await rows.getByText("입구 설계", { exact: true }).waitFor();
-  await rows.getByText("Lobby.3dm", { exact: true }).click();
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  const pdf = rows.locator("summary .artifact-link", { hasText: "로비_01.pdf" });
+  await pdf.click();
+  await page.getByRole("status").filter({ hasText: "로비_01.pdf" }).first().waitFor();
+  const pdfPath = await page.evaluate(() => navigator.clipboard.readText());
+  assert.ok(path.isAbsolute(pdfPath) && pdfPath.endsWith(path.join("produced", "로비_01.pdf")));
+  assert.equal(await page.locator(".status-row[open]").count(), 0);
+  await pdf.click({ modifiers: ["Control"] });
+  await page.locator("#message.error").filter({ hasText: "존재하지 않습니다" }).waitFor();
+  const lobby = rows.filter({ hasText: "Lobby.3dm" });
+  await lobby.locator("summary .artifact-link", { hasText: "Lobby.3dm" }).click();
+  await page.locator("#message").filter({ hasText: "Lobby.3dm" }).waitFor();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), path.normalize("C:/modeling/Lobby.3dm"));
+  await lobby.locator(".status-badge").click();
   await page.getByText("로비 메모").waitFor();
+  await page.getByRole("button", { name: "제출 완료 1" }).click();
+  await page.locator("#refresh").click();
+  await page.locator("#refresh:enabled").waitFor();
+  assert.equal(await page.locator(".status-row:visible").count(), 1);
+  assert.ok(await page.getByText("로비 메모").isVisible());
+  await page.getByRole("button", { name: "전체 2", exact: true }).click();
   const rounds = rows.locator(".progress-round");
   assert.equal(await rounds.count(), 2);
   assert.equal(await rounds.first().innerText(), "Wrapper\n입구 검토 지시\n도면 전달\nCLI\n폭 확인\n높이 미확인");
@@ -41,7 +60,7 @@ async function checkJourney(page, { url, plan, phase, launch }) {
   }
   assert.equal(await page.getByText("안뜰 메모").isVisible(), false);
   const empty = rows.filter({ hasText: "안뜰 메모" });
-  await empty.locator("summary strong").click();
+  await empty.locator(".status-badge").click();
   assert.equal(await empty.locator(".status-progress").innerText(), "");
   for (const body of await rows.locator(".status-body").all()) {
     const area = await body.boundingBox();
@@ -55,7 +74,7 @@ async function checkJourney(page, { url, plan, phase, launch }) {
       assert.ok(history.y > area.y);
     }
   }
-  await empty.locator("summary strong").click();
+  await empty.locator(".status-badge").click();
   await page.getByRole("button", { name: "AGY 작업 중 1" }).click();
   assert.equal(await page.locator(".status-row:visible").count(), 1);
   await page.getByRole("button", { name: "전체 2", exact: true }).click();
@@ -65,13 +84,20 @@ async function checkJourney(page, { url, plan, phase, launch }) {
   await page.getByText("파일을 선택하면 해당 파일의 Plan을 열 수 있습니다.").waitFor();
   assert.equal(await page.locator(".task-card").count(), 0);
   await file.selectOption("Courtyard.3dm");
+  await page.locator("#task-select:enabled").waitFor();
+  assert.deepEqual(await page.locator("#task-select option").allTextContents(), ["안뜰 검토"]);
+  assert.equal(await page.locator('[data-outline-plan="' + plan + '"]').count(), 0);
+  if (!(await file.isVisible())) await page.locator("#task-filters > summary").click();
+  await file.selectOption("Lobby.3dm");
   await page.locator('[data-task-group="' + plan + '"]').waitFor();
+  assert.equal(await page.locator("#task-select option").first().getAttribute("value"), plan);
+  assert.equal(await page.locator("#task-outline [aria-current=true]").getAttribute("data-outline-plan"), plan);
   assert.equal(await page.locator("#task-select").inputValue(), plan);
   assert.equal(await page.locator("#task-select option").count(), 2);
   await statusTab.click();
   assert.equal(await page.locator("#status-source").textContent(), ".orchestrate/state.json");
   assert.equal(page.url(), new URL(url).origin + "/");
-  await page.locator(".status-row").filter({ hasText: "Lobby.3dm" }).locator("summary button").click();
+  await page.locator(".status-row").filter({ hasText: "Lobby.3dm" }).locator("summary button:not(.artifact-link)").click();
   await page.locator("#project-status").waitFor({ state: "hidden" });
   assert.equal(await file.inputValue(), "Lobby.3dm");
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
@@ -85,7 +111,8 @@ async function checkJourney(page, { url, plan, phase, launch }) {
   assert(!copied.includes('"'));
   if (process.env.DASHBOARD_SCREENSHOTS) {
     await statusTab.click();
-    await page.screenshot({ path: path.join(repo, "data", page.viewportSize().width + ".png") });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.screenshot({ path: path.join(repo, "data", "status-pdf-" + page.viewportSize().width + ".png") });
     await taskTab.click();
   }
   const phasePicker = page.getByRole("combobox", { name: "Phase", exact: true });
@@ -121,17 +148,19 @@ async function checkJourney(page, { url, plan, phase, launch }) {
   assert.equal(await comparison.getByRole("link", { name: "https://example.com/entrance" }).count(), 0);
 
   await tabs.locator('[data-view="files"]').click();
-  for (const [name, relation] of [["Lobby.3dm", ""], ["Courtyard.3dm", "Scene·Holon 맥락"]]) {
+  for (const [name, numberValue] of [["Lobby.3dm", "2"], ["Courtyard.3dm", "10"]]) {
     const row = page.getByRole("row").filter({ has: page.getByRole("button", { name, exact: true }) });
     const entry = row.locator(`[data-plan-entry="${plan}"]`);
-    await entry.waitFor();
-    if (relation) await entry.getByText(relation, { exact: true }).waitFor();
+    await row.waitFor();
+    if (name === "Courtyard.3dm") assert.equal(await entry.count(), 0);
     else assert(!(await entry.innerText()).includes("직접 배정"));
     const number = row.getByRole("spinbutton");
-    await number.fill(relation ? "10" : "2");
+    await number.fill(numberValue);
     await number.blur();
   }
 
+  await statusTab.click();
+  assert.equal(await rows.first().locator("summary > :first-child").innerText(), "2 · Lobby.3dm");
   await tabs.getByRole("button", { name: /Scene 조회$/ }).click();
   await taskTab.click();
   await page.reload();
@@ -175,7 +204,8 @@ async function checkPlanTree(page) {
       id, name, parents, version_no, matches: true, status: "pending", file_relation: "assigned",
     }));
     items[3].previous = { id: "c", name: items[2].name };
-    document.body.replaceChildren(explorer.planOutline({ items }, { selected: "b" }));
+    window.showTree = selected => document.body.replaceChildren(explorer.planOutline({ items }, { selected }));
+    window.showTree("b");
   });
   const tree = page.locator(".plan-outline");
   const title = id => tree.locator(`[data-outline-plan="${id}"]`);
@@ -189,7 +219,10 @@ async function checkPlanTree(page) {
   const toggle = tree.getByRole("button", { name: /접기/ });
   await toggle.click();
   assert(await title("c").isHidden());
-  await toggle.click();
+  await page.evaluate(() => window.showTree("a"));
+  assert(await title("c").isHidden());
+  await page.evaluate(() => window.showTree("c"));
+  assert.equal(await title("c").getAttribute("aria-current"), "true");
   assert(await title("c").isVisible());
 }
 

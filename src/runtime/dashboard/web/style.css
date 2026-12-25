@@ -869,6 +869,7 @@ tbody tr:hover {
   font-size: 13px;
 }
 #message {
+  overflow-wrap: anywhere;
   padding: 12px 16px;
   background: #edf3e6;
   border: 1px solid #d5e3cb;
@@ -1352,7 +1353,7 @@ pre {
 .project-status summary { padding: 15px; cursor: pointer; font-weight: 600; }
 .status-row summary {
   display: grid;
-  grid-template-columns: 12px minmax(125px, 24%) 1fr auto auto;
+  grid-template-columns: 12px minmax(115px, 21%) minmax(0, 1fr) auto auto minmax(0, 28%);
   align-items: center;
   gap: 8px 14px;
   list-style: none;
@@ -1362,6 +1363,7 @@ pre {
 .status-row[open] summary::before { content: "▾"; }
 .status-row[open] { border-color: #97b19a; }
 .status-row summary:hover { background: var(--pale); }
+.status-row summary > * { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .status-row summary .record-link { font: inherit; text-align: left; justify-self: start; text-decoration: underline; text-underline-offset: 3px; }
 .status-badge { padding: 4px 10px; background: var(--pale); border-radius: 5px; font-size: 12px; }
 .status-badge[data-state=AGY_RUNNING] { background: #e4eef5; color: #214d70; }
@@ -1411,7 +1413,9 @@ pre {
 @media (max-width: 800px) {
   .status-row summary { grid-template-columns: 10px 1fr auto; gap: 6px 10px; }
   .status-row summary > :nth-child(2) { grid-area: 2 / 2 / 3 / 4; }
-  .status-row summary .hint { grid-column: 2; }
+  .status-row summary > :nth-child(3) { grid-area: 3 / 3; }
+  .status-row summary > :last-child { grid-area: 3 / 2; }
+  .status-row summary > * { white-space: normal; overflow-wrap: anywhere; }
   .status-badge { grid-area: 1 / 3; }
   .status-body { grid-template-columns: minmax(0, 1fr); }
   .status-progress { border-left: 0; }

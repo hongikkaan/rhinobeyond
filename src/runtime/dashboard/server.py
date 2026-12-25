@@ -23,6 +23,22 @@ from urllib.parse import parse_qs, urlsplit
 from .database import Database
 
 WEB = Path(__file__).with_name("web")
+if sys.platform == "win32":
+    import ctypes
+    from ctypes import wintypes
+
+    # One cooperative stop signal per fixed port in the current Windows session.
+    # There is no HTTP shutdown endpoint and no lookup or termination by PID.
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateEventW.argtypes = (wintypes.LPVOID, wintypes.BOOL, wintypes.BOOL, wintypes.LPCWSTR)
+    kernel.CreateEventW.restype = wintypes.HANDLE
+    kernel.OpenEventW.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR)
+    kernel.OpenEventW.restype = wintypes.HANDLE
+    kernel.SetEvent.argtypes = (wintypes.HANDLE,)
+    kernel.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+    kernel.WaitForSingleObject.restype = wintypes.DWORD
+    kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+
 BLOCKED_OPEN_SUFFIXES = frozenset({
     ".exe", ".bat", ".cmd", ".ps1", ".vbs", ".vbe", ".js", ".jse",
     ".wsf", ".wsh", ".msi", ".msp", ".com", ".scr", ".pif", ".hta",
@@ -69,25 +85,31 @@ def _launch_local_path(target: Path) -> None:
         subprocess.Popen(["xdg-open", str(target)])
 
 
-def open_local_artifact(raw_path: str, project_root: Path, *, opener=None) -> Path:
+def artifact_path(raw_path: str, project_root: Path) -> Path:
     if not isinstance(raw_path, str):
         raise ValueError("열 파일 경로가 올바르지 않습니다.")
-    cleaned = raw_path.strip().strip('"').strip("'")
-    cleaned = re.sub(r"^(?:file|파일)\s*:\s*", "", cleaned, flags=re.IGNORECASE).strip()
+    cleaned = re.sub(r"^(?:file|파일)\s*:\s*", "", raw_path.strip(), flags=re.IGNORECASE).strip().strip('"').strip("'")
     if not cleaned or any(ch in cleaned for ch in ("\r", "\n", "\0")):
         raise ValueError("열 파일 경로가 비어 있거나 올바르지 않습니다.")
-    root = project_root.resolve()
     candidate = Path(cleaned)
-    joined = candidate if candidate.is_absolute() else (root / candidate)
-    target = joined.resolve()
+    if candidate.anchor and not candidate.is_absolute():
+        raise ValueError("드라이브와 전체 경로를 지정해 주세요.")
+    return Path(os.path.normpath(project_root / candidate))
+
+
+def open_local_artifact(raw_path: str, project_root: Path, *, opener=None) -> Path:
+    root = project_root.resolve()
+    candidate = artifact_path(raw_path, root)
+    if not candidate.is_relative_to(root):
+        raise PermissionError("프로젝트 루트 바깥의 경로는 열 수 없습니다.")
+    target = candidate.resolve()
     if not target.is_relative_to(root):
         raise PermissionError("프로젝트 루트 바깥의 경로는 열 수 없습니다.")
     if not target.exists():
-        raise FileNotFoundError(f"경로가 존재하지 않습니다: {cleaned}")
+        raise FileNotFoundError(f"경로가 존재하지 않습니다: {candidate}")
     if target.is_file() and target.suffix.lower() in BLOCKED_OPEN_SUFFIXES:
         raise PermissionError(f"실행 가능한 파일 형식({target.suffix})은 대시보드에서 열 수 없습니다.")
-    if not target.is_dir():
-        (opener or _launch_local_path)(target)
+    (opener or _launch_local_path)(target)
     return target
 
 
@@ -133,6 +155,7 @@ class DashboardServer(ThreadingHTTPServer):
         self.tab_channel = None
         self.launch_code = None
         self.launch_path = None
+        self.stop_event = None
         # A bind failure calls server_close(), which needs the launch state.
         super().__init__(("127.0.0.1", port), DashboardHandler)
 
@@ -157,6 +180,9 @@ class DashboardServer(ThreadingHTTPServer):
 
     def server_close(self):
         try:
+            if self.stop_event:
+                kernel.CloseHandle(self.stop_event)
+                self.stop_event = None
             self.clear_launch()
         finally:
             super().server_close()
@@ -329,6 +355,14 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 if database is None:
                     raise ValueError("먼저 DB 파일을 선택해 주세요.")
                 root = project_root_for_database(database.path)
+                if body.get("database", str(database.path)) != str(database.path):
+                    self._reply(409, {"error": "선택한 DB가 바뀌었습니다. 새로고침해 주세요."})
+                    return
+                if body.get("action") == "copy":
+                    self._reply(200, {"copy": str(artifact_path(body.get("path"), root))})
+                    return
+                if body.get("action", "open") != "open":
+                    raise ValueError("지원하지 않는 경로 동작입니다.")
                 try:
                     opened = open_local_artifact(body.get("path", ""), root)
                 except PermissionError as exc:
@@ -337,7 +371,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 except FileNotFoundError as exc:
                     self._reply(404, {"error": str(exc)})
                     return
-                self._reply(200, {"copy" if opened.is_dir() else "opened": str(opened)})
+                self._reply(200, {"opened": str(opened)})
                 return
             with self.server.open_lock:
                 path = pick_database_file() if self.path == "/api/pick" else body.get("path")
@@ -354,13 +388,50 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._error(exc)
 
 
-def _start_server(database, port):
+def _request_replacement(name):
+    event = kernel.OpenEventW(0x0002, False, name)  # EVENT_MODIFY_STATE
+    if not event:
+        return False
     try:
+        return bool(kernel.SetEvent(event))
+    finally:
+        kernel.CloseHandle(event)
+
+
+def _start_server(database, port):
+    if not port or sys.platform != "win32":
         return DashboardServer(database, port)
+    name = rf"Local\RhinoBeyond.Dashboard.Standalone.{port}"
+    try:
+        server = DashboardServer(database, port)
     except OSError as exc:
-        if not port or exc.errno != errno.EADDRINUSE:
+        if exc.errno != errno.EADDRINUSE:
             raise
-        return DashboardServer(database, 0)
+        if not _request_replacement(name):
+            raise OSError(f"{port} 포트가 사용 중입니다. 이전 버전 대시보드라면 해당 창에서 Ctrl+C로 종료한 뒤 다시 실행하세요.") from exc
+        deadline = time.monotonic() + 5
+        while True:
+            time.sleep(0.1)
+            try:
+                server = DashboardServer(database, port)
+                break
+            except OSError as retry:
+                if retry.errno != errno.EADDRINUSE or time.monotonic() >= deadline:
+                    raise
+    server.stop_event = kernel.CreateEventW(None, True, False, name)
+    if not server.stop_event:
+        error = ctypes.WinError(ctypes.get_last_error())
+        server.server_close()
+        raise error
+    return server
+
+
+def _serve(server):
+    if not server.stop_event:
+        return server.serve_forever()
+    server.timeout = 0.2
+    while kernel.WaitForSingleObject(server.stop_event, 0) == 258:  # WAIT_TIMEOUT
+        server.handle_request()
 
 
 def main(argv=None):
@@ -377,15 +448,13 @@ def main(argv=None):
         # The embedded Rhino panel reads its private launch URL from a pipe.
         embedded = args.no_browser and args.port == 0
         address = server.url if embedded else server.origin + "/"
-        if args.port and args.port != server.server_port:
-            print(f"{args.port} 포트가 사용 중입니다. 이번 실행은 아래 주소를 사용하세요.", flush=True)
         print(f"Almond DB Dashboard: {address}", flush=True)
         print("읽기 전용 · 종료: 이 창에서 Ctrl+C", flush=True)
         if not embedded:
             launch = server.prepare_launch()
             if args.no_browser or not webbrowser.open(launch.as_uri()):
                 print(f"2분 안에 이 파일을 브라우저로 여세요: {launch}", flush=True)
-        server.serve_forever()
+        _serve(server)
     except KeyboardInterrupt:
         pass
     finally:
