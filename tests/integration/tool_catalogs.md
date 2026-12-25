@@ -2,8 +2,8 @@
 
 beyond와 RhinoTerminal의 `tools/list`에서 읽은 설명과 입출력 스키마다. 공통 값은 한 번만 표시한다. 각 해시는 도구를 이름순으로 정렬하고 객체 키를 정렬한 뒤, 공백과 유니코드 이스케이프 없이 UTF-8 JSON으로 직렬화한 전체 배열에서 계산한다.
 
-- beyond 도구 78개, 선언 SHA-256 `fec2e32515380908f54ff426b757f67c3cc15f36185b3586058745c4f1ae22bb`
-- RhinoTerminal 도구 73개, 선언 SHA-256 `8d3c1f97f76de9de1b53301f90e1aa68585a0fb4c7e4c6b617bed3c8bf83ed77`
+- beyond 도구 83개, 선언 SHA-256 `7bb0e4dff49ee6e1304209cb424d7f91fe83f95e5e760298a92f71ce0f6753d5`
+- RhinoTerminal 도구 78개, 선언 SHA-256 `dff26793234c60f4a117274c581cef9d90fd4abe87aba597b50edc89f3b5b064`
 
 ### 1. analysis_01-list_design_codes
 
@@ -19406,7 +19406,1778 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
 </details>
 
 
-### 46. model_01-assign_material
+### 46. judge_01-review
+
+**beyond · RhinoTerminal**
+
+```txt
+OpenGateway `/v1/decisions` 엔드포인트(`sionic-ai/decider-4b` 또는 `sionic-ai/jev-omni`)에 구조화 질문(1~64개)과 선택적 프로젝트 상대 이미지(최대 8장)·프레임(최대 16장)을 전달해 평가한다. 표준 PDF·피드백·뷰포트·보고 감사는 전용 도구(`judge_02-inspect_pdf` ~ `judge_05-audit_claims` tool)를 우선 사용하고, 맞춤 국소 크롭이나 단일 현상 실험 질문이 필요할 때만 호출한다(평면 시트 전체 1장만으로 선 중첩 여부를 묻지 말 것). 반환 확률은 보조 신호이며 최종 시각 판정을 대체하지 않는다.
+```
+
+<details><summary>beyond 입력 스키마</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "connection_id": {
+      "maxLength": 32,
+      "minLength": 32,
+      "pattern": "^[0-9a-f]{32}$",
+      "type": "string"
+    },
+    "request": {
+      "additionalProperties": true,
+      "description": "model(\"sionic-ai/decider-4b\" | \"sionic-ai/jev-omni\"), state, questions(1..64), 선택적 images(프로젝트 상대경로 최대 8개)·videos(최대 1묶음 16프레임)를 담은 요청 객체.",
+      "type": "object"
+    }
+  },
+  "required": [
+    "connection_id",
+    "request"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+<details><summary>RhinoTerminal 입력 스키마</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "request": {
+      "additionalProperties": true,
+      "description": "model(\"sionic-ai/decider-4b\" | \"sionic-ai/jev-omni\"), state, questions(1..64), 선택적 images(프로젝트 상대경로 최대 8개)·videos(최대 1묶음 16프레임)를 담은 요청 객체.",
+      "type": "object"
+    }
+  },
+  "required": [
+    "request"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+<details><summary>beyond · RhinoTerminal 출력 스키마</summary>
+
+```json
+{
+  "anyOf": [
+    {
+      "properties": {
+        "answers": {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        "model": {
+          "type": "string"
+        },
+        "usage": {
+          "properties": {
+            "input_tokens": {
+              "type": "integer"
+            },
+            "output_tokens": {
+              "type": "integer"
+            },
+            "total_tokens": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "input_tokens",
+            "output_tokens",
+            "total_tokens"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "model",
+        "answers",
+        "usage"
+      ],
+      "type": "object"
+    },
+    {
+      "properties": {
+        "error_code": {
+          "type": "string"
+        },
+        "field": {
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ]
+          },
+          "type": "array"
+        },
+        "message": {
+          "type": "string"
+        },
+        "status": {
+          "const": "error",
+          "type": "string"
+        }
+      },
+      "required": [
+        "status",
+        "error_code",
+        "message"
+      ],
+      "type": "object"
+    }
+  ],
+  "properties": {
+    "answers": {
+      "additionalProperties": true,
+      "type": "object"
+    },
+    "error_code": {
+      "type": "string"
+    },
+    "field": {
+      "items": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "integer"
+          }
+        ]
+      },
+      "type": "array"
+    },
+    "message": {
+      "type": "string"
+    },
+    "model": {
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "error"
+      ],
+      "type": "string"
+    },
+    "usage": {
+      "properties": {
+        "input_tokens": {
+          "type": "integer"
+        },
+        "output_tokens": {
+          "type": "integer"
+        },
+        "total_tokens": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "input_tokens",
+        "output_tokens",
+        "total_tokens"
+      ],
+      "type": "object"
+    }
+  },
+  "type": "object"
+}
+```
+
+</details>
+
+
+### 47. judge_02-inspect_pdf
+
+**beyond · RhinoTerminal**
+
+```txt
+최종 출력된 제출 PDF의 용지 규격(A4 여부)·도면 바운딩박스 점유율·본문 암부 비율·SHA-256 해시를 로컬에서 결정론적으로 계측하고, 주 에이전트 이미지 컨텍스트를 소비하지 않고 우하단 축척 표기 및 문자 밀집 영역을 300dpi 벡터 클립으로 추출해 `sionic-ai/jev-omni`로 사전 판독한다. `previous_pdf_path`를 함께 지정하면 시트 추가·삭제로 페이지 번호가 밀린 경우에도 순서 보존 정렬로 대응 시트를 찾아 이전·현재 300dpi 차분 크롭 쌍의 벽체 소실·흑화 회귀를 점검한다. 확률값으로 자동 합격·불합격을 단정하지 않으며, `review_queue`에 오른 크롭 경로와 핵심 시트는 반드시 capture_05-zoom_image tool 및 이미지 읽기 도구로 직접 픽셀을 확인해야 한다(PDF 재출력 시 기존 `receipt_path` 영수증은 무효화됨).
+```
+
+<details><summary>beyond 입력 스키마</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "connection_id": {
+      "maxLength": 32,
+      "minLength": 32,
+      "pattern": "^[0-9a-f]{32}$",
+      "type": "string"
+    },
+    "include_benchmark": {
+      "default": false,
+      "description": "true면 레이아웃 기준 시트 이미지를 함께 첨부한다(비교 편향 방지를 위해 기본 비활성). · 기본값 false",
+      "type": "boolean"
+    },
+    "inspected_pages": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "에이전트가 실제로 확대 확인을 마친 1-based 페이지 번호 목록(미검수 페이지 대조용)."
+    },
+    "pages": {
+      "anyOf": [
+        {
+          "items": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "maxItems": 64,
+          "minItems": 1,
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "검사할 1-based 페이지 번호 목록. 생략 시 전체 페이지를 검사한다."
+    },
+    "pdf_path": {
+      "description": "검수할 제출 PDF의 프로젝트 상대 경로.",
+      "minLength": 1,
+      "type": "string"
+    },
+    "previous_pdf_path": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "이전 회차와 회귀 비교할 제출 PDF의 프로젝트 상대 경로."
+    },
+    "receipt_path": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "SHA-256 검수 영수증 JSON의 프로젝트 상대 경로."
+    },
+    "write_receipt": {
+      "default": false,
+      "description": "true이고 receipt_path가 지정되면 현재 PDF 해시와 검사 범위를 영수증 파일에 기록한다. · 기본값 false",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "connection_id",
+    "pdf_path"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+<details><summary>RhinoTerminal 입력 스키마</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "include_benchmark": {
+      "default": false,
+      "description": "true면 레이아웃 기준 시트 이미지를 함께 첨부한다(비교 편향 방지를 위해 기본 비활성). · 기본값 false",
+      "type": "boolean"
+    },
+    "inspected_pages": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "에이전트가 실제로 확대 확인을 마친 1-based 페이지 번호 목록(미검수 페이지 대조용)."
+    },
+    "pages": {
+      "anyOf": [
+        {
+          "items": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "maxItems": 64,
+          "minItems": 1,
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "검사할 1-based 페이지 번호 목록. 생략 시 전체 페이지를 검사한다."
+    },
+    "pdf_path": {
+      "description": "검수할 제출 PDF의 프로젝트 상대 경로.",
+      "minLength": 1,
+      "type": "string"
+    },
+    "previous_pdf_path": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "이전 회차와 회귀 비교할 제출 PDF의 프로젝트 상대 경로."
+    },
+    "receipt_path": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "SHA-256 검수 영수증 JSON의 프로젝트 상대 경로."
+    },
+    "write_receipt": {
+      "default": false,
+      "description": "true이고 receipt_path가 지정되면 현재 PDF 해시와 검사 범위를 영수증 파일에 기록한다. · 기본값 false",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "pdf_path"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+<details><summary>beyond · RhinoTerminal 출력 스키마</summary>
+
+```json
+{
+  "anyOf": [
+    {
+      "properties": {
+        "deterministic_facts": {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        "pages": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "receipt": {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        "review_queue": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "usage": {
+          "properties": {
+            "calls": {
+              "type": "integer"
+            },
+            "input_tokens": {
+              "type": "integer"
+            },
+            "output_tokens": {
+              "type": "integer"
+            },
+            "total_tokens": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "calls",
+            "input_tokens",
+            "output_tokens",
+            "total_tokens"
+          ],
+          "type": "object"
+        },
+        "version_comparison": {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        "work_dir": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "work_dir",
+        "deterministic_facts",
+        "pages",
+        "review_queue",
+        "receipt",
+        "usage"
+      ],
+      "type": "object"
+    },
+    {
+      "properties": {
+        "error_code": {
+          "type": "string"
+        },
+        "field": {
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ]
+          },
+          "type": "array"
+        },
+        "message": {
+          "type": "string"
+        },
+        "status": {
+          "const": "error",
+          "type": "string"
+        }
+      },
+      "required": [
+        "status",
+        "error_code",
+        "message"
+      ],
+      "type": "object"
+    }
+  ],
+  "properties": {
+    "deterministic_facts": {
+      "additionalProperties": true,
+      "type": "object"
+    },
+    "error_code": {
+      "type": "string"
+    },
+    "field": {
+      "items": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "integer"
+          }
+        ]
+      },
+      "type": "array"
+    },
+    "message": {
+      "type": "string"
+    },
+    "pages": {
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "receipt": {
+      "additionalProperties": true,
+      "type": "object"
+    },
+    "review_queue": {
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "status": {
+      "enum": [
+        "error"
+      ],
+      "type": "string"
+    },
+    "usage": {
+      "properties": {
+        "calls": {
+          "type": "integer"
+        },
+        "input_tokens": {
+          "type": "integer"
+        },
+        "output_tokens": {
+          "type": "integer"
+        },
+        "total_tokens": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "calls",
+        "input_tokens",
+        "output_tokens",
+        "total_tokens"
+      ],
+      "type": "object"
+    },
+    "version_comparison": {
+      "additionalProperties": true,
+      "type": "object"
+    },
+    "work_dir": {
+      "type": "string"
+    }
+  },
+  "type": "object"
+}
+```
+
+</details>
+
+
+### 48. judge_03-audit_feedback
+
+**beyond · RhinoTerminal**
+
+```txt
+피드백 마크업 이미지(PNG/JPG/WebP) 또는 PDF에서 채도(빨강·파랑·주황) 및 원본 대비 픽셀 차분을 클러스터링해 마크업 관심 영역(ROI 최대 6곳)을 누락 없이 추출하고, 기호 성격(삭제 X·긍정 유지·수정 지시·질문)과 손글씨 판독 가능성을 사전 분류한다. `after_path`를 함께 전달하면 동일 좌표의 수정 후 도면 크롭과 1:1 비교해 미반영 의심 항목을 `review_queue`로 반환한다. 모호 판정(`ambiguous_handwriting_or_target`) 또는 미반영 의심 크롭은 capture_05-zoom_image tool 및 이미지 읽기 도구로 직접 열며, 크롭 포함 2회 판독 불가 시 추측 수정 없이 중단·재요청한다.
+```
+
+<details><summary>beyond 입력 스키마</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "after_page": {
+      "default": 1,
+      "description": "after_path가 PDF일 때 확인할 1-based 페이지 번호. · 기본값 1",
+      "minimum": 1,
+      "type": "integer"
+    },
+    "after_path": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "피드백 반영 후 수정된 이미지 또는 PDF의 프로젝트 상대 경로."
+    },
+    "base_page": {
+      "default": 1,
+      "description": "base_path가 PDF일 때 확인할 1-based 페이지 번호. · 기본값 1",
+      "minimum": 1,
+      "type": "integer"
+    },
+    "base_path": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "마크업 기입 전 원본 이미지 또는 PDF의 프로젝트 상대 경로."
+    },
+    "connection_id": {
+      "maxLength": 32,
+      "minLength": 32,
+      "pattern": "^[0-9a-f]{32}$",
+      "type": "string"
+    },
+    "custom_boxes": {
+      "anyOf": [
+        {
+          "items": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "type": "array"
+          },
+          "maxItems": 6,
+          "minItems": 1,
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "자동 추출 대신 직접 지정할 정규화 관심 영역 [x0, y0, x1, y1] 목록(최대 6개)."
+    },
+    "feedback_page": {
+      "default": 1,
+      "description": "feedback_path가 PDF일 때 확인할 1-based 페이지 번호. · 기본값 1",
+      "minimum": 1,
+      "type": "integer"
+    },
+    "feedback_path": {
+      "description": "피드백 마크업이 표시된 이미지 또는 PDF의 프로젝트 상대 경로.",
+      "minLength": 1,
+      "type": "string"
+    }
+  },
+  "required": [
+    "connection_id",
+    "feedback_path"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+<details><summary>RhinoTerminal 입력 스키마</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "after_page": {
+      "default": 1,
+      "description": "after_path가 PDF일 때 확인할 1-based 페이지 번호. · 기본값 1",
+      "minimum": 1,
+      "type": "integer"
+    },
+    "after_path": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "피드백 반영 후 수정된 이미지 또는 PDF의 프로젝트 상대 경로."
+    },
+    "base_page": {
+      "default": 1,
+      "description": "base_path가 PDF일 때 확인할 1-based 페이지 번호. · 기본값 1",
+      "minimum": 1,
+      "type": "integer"
+    },
+    "base_path": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "마크업 기입 전 원본 이미지 또는 PDF의 프로젝트 상대 경로."
+    },
+    "custom_boxes": {
+      "anyOf": [
+        {
+          "items": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "type": "array"
+          },
+          "maxItems": 6,
+          "minItems": 1,
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "자동 추출 대신 직접 지정할 정규화 관심 영역 [x0, y0, x1, y1] 목록(최대 6개)."
+    },
+    "feedback_page": {
+      "default": 1,
+      "description": "feedback_path가 PDF일 때 확인할 1-based 페이지 번호. · 기본값 1",
+      "minimum": 1,
+      "type": "integer"
+    },
+    "feedback_path": {
+      "description": "피드백 마크업이 표시된 이미지 또는 PDF의 프로젝트 상대 경로.",
+      "minLength": 1,
+      "type": "string"
+    }
+  },
+  "required": [
+    "feedback_path"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+<details><summary>beyond · RhinoTerminal 출력 스키마</summary>
+
+```json
+{
+  "anyOf": [
+    {
+      "properties": {
+        "markup_regions": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "review_queue": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "usage": {
+          "properties": {
+            "calls": {
+              "type": "integer"
+            },
+            "input_tokens": {
+              "type": "integer"
+            },
+            "output_tokens": {
+              "type": "integer"
+            },
+            "total_tokens": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "calls",
+            "input_tokens",
+            "output_tokens",
+            "total_tokens"
+          ],
+          "type": "object"
+        },
+        "work_dir": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "work_dir",
+        "markup_regions",
+        "review_queue",
+        "usage"
+      ],
+      "type": "object"
+    },
+    {
+      "properties": {
+        "error_code": {
+          "type": "string"
+        },
+        "field": {
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ]
+          },
+          "type": "array"
+        },
+        "message": {
+          "type": "string"
+        },
+        "status": {
+          "const": "error",
+          "type": "string"
+        }
+      },
+      "required": [
+        "status",
+        "error_code",
+        "message"
+      ],
+      "type": "object"
+    }
+  ],
+  "properties": {
+    "error_code": {
+      "type": "string"
+    },
+    "field": {
+      "items": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "integer"
+          }
+        ]
+      },
+      "type": "array"
+    },
+    "markup_regions": {
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "message": {
+      "type": "string"
+    },
+    "review_queue": {
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "status": {
+      "enum": [
+        "error"
+      ],
+      "type": "string"
+    },
+    "usage": {
+      "properties": {
+        "calls": {
+          "type": "integer"
+        },
+        "input_tokens": {
+          "type": "integer"
+        },
+        "output_tokens": {
+          "type": "integer"
+        },
+        "total_tokens": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "calls",
+        "input_tokens",
+        "output_tokens",
+        "total_tokens"
+      ],
+      "type": "object"
+    },
+    "work_dir": {
+      "type": "string"
+    }
+  },
+  "type": "object"
+}
+```
+
+</details>
+
+
+### 49. judge_04-inspect_view
+
+**beyond · RhinoTerminal**
+
+```txt
+뷰포트 캡처 또는 평면 시트를 국소 사전 평가한다. `mode="badge_pinpoint"`는 capture_03-current_view tool 또는 capture_04-defined_view tool에서 `labels=true`로 촬영한 이미지와 `labels_legend`를 받아 시각적 결함이 관찰되는 번호 배지와 대응 Rhino 객체 GUID 후보를 순위화한다(capture_02-inspection tool은 `labels=true` 미지원). `mode="plan_zones"`는 평면 활성 영역을 5개 국소 구역(`nw`, `ne`, `sw`, `se`, `core`)으로 분할해 미구획 데드 스페이스·가구 도장 과밀·출입문 누락·회전 간섭 후보를 짚는다. 최종 구축·설계 판단은 반환된 GUID·구역 크롭을 주 에이전트가 모델과 픽셀에서 직접 확인해 확정한다.
+```
+
+<details><summary>beyond 입력 스키마</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "connection_id": {
+      "maxLength": 32,
+      "minLength": 32,
+      "pattern": "^[0-9a-f]{32}$",
+      "type": "string"
+    },
+    "image_path": {
+      "description": "검사할 뷰포트 이미지 또는 PDF 도면의 프로젝트 상대 경로.",
+      "minLength": 1,
+      "type": "string"
+    },
+    "include_benchmark": {
+      "default": false,
+      "description": "plan_zones 모드에서 밀도 기준 이미지를 함께 첨부할지 여부. · 기본값 false",
+      "type": "boolean"
+    },
+    "labels_legend": {
+      "anyOf": [
+        {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "badge_pinpoint 모드에서 labels=true 캡처가 반환한 배지 범례 목록(각 항목에 label 번호와 guid 포함)."
+    },
+    "mode": {
+      "default": "plan_zones",
+      "description": "번호 배지 객체 특정(\"badge_pinpoint\") 또는 평면 5분할 밀도·개구부 점검(\"plan_zones\"). · 기본값 \"plan_zones\"",
+      "enum": [
+        "badge_pinpoint",
+        "plan_zones"
+      ],
+      "type": "string"
+    },
+    "page": {
+      "default": 1,
+      "description": "image_path가 PDF일 때 확인할 1-based 페이지 번호. · 기본값 1",
+      "minimum": 1,
+      "type": "integer"
+    },
+    "phenomenon": {
+      "default": "부재의 이중 겹침 얼룩(Z-fighting), 어긋난 돌출, 또는 개구부 가림",
+      "description": "badge_pinpoint 모드에서 탐색할 구체적 시각 결함 현상 설명. · 기본값 \"부재의 이중 겹침 얼룩(Z-fighting), 어긋난 돌출, 또는 개구부 가림\"",
+      "type": "string"
+    }
+  },
+  "required": [
+    "connection_id",
+    "image_path"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+<details><summary>RhinoTerminal 입력 스키마</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "image_path": {
+      "description": "검사할 뷰포트 이미지 또는 PDF 도면의 프로젝트 상대 경로.",
+      "minLength": 1,
+      "type": "string"
+    },
+    "include_benchmark": {
+      "default": false,
+      "description": "plan_zones 모드에서 밀도 기준 이미지를 함께 첨부할지 여부. · 기본값 false",
+      "type": "boolean"
+    },
+    "labels_legend": {
+      "anyOf": [
+        {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "badge_pinpoint 모드에서 labels=true 캡처가 반환한 배지 범례 목록(각 항목에 label 번호와 guid 포함)."
+    },
+    "mode": {
+      "default": "plan_zones",
+      "description": "번호 배지 객체 특정(\"badge_pinpoint\") 또는 평면 5분할 밀도·개구부 점검(\"plan_zones\"). · 기본값 \"plan_zones\"",
+      "enum": [
+        "badge_pinpoint",
+        "plan_zones"
+      ],
+      "type": "string"
+    },
+    "page": {
+      "default": 1,
+      "description": "image_path가 PDF일 때 확인할 1-based 페이지 번호. · 기본값 1",
+      "minimum": 1,
+      "type": "integer"
+    },
+    "phenomenon": {
+      "default": "부재의 이중 겹침 얼룩(Z-fighting), 어긋난 돌출, 또는 개구부 가림",
+      "description": "badge_pinpoint 모드에서 탐색할 구체적 시각 결함 현상 설명. · 기본값 \"부재의 이중 겹침 얼룩(Z-fighting), 어긋난 돌출, 또는 개구부 가림\"",
+      "type": "string"
+    }
+  },
+  "required": [
+    "image_path"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+<details><summary>beyond · RhinoTerminal 출력 스키마</summary>
+
+```json
+{
+  "anyOf": [
+    {
+      "properties": {
+        "badge_legibility": {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        "benchmark_included": {
+          "type": "boolean"
+        },
+        "defect_present_probability": {
+          "type": "number"
+        },
+        "matched_rhino_object": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "phenomenon": {
+          "type": "string"
+        },
+        "ranked_candidates": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "review_queue": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "selected_option": {
+          "type": "string"
+        },
+        "selected_probability": {
+          "type": "number"
+        },
+        "sheet_metrics": {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        "usage": {
+          "properties": {
+            "calls": {
+              "type": "integer"
+            },
+            "input_tokens": {
+              "type": "integer"
+            },
+            "output_tokens": {
+              "type": "integer"
+            },
+            "total_tokens": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "calls",
+            "input_tokens",
+            "output_tokens",
+            "total_tokens"
+          ],
+          "type": "object"
+        },
+        "work_dir": {
+          "type": "string"
+        },
+        "zones": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "work_dir",
+        "usage"
+      ],
+      "type": "object"
+    },
+    {
+      "properties": {
+        "error_code": {
+          "type": "string"
+        },
+        "field": {
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ]
+          },
+          "type": "array"
+        },
+        "message": {
+          "type": "string"
+        },
+        "status": {
+          "const": "error",
+          "type": "string"
+        }
+      },
+      "required": [
+        "status",
+        "error_code",
+        "message"
+      ],
+      "type": "object"
+    }
+  ],
+  "properties": {
+    "badge_legibility": {
+      "additionalProperties": true,
+      "type": "object"
+    },
+    "benchmark_included": {
+      "type": "boolean"
+    },
+    "defect_present_probability": {
+      "type": "number"
+    },
+    "error_code": {
+      "type": "string"
+    },
+    "field": {
+      "items": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "integer"
+          }
+        ]
+      },
+      "type": "array"
+    },
+    "matched_rhino_object": {
+      "anyOf": [
+        {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "message": {
+      "type": "string"
+    },
+    "phenomenon": {
+      "type": "string"
+    },
+    "ranked_candidates": {
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "review_queue": {
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "selected_option": {
+      "type": "string"
+    },
+    "selected_probability": {
+      "type": "number"
+    },
+    "sheet_metrics": {
+      "additionalProperties": true,
+      "type": "object"
+    },
+    "status": {
+      "enum": [
+        "error"
+      ],
+      "type": "string"
+    },
+    "usage": {
+      "properties": {
+        "calls": {
+          "type": "integer"
+        },
+        "input_tokens": {
+          "type": "integer"
+        },
+        "output_tokens": {
+          "type": "integer"
+        },
+        "total_tokens": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "calls",
+        "input_tokens",
+        "output_tokens",
+        "total_tokens"
+      ],
+      "type": "object"
+    },
+    "work_dir": {
+      "type": "string"
+    },
+    "zones": {
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "type": "array"
+    }
+  },
+  "type": "object"
+}
+```
+
+</details>
+
+
+### 50. judge_05-audit_claims
+
+**beyond · RhinoTerminal**
+
+```txt
+완료 보고 직전 또는 다중 지시 수령 시 현재 프로젝트 `.almond/scene.sqlite3`의 읽기 전용 Plan 기록(`output_refs` 실존·`.3dm` 혼입·`takeaways` 성격), 최종 제출 PDF의 SHA-256 영수증 일치 및 미검수 페이지, intersect_01-find tool의 미판정 쌍(`unassessed_pairs`), 레이어 명명 규약(`M::*`, `D::*`, `ASSETS::ASSETS`), 플롯박스 초과 치수를 결정론적으로 대조하고, 텍스트 입력(`plan_id`/`candidate_items`/`agent_report`)이 있으면 `sionic-ai/decider-4b`로 지시 항목별 적용 범위와 과장 보고 여부를 교차 감사한다.
+```
+
+<details><summary>beyond 입력 스키마</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "agent_report": {
+      "default": "",
+      "description": "과장 보고 여부를 대조할 완료 보고 초안 텍스트. · 기본값 \"\"",
+      "type": "string"
+    },
+    "candidate_items": {
+      "anyOf": [
+        {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "지시 범위(수정·삭제·보존·참고용·보류)를 분류할 항목 사전(키: 항목 설명)."
+    },
+    "connection_id": {
+      "maxLength": 32,
+      "minLength": 32,
+      "pattern": "^[0-9a-f]{32}$",
+      "type": "string"
+    },
+    "inspected_pages": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "실제로 확대 확인을 완료한 1-based 페이지 목록."
+    },
+    "instructions_context": {
+      "default": "",
+      "description": "사용자 지시 원문 및 맥락 텍스트. · 기본값 \"\"",
+      "type": "string"
+    },
+    "intersect_summary": {
+      "anyOf": [
+        {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "intersect_01-find tool 결과 요약(intersections, unassessed_pairs, assessment 등)."
+    },
+    "layer_names": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "명명 규약(M::*, D::*, ASSETS::ASSETS) 준수 여부를 확인할 레이어 이름 목록."
+    },
+    "pdf_path": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "제출 PDF의 프로젝트 상대 경로."
+    },
+    "plan_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "현재 프로젝트 .almond/scene.sqlite3에서 읽기 전용으로 검증할 Plan ID."
+    },
+    "plotbox_check": {
+      "anyOf": [
+        {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "도면 대 플롯박스 치수(drawing_width_m, drawing_height_m, plotbox_width_m, plotbox_height_m)."
+    },
+    "receipt_path": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "SHA-256 검수 영수증 JSON의 프로젝트 상대 경로."
+    },
+    "version_no": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "검증할 Plan 회차 번호. 생략 시 활성 회차를 읽는다."
+    }
+  },
+  "required": [
+    "connection_id"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+<details><summary>RhinoTerminal 입력 스키마</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "agent_report": {
+      "default": "",
+      "description": "과장 보고 여부를 대조할 완료 보고 초안 텍스트. · 기본값 \"\"",
+      "type": "string"
+    },
+    "candidate_items": {
+      "anyOf": [
+        {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "지시 범위(수정·삭제·보존·참고용·보류)를 분류할 항목 사전(키: 항목 설명)."
+    },
+    "inspected_pages": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "실제로 확대 확인을 완료한 1-based 페이지 목록."
+    },
+    "instructions_context": {
+      "default": "",
+      "description": "사용자 지시 원문 및 맥락 텍스트. · 기본값 \"\"",
+      "type": "string"
+    },
+    "intersect_summary": {
+      "anyOf": [
+        {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "intersect_01-find tool 결과 요약(intersections, unassessed_pairs, assessment 등)."
+    },
+    "layer_names": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "명명 규약(M::*, D::*, ASSETS::ASSETS) 준수 여부를 확인할 레이어 이름 목록."
+    },
+    "pdf_path": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "제출 PDF의 프로젝트 상대 경로."
+    },
+    "plan_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "현재 프로젝트 .almond/scene.sqlite3에서 읽기 전용으로 검증할 Plan ID."
+    },
+    "plotbox_check": {
+      "anyOf": [
+        {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "도면 대 플롯박스 치수(drawing_width_m, drawing_height_m, plotbox_width_m, plotbox_height_m)."
+    },
+    "receipt_path": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "SHA-256 검수 영수증 JSON의 프로젝트 상대 경로."
+    },
+    "version_no": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "검증할 Plan 회차 번호. 생략 시 활성 회차를 읽는다."
+    }
+  },
+  "type": "object"
+}
+```
+
+</details>
+
+<details><summary>beyond · RhinoTerminal 출력 스키마</summary>
+
+```json
+{
+  "anyOf": [
+    {
+      "properties": {
+        "deterministic_facts": {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        "mode": {
+          "enum": [
+            "local_only",
+            "live"
+          ],
+          "type": "string"
+        },
+        "model_answers": {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        "plan_record": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "review_queue": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "usage": {
+          "properties": {
+            "calls": {
+              "type": "integer"
+            },
+            "input_tokens": {
+              "type": "integer"
+            },
+            "output_tokens": {
+              "type": "integer"
+            },
+            "total_tokens": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "calls",
+            "input_tokens",
+            "output_tokens",
+            "total_tokens"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "mode",
+        "deterministic_facts",
+        "review_queue"
+      ],
+      "type": "object"
+    },
+    {
+      "properties": {
+        "error_code": {
+          "type": "string"
+        },
+        "field": {
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ]
+          },
+          "type": "array"
+        },
+        "message": {
+          "type": "string"
+        },
+        "status": {
+          "const": "error",
+          "type": "string"
+        }
+      },
+      "required": [
+        "status",
+        "error_code",
+        "message"
+      ],
+      "type": "object"
+    }
+  ],
+  "properties": {
+    "deterministic_facts": {
+      "additionalProperties": true,
+      "type": "object"
+    },
+    "error_code": {
+      "type": "string"
+    },
+    "field": {
+      "items": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "integer"
+          }
+        ]
+      },
+      "type": "array"
+    },
+    "message": {
+      "type": "string"
+    },
+    "mode": {
+      "enum": [
+        "local_only",
+        "live"
+      ],
+      "type": "string"
+    },
+    "model_answers": {
+      "additionalProperties": true,
+      "type": "object"
+    },
+    "plan_record": {
+      "anyOf": [
+        {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "review_queue": {
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "status": {
+      "enum": [
+        "error"
+      ],
+      "type": "string"
+    },
+    "usage": {
+      "properties": {
+        "calls": {
+          "type": "integer"
+        },
+        "input_tokens": {
+          "type": "integer"
+        },
+        "output_tokens": {
+          "type": "integer"
+        },
+        "total_tokens": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "calls",
+        "input_tokens",
+        "output_tokens",
+        "total_tokens"
+      ],
+      "type": "object"
+    }
+  },
+  "type": "object"
+}
+```
+
+</details>
+
+
+### 51. model_01-assign_material
 
 **beyond · RhinoTerminal**
 
@@ -19680,7 +21451,7 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
 </details>
 
 
-### 47. model_02-update_metadata
+### 52. model_02-update_metadata
 
 **beyond · RhinoTerminal**
 
@@ -19985,7 +21756,7 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
 </details>
 
 
-### 48. model_03-edit_planar_faces
+### 53. model_03-edit_planar_faces
 
 **beyond · RhinoTerminal**
 
@@ -20223,7 +21994,7 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
 </details>
 
 
-### 49. model_04-list_materials
+### 54. model_04-list_materials
 
 **beyond · RhinoTerminal**
 
@@ -20406,7 +22177,7 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
 </details>
 
 
-### 50. plan_02-create
+### 55. plan_02-create
 
 **beyond · RhinoTerminal**
 
@@ -21008,7 +22779,7 @@ Phase 또는 Plan을 만든다. Plan은 버전 1(`version_no=1`, `revision=1`, `
 </details>
 
 
-### 51. plan_03-set_working
+### 56. plan_03-set_working
 
 **beyond · RhinoTerminal**
 
@@ -21441,7 +23212,7 @@ Phase 또는 Plan을 만든다. Plan은 버전 1(`version_no=1`, `revision=1`, `
 </details>
 
 
-### 52. plan_05-get
+### 57. plan_05-get
 
 **beyond · RhinoTerminal**
 
@@ -21830,7 +23601,7 @@ Phase 또는 Plan 작업 기록 조회. `target`과 해당 대상의 필드를 �
 </details>
 
 
-### 53. plan_08-list
+### 58. plan_08-list
 
 **beyond · RhinoTerminal**
 
@@ -22231,7 +24002,7 @@ Phase·Plan 목록 또는 한 Plan의 버전 목록 조회. `target`과 해당 �
 </details>
 
 
-### 54. plan_09-rename_artifact_folder
+### 59. plan_09-rename_artifact_folder
 
 **beyond · RhinoTerminal**
 
@@ -22330,7 +24101,7 @@ Phase·Plan 목록 또는 한 Plan의 버전 목록 조회. `target`과 해당 �
 </details>
 
 
-### 55. plan_12-update
+### 60. plan_12-update
 
 **beyond · RhinoTerminal**
 
@@ -23546,7 +25317,7 @@ Plan 완료(`target="plan"`, `status="completed"`)는 여기서 차단(`use_set_
 </details>
 
 
-### 56. research_01-get_construction_guidance
+### 61. research_01-get_construction_guidance
 
 **beyond · RhinoTerminal**
 
@@ -23815,7 +25586,7 @@ Plan 완료(`target="plan"`, `status="completed"`)는 여기서 차단(`use_set_
 </details>
 
 
-### 57. research_02-get_typology_narrative
+### 62. research_02-get_typology_narrative
 
 **beyond · RhinoTerminal**
 
@@ -24013,7 +25784,7 @@ Plan 완료(`target="plan"`, `status="completed"`)는 여기서 차단(`use_set_
 </details>
 
 
-### 58. research_03-search_details
+### 63. research_03-search_details
 
 **beyond · RhinoTerminal**
 
@@ -24188,7 +25959,7 @@ Plan 완료(`target="plan"`, `status="completed"`)는 여기서 차단(`use_set_
 </details>
 
 
-### 59. scene_01-add_objects
+### 64. scene_01-add_objects
 
 **beyond · RhinoTerminal**
 
@@ -24352,7 +26123,7 @@ Rhino 객체 또는 일반 그룹을 Scene에 추가한다. Holon과 그 내부 
 </details>
 
 
-### 60. scene_02-create
+### 65. scene_02-create
 
 **beyond · RhinoTerminal**
 
@@ -24480,7 +26251,7 @@ Rhino 객체 또는 일반 그룹을 Scene에 추가한다. Holon과 그 내부 
 </details>
 
 
-### 61. scene_03-focus_holons
+### 66. scene_03-focus_holons
 
 **beyond · RhinoTerminal**
 
@@ -24790,7 +26561,7 @@ Holon의 유효 구성원을 선택·격리·확대한다. 격리 해제는 view
 </details>
 
 
-### 62. scene_04-get
+### 67. scene_04-get
 
 **beyond · RhinoTerminal**
 
@@ -24990,7 +26761,7 @@ Holon의 유효 구성원을 선택·격리·확대한다. 격리 해제는 view
 </details>
 
 
-### 63. scene_05-get_holon
+### 68. scene_05-get_holon
 
 **beyond · RhinoTerminal**
 
@@ -25280,7 +27051,7 @@ Holon의 등록 정보와 구성원 조회. live=true로 현재 Rhino 상태를 
 </details>
 
 
-### 64. scene_06-get_objects
+### 69. scene_06-get_objects
 
 **beyond · RhinoTerminal**
 
@@ -25472,7 +27243,7 @@ Holon의 등록 정보와 구성원 조회. live=true로 현재 Rhino 상태를 
 </details>
 
 
-### 65. scene_07-list
+### 70. scene_07-list
 
 **beyond · RhinoTerminal**
 
@@ -25654,7 +27425,7 @@ Holon의 등록 정보와 구성원 조회. live=true로 현재 Rhino 상태를 
 </details>
 
 
-### 66. scene_08-list_holons
+### 71. scene_08-list_holons
 
 **beyond · RhinoTerminal**
 
@@ -25874,7 +27645,7 @@ Holon의 등록 정보와 구성원 조회. live=true로 현재 Rhino 상태를 
 </details>
 
 
-### 67. scene_09-remove_holon
+### 72. scene_09-remove_holon
 
 **beyond · RhinoTerminal**
 
@@ -25960,7 +27731,7 @@ Holon 등록 해제. Rhino 형상과 그룹은 보존. 변경 여부가 불확�
 </details>
 
 
-### 68. scene_10-remove_objects
+### 73. scene_10-remove_objects
 
 **beyond · RhinoTerminal**
 
@@ -26123,7 +27894,7 @@ Holon 등록 해제. Rhino 형상과 그룹은 보존. 변경 여부가 불확�
 </details>
 
 
-### 69. scene_11-sync_holon
+### 74. scene_11-sync_holon
 
 **beyond · RhinoTerminal**
 
@@ -26376,7 +28147,7 @@ Holon 등록 해제. Rhino 형상과 그룹은 보존. 변경 여부가 불확�
 </details>
 
 
-### 70. scene_12-update
+### 75. scene_12-update
 
 **beyond · RhinoTerminal**
 
@@ -26560,7 +28331,7 @@ Scene의 이름, 설명, 프로젝트 파일 연결 수정. 생략하거나 null
 </details>
 
 
-### 71. scene_13-upsert_holon
+### 76. scene_13-upsert_holon
 
 **beyond · RhinoTerminal**
 
@@ -26790,7 +28561,7 @@ Scene의 이름, 설명, 프로젝트 파일 연결 수정. 생략하거나 null
 </details>
 
 
-### 72. scene_14-change_holon_membership
+### 77. scene_14-change_holon_membership
 
 **beyond · RhinoTerminal**
 
@@ -27032,7 +28803,7 @@ Scene의 이름, 설명, 프로젝트 파일 연결 수정. 생략하거나 null
 </details>
 
 
-### 73. script_01-run_project_python
+### 78. script_01-run_project_python
 
 **beyond · RhinoTerminal**
 
@@ -27238,7 +29009,7 @@ Scene의 이름, 설명, 프로젝트 파일 연결 수정. 생략하거나 null
 </details>
 
 
-### 74. script_02-run_rhino
+### 79. script_02-run_rhino
 
 **beyond · RhinoTerminal**
 
@@ -27502,7 +29273,7 @@ RhinoCommon·`doc`/`result`/`result_json` 계약은 `context_01-get_policy` tool
 </details>
 
 
-### 75. script_03-get_execution
+### 80. script_03-get_execution
 
 **beyond · RhinoTerminal**
 
@@ -27890,7 +29661,7 @@ RhinoCommon·`doc`/`result`/`result_json` 계약은 `context_01-get_policy` tool
 </details>
 
 
-### 76. script_04-save_document
+### 81. script_04-save_document
 
 **beyond · RhinoTerminal**
 
@@ -27971,7 +29742,7 @@ RhinoCommon·`doc`/`result`/`result_json` 계약은 `context_01-get_policy` tool
 </details>
 
 
-### 77. view_01-manipulate
+### 82. view_01-manipulate
 
 **beyond · RhinoTerminal**
 
@@ -28509,7 +30280,7 @@ RhinoCommon·`doc`/`result`/`result_json` 계약은 `context_01-get_policy` tool
 </details>
 
 
-### 78. view_02-save_named_view
+### 83. view_02-save_named_view
 
 **beyond · RhinoTerminal**
 

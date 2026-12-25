@@ -159,7 +159,8 @@ def startup_instructions() -> str:
         'Before your first design or modeling step, call context_01-get_policy tool with policy="basic" '
         "to review available tools and one-line summaries (even if your client lazy-loads tool schemas), "
         'and query policy="metadata", "about-rhino", "script_preset", or "rhinocode" (or batch policies=[...]) as needed. '
-        "When a tool or capture returns an offloaded PNG or output_path, inspect that image file with your image-reading tool to verify actual pixels. "
+        "Use judge_02-inspect_pdf .. judge_05-audit_claims tools for server-side 300dpi pre-triage, version regression diffing, feedback ROI clustering, badge-to-GUID pinpointing, and pre-report SHA-256/DB/claim audits without treating model probabilities as automatic pass/fail; "
+        "always open flagged review_queue crops and offloaded PNG/output_path images with your image-reading tool to verify actual pixels. "
         f'guide_version={snapshot["guide_version"]}'
     )
 

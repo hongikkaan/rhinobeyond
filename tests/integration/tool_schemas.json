@@ -17615,6 +17615,1282 @@
     },
     "annotations": null
   },
+  "judge_01-review": {
+    "name": "judge_01-review",
+    "inputSchema": {
+      "properties": {
+        "request": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "model(\"sionic-ai/decider-4b\" | \"sionic-ai/jev-omni\"), state, questions(1..64), 선택적 images(프로젝트 상대경로 최대 8개)·videos(최대 1묶음 16프레임)를 담은 요청 객체."
+        }
+      },
+      "required": [
+        "request"
+      ],
+      "type": "object",
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "properties": {
+        "model": {
+          "type": "string"
+        },
+        "answers": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "usage": {
+          "type": "object",
+          "properties": {
+            "input_tokens": {
+              "type": "integer"
+            },
+            "output_tokens": {
+              "type": "integer"
+            },
+            "total_tokens": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "input_tokens",
+            "output_tokens",
+            "total_tokens"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "error"
+          ]
+        },
+        "error_code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "field": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ]
+          }
+        }
+      },
+      "type": "object",
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "model": {
+              "type": "string"
+            },
+            "answers": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "usage": {
+              "type": "object",
+              "properties": {
+                "input_tokens": {
+                  "type": "integer"
+                },
+                "output_tokens": {
+                  "type": "integer"
+                },
+                "total_tokens": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "input_tokens",
+                "output_tokens",
+                "total_tokens"
+              ]
+            }
+          },
+          "required": [
+            "model",
+            "answers",
+            "usage"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "error"
+            },
+            "error_code": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            },
+            "field": {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ]
+              }
+            }
+          },
+          "required": [
+            "status",
+            "error_code",
+            "message"
+          ]
+        }
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    }
+  },
+  "judge_02-inspect_pdf": {
+    "name": "judge_02-inspect_pdf",
+    "inputSchema": {
+      "properties": {
+        "pdf_path": {
+          "type": "string",
+          "description": "검수할 제출 PDF의 프로젝트 상대 경로.",
+          "minLength": 1
+        },
+        "previous_pdf_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "이전 회차와 회귀 비교할 제출 PDF의 프로젝트 상대 경로."
+        },
+        "pages": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "minItems": 1,
+              "maxItems": 64
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "검사할 1-based 페이지 번호 목록. 생략 시 전체 페이지를 검사한다."
+        },
+        "inspected_pages": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "에이전트가 실제로 확대 확인을 마친 1-based 페이지 번호 목록(미검수 페이지 대조용)."
+        },
+        "receipt_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "SHA-256 검수 영수증 JSON의 프로젝트 상대 경로."
+        },
+        "write_receipt": {
+          "type": "boolean",
+          "description": "true이고 receipt_path가 지정되면 현재 PDF 해시와 검사 범위를 영수증 파일에 기록한다. · 기본값 false",
+          "default": false
+        },
+        "include_benchmark": {
+          "type": "boolean",
+          "description": "true면 레이아웃 기준 시트 이미지를 함께 첨부한다(비교 편향 방지를 위해 기본 비활성). · 기본값 false",
+          "default": false
+        }
+      },
+      "required": [
+        "pdf_path"
+      ],
+      "type": "object",
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "properties": {
+        "work_dir": {
+          "type": "string"
+        },
+        "deterministic_facts": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "pages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "review_queue": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "receipt": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "version_comparison": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "usage": {
+          "type": "object",
+          "properties": {
+            "calls": {
+              "type": "integer"
+            },
+            "input_tokens": {
+              "type": "integer"
+            },
+            "output_tokens": {
+              "type": "integer"
+            },
+            "total_tokens": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "calls",
+            "input_tokens",
+            "output_tokens",
+            "total_tokens"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "error"
+          ]
+        },
+        "error_code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "field": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ]
+          }
+        }
+      },
+      "type": "object",
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "work_dir": {
+              "type": "string"
+            },
+            "deterministic_facts": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "pages": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            },
+            "review_queue": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            },
+            "receipt": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "version_comparison": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "usage": {
+              "type": "object",
+              "properties": {
+                "calls": {
+                  "type": "integer"
+                },
+                "input_tokens": {
+                  "type": "integer"
+                },
+                "output_tokens": {
+                  "type": "integer"
+                },
+                "total_tokens": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "calls",
+                "input_tokens",
+                "output_tokens",
+                "total_tokens"
+              ]
+            }
+          },
+          "required": [
+            "work_dir",
+            "deterministic_facts",
+            "pages",
+            "review_queue",
+            "receipt",
+            "usage"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "error"
+            },
+            "error_code": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            },
+            "field": {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ]
+              }
+            }
+          },
+          "required": [
+            "status",
+            "error_code",
+            "message"
+          ]
+        }
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": true
+    }
+  },
+  "judge_03-audit_feedback": {
+    "name": "judge_03-audit_feedback",
+    "inputSchema": {
+      "properties": {
+        "feedback_path": {
+          "type": "string",
+          "description": "피드백 마크업이 표시된 이미지 또는 PDF의 프로젝트 상대 경로.",
+          "minLength": 1
+        },
+        "base_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "마크업 기입 전 원본 이미지 또는 PDF의 프로젝트 상대 경로."
+        },
+        "after_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "피드백 반영 후 수정된 이미지 또는 PDF의 프로젝트 상대 경로."
+        },
+        "feedback_page": {
+          "type": "integer",
+          "description": "feedback_path가 PDF일 때 확인할 1-based 페이지 번호. · 기본값 1",
+          "default": 1,
+          "minimum": 1
+        },
+        "base_page": {
+          "type": "integer",
+          "description": "base_path가 PDF일 때 확인할 1-based 페이지 번호. · 기본값 1",
+          "default": 1,
+          "minimum": 1
+        },
+        "after_page": {
+          "type": "integer",
+          "description": "after_path가 PDF일 때 확인할 1-based 페이지 번호. · 기본값 1",
+          "default": 1,
+          "minimum": 1
+        },
+        "custom_boxes": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "minItems": 4,
+                "maxItems": 4,
+                "items": {
+                  "type": "number"
+                }
+              },
+              "minItems": 1,
+              "maxItems": 6
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "자동 추출 대신 직접 지정할 정규화 관심 영역 [x0, y0, x1, y1] 목록(최대 6개)."
+        }
+      },
+      "required": [
+        "feedback_path"
+      ],
+      "type": "object",
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "properties": {
+        "work_dir": {
+          "type": "string"
+        },
+        "markup_regions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "review_queue": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "usage": {
+          "type": "object",
+          "properties": {
+            "calls": {
+              "type": "integer"
+            },
+            "input_tokens": {
+              "type": "integer"
+            },
+            "output_tokens": {
+              "type": "integer"
+            },
+            "total_tokens": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "calls",
+            "input_tokens",
+            "output_tokens",
+            "total_tokens"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "error"
+          ]
+        },
+        "error_code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "field": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ]
+          }
+        }
+      },
+      "type": "object",
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "work_dir": {
+              "type": "string"
+            },
+            "markup_regions": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            },
+            "review_queue": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            },
+            "usage": {
+              "type": "object",
+              "properties": {
+                "calls": {
+                  "type": "integer"
+                },
+                "input_tokens": {
+                  "type": "integer"
+                },
+                "output_tokens": {
+                  "type": "integer"
+                },
+                "total_tokens": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "calls",
+                "input_tokens",
+                "output_tokens",
+                "total_tokens"
+              ]
+            }
+          },
+          "required": [
+            "work_dir",
+            "markup_regions",
+            "review_queue",
+            "usage"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "error"
+            },
+            "error_code": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            },
+            "field": {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ]
+              }
+            }
+          },
+          "required": [
+            "status",
+            "error_code",
+            "message"
+          ]
+        }
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": true
+    }
+  },
+  "judge_04-inspect_view": {
+    "name": "judge_04-inspect_view",
+    "inputSchema": {
+      "properties": {
+        "image_path": {
+          "type": "string",
+          "description": "검사할 뷰포트 이미지 또는 PDF 도면의 프로젝트 상대 경로.",
+          "minLength": 1
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "badge_pinpoint",
+            "plan_zones"
+          ],
+          "description": "번호 배지 객체 특정(\"badge_pinpoint\") 또는 평면 5분할 밀도·개구부 점검(\"plan_zones\"). · 기본값 \"plan_zones\"",
+          "default": "plan_zones"
+        },
+        "page": {
+          "type": "integer",
+          "description": "image_path가 PDF일 때 확인할 1-based 페이지 번호. · 기본값 1",
+          "default": 1,
+          "minimum": 1
+        },
+        "labels_legend": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "badge_pinpoint 모드에서 labels=true 캡처가 반환한 배지 범례 목록(각 항목에 label 번호와 guid 포함)."
+        },
+        "phenomenon": {
+          "type": "string",
+          "description": "badge_pinpoint 모드에서 탐색할 구체적 시각 결함 현상 설명. · 기본값 \"부재의 이중 겹침 얼룩(Z-fighting), 어긋난 돌출, 또는 개구부 가림\"",
+          "default": "부재의 이중 겹침 얼룩(Z-fighting), 어긋난 돌출, 또는 개구부 가림"
+        },
+        "include_benchmark": {
+          "type": "boolean",
+          "description": "plan_zones 모드에서 밀도 기준 이미지를 함께 첨부할지 여부. · 기본값 false",
+          "default": false
+        }
+      },
+      "required": [
+        "image_path"
+      ],
+      "type": "object",
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "properties": {
+        "work_dir": {
+          "type": "string"
+        },
+        "phenomenon": {
+          "type": "string"
+        },
+        "defect_present_probability": {
+          "type": "number"
+        },
+        "selected_option": {
+          "type": "string"
+        },
+        "selected_probability": {
+          "type": "number"
+        },
+        "matched_rhino_object": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": true
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "badge_legibility": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "ranked_candidates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "benchmark_included": {
+          "type": "boolean"
+        },
+        "sheet_metrics": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "zones": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "review_queue": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "usage": {
+          "type": "object",
+          "properties": {
+            "calls": {
+              "type": "integer"
+            },
+            "input_tokens": {
+              "type": "integer"
+            },
+            "output_tokens": {
+              "type": "integer"
+            },
+            "total_tokens": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "calls",
+            "input_tokens",
+            "output_tokens",
+            "total_tokens"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "error"
+          ]
+        },
+        "error_code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "field": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ]
+          }
+        }
+      },
+      "type": "object",
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "work_dir": {
+              "type": "string"
+            },
+            "phenomenon": {
+              "type": "string"
+            },
+            "defect_present_probability": {
+              "type": "number"
+            },
+            "selected_option": {
+              "type": "string"
+            },
+            "selected_probability": {
+              "type": "number"
+            },
+            "matched_rhino_object": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": true
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "badge_legibility": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "ranked_candidates": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            },
+            "benchmark_included": {
+              "type": "boolean"
+            },
+            "sheet_metrics": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "zones": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            },
+            "review_queue": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            },
+            "usage": {
+              "type": "object",
+              "properties": {
+                "calls": {
+                  "type": "integer"
+                },
+                "input_tokens": {
+                  "type": "integer"
+                },
+                "output_tokens": {
+                  "type": "integer"
+                },
+                "total_tokens": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "calls",
+                "input_tokens",
+                "output_tokens",
+                "total_tokens"
+              ]
+            }
+          },
+          "required": [
+            "work_dir",
+            "usage"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "error"
+            },
+            "error_code": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            },
+            "field": {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ]
+              }
+            }
+          },
+          "required": [
+            "status",
+            "error_code",
+            "message"
+          ]
+        }
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": true
+    }
+  },
+  "judge_05-audit_claims": {
+    "name": "judge_05-audit_claims",
+    "inputSchema": {
+      "properties": {
+        "plan_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "현재 프로젝트 .almond/scene.sqlite3에서 읽기 전용으로 검증할 Plan ID."
+        },
+        "version_no": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "검증할 Plan 회차 번호. 생략 시 활성 회차를 읽는다."
+        },
+        "pdf_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "제출 PDF의 프로젝트 상대 경로."
+        },
+        "inspected_pages": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "실제로 확대 확인을 완료한 1-based 페이지 목록."
+        },
+        "receipt_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "SHA-256 검수 영수증 JSON의 프로젝트 상대 경로."
+        },
+        "intersect_summary": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": true
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "intersect_01-find tool 결과 요약(intersections, unassessed_pairs, assessment 등)."
+        },
+        "layer_names": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "명명 규약(M::*, D::*, ASSETS::ASSETS) 준수 여부를 확인할 레이어 이름 목록."
+        },
+        "plotbox_check": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": {
+                "type": "number"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "도면 대 플롯박스 치수(drawing_width_m, drawing_height_m, plotbox_width_m, plotbox_height_m)."
+        },
+        "instructions_context": {
+          "type": "string",
+          "description": "사용자 지시 원문 및 맥락 텍스트. · 기본값 \"\"",
+          "default": ""
+        },
+        "candidate_items": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "지시 범위(수정·삭제·보존·참고용·보류)를 분류할 항목 사전(키: 항목 설명)."
+        },
+        "agent_report": {
+          "type": "string",
+          "description": "과장 보고 여부를 대조할 완료 보고 초안 텍스트. · 기본값 \"\"",
+          "default": ""
+        }
+      },
+      "type": "object",
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "local_only",
+            "live"
+          ]
+        },
+        "deterministic_facts": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "plan_record": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": true
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "model_answers": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "review_queue": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "usage": {
+          "type": "object",
+          "properties": {
+            "calls": {
+              "type": "integer"
+            },
+            "input_tokens": {
+              "type": "integer"
+            },
+            "output_tokens": {
+              "type": "integer"
+            },
+            "total_tokens": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "calls",
+            "input_tokens",
+            "output_tokens",
+            "total_tokens"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "error"
+          ]
+        },
+        "error_code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "field": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ]
+          }
+        }
+      },
+      "type": "object",
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "mode": {
+              "type": "string",
+              "enum": [
+                "local_only",
+                "live"
+              ]
+            },
+            "deterministic_facts": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "plan_record": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": true
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "model_answers": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "review_queue": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            },
+            "usage": {
+              "type": "object",
+              "properties": {
+                "calls": {
+                  "type": "integer"
+                },
+                "input_tokens": {
+                  "type": "integer"
+                },
+                "output_tokens": {
+                  "type": "integer"
+                },
+                "total_tokens": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "calls",
+                "input_tokens",
+                "output_tokens",
+                "total_tokens"
+              ]
+            }
+          },
+          "required": [
+            "mode",
+            "deterministic_facts",
+            "review_queue"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "error"
+            },
+            "error_code": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            },
+            "field": {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ]
+              }
+            }
+          },
+          "required": [
+            "status",
+            "error_code",
+            "message"
+          ]
+        }
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    }
+  },
   "context_04-get_project_info": {
     "name": "context_04-get_project_info",
     "inputSchema": {

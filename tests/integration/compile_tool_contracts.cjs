@@ -11,7 +11,7 @@ const CONNECTION_SCHEMA = path.join(ROOT, 'src/runtime/beyond/connection_id.sche
 // Preserve the published navigation order when a declaration changes owner.
 const TOPICS = [
   'connect', 'context', 'plan', 'script', 'inspect', 'model', 'intersect', 'research',
-  'diagram', 'analysis', 'scene', 'capture', 'view', 'grasshopper', 'drawing', 'asset',
+  'diagram', 'analysis', 'scene', 'capture', 'view', 'grasshopper', 'drawing', 'asset', 'judge',
 ];
 const CONSTRUCTION_SYSTEMS = path.join(ROOT, 'src', 'mcp', 'profiles', 'construction_system', 'manifest.json');
 const TS_IN_VSCODE = path.join('resources', 'app', 'extensions', 'node_modules',
@@ -284,6 +284,11 @@ function readTypes(name, code) {
 }
 
 function readDeclaration({name, description, code, constraints}) {
+  if (!/^[a-z]+_[0-9]{2}-[a-z0-9]+(?:_[a-z0-9]+)*$/.test(name) || name.length > 45) {
+    throw Error(
+      `Invalid public tool name "${name}": expected <category>_<NN>-<name> (<=45 chars, no "__" double-underscore or extra hyphens).`,
+    );
+  }
   const source = readTypes(name, code);
   const variables = source.statements.filter(s => ts.isVariableStatement(s));
   const declaration = variables[0]?.declarationList.declarations[0];
@@ -293,7 +298,7 @@ function readDeclaration({name, description, code, constraints}) {
   }
   const methods = declaration.type.members;
   if (methods.length !== 1 || !ts.isMethodSignature(methods[0]) ||
-      methods[0].name.text !== `mcp__rhino__${name.replace('-', '_')}`) {
+      methods[0].name.text !== `mcp__rhino__${name.replaceAll('-', '_')}`) {
     throw Error(`Unexpected tool method for ${name}.`);
   }
   const method = methods[0];

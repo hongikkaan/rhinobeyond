@@ -1,6 +1,6 @@
 # 현행 툴 선언
 
-이 문서는 공개 도구의 단일 원본이다. beyond는 도구 78개, RhinoTerminal은 연결 관리 도구 5개를 제외한 73개를 제공한다. RhinoTerminal은 현재 문서에 연결되어 있어 `connection_id`를 받지 않는다. 실제 두 경로의 스키마는 [런타임 선언 스냅샷](tests/integration/tool_catalogs.md)에서 확인한다. [원본 편집·생성 절차](tests/README.md#공개-선언-편집과-생성)를 따른다.
+이 문서는 공개 도구의 단일 원본이다. beyond는 도구 83개, RhinoTerminal은 연결 관리 도구 5개를 제외한 78개를 제공한다. RhinoTerminal은 현재 문서에 연결되어 있어 `connection_id`를 받지 않는다. 실제 두 경로의 스키마는 [런타임 선언 스냅샷](tests/integration/tool_catalogs.md)에서 확인한다. [원본 편집·생성 절차](tests/README.md#공개-선언-편집과-생성)를 따른다.
 
 `connection_id`는 `connect_02-session` 또는 `connect_03-start_session`에서 받는다. 이 인자를 받는 도구에는 다음 공통 입력 제약이 적용된다.
 
@@ -4068,4 +4068,239 @@ declare const tools: {
   "/tags/anyOf/0": {"maxItems": 32},
   "/tags/anyOf/0/items": {"pattern": "\\S", "maxLength": 80}
 }
+```
+
+## judge
+
+### judge_01-review
+
+OpenGateway `/v1/decisions` 엔드포인트(`sionic-ai/decider-4b` 또는 `sionic-ai/jev-omni`)에 구조화 질문(1~64개)과 선택적 프로젝트 상대 이미지(최대 8장)·프레임(최대 16장)을 전달해 평가한다. 표준 PDF·피드백·뷰포트·보고 감사는 전용 도구(`judge_02-inspect_pdf` ~ `judge_05-audit_claims` tool)를 우선 사용하고, 맞춤 국소 크롭이나 단일 현상 실험 질문이 필요할 때만 호출한다(평면 시트 전체 1장만으로 선 중첩 여부를 묻지 말 것). 반환 확률은 보조 신호이며 최종 시각 판정을 대체하지 않는다.
+
+```ts
+type JudgeError = {
+  status: "error";
+  error_code: string;
+  message: string;
+  field?: Array<string | Integer>;
+};
+
+type JudgeUsage = {
+  input_tokens: Integer;
+  output_tokens: Integer;
+  total_tokens: Integer;
+};
+
+type JudgeAggregateUsage = {
+  calls: Integer;
+  input_tokens: Integer;
+  output_tokens: Integer;
+  total_tokens: Integer;
+};
+
+type JudgeReviewResult =
+  | {
+      model: string;
+      answers: Record<string, unknown>;
+      usage: JudgeUsage;
+    }
+  | JudgeError;
+
+declare const tools: {
+  mcp__rhino__judge_01_review(args: {
+    connection_id: string;
+    // model("sionic-ai/decider-4b" | "sionic-ai/jev-omni"), state, questions(1..64), 선택적 images(프로젝트 상대경로 최대 8개)·videos(최대 1묶음 16프레임)를 담은 요청 객체.
+    request: Record<string, unknown>;
+  }): Promise<CallToolResult<JudgeReviewResult>>;
+};
+```
+
+### judge_02-inspect_pdf
+
+최종 출력된 제출 PDF의 용지 규격(A4 여부)·도면 바운딩박스 점유율·본문 암부 비율·SHA-256 해시를 로컬에서 결정론적으로 계측하고, 주 에이전트 이미지 컨텍스트를 소비하지 않고 우하단 축척 표기 및 문자 밀집 영역을 300dpi 벡터 클립으로 추출해 `sionic-ai/jev-omni`로 사전 판독한다. `previous_pdf_path`를 함께 지정하면 시트 추가·삭제로 페이지 번호가 밀린 경우에도 순서 보존 정렬로 대응 시트를 찾아 이전·현재 300dpi 차분 크롭 쌍의 벽체 소실·흑화 회귀를 점검한다. 확률값으로 자동 합격·불합격을 단정하지 않으며, `review_queue`에 오른 크롭 경로와 핵심 시트는 반드시 capture_05-zoom_image tool 및 이미지 읽기 도구로 직접 픽셀을 확인해야 한다(PDF 재출력 시 기존 `receipt_path` 영수증은 무효화됨).
+
+```ts
+type JudgePdfResult =
+  | {
+      work_dir: string;
+      deterministic_facts: Record<string, unknown>;
+      pages: Array<Record<string, unknown>>;
+      review_queue: Array<Record<string, unknown>>;
+      receipt: Record<string, unknown>;
+      version_comparison?: Record<string, unknown>;
+      usage: JudgeAggregateUsage;
+    }
+  | JudgeError;
+
+declare const tools: {
+  mcp__rhino__judge_02_inspect_pdf(args: {
+    connection_id: string;
+    // 검수할 제출 PDF의 프로젝트 상대 경로.
+    pdf_path: string;
+    // 이전 회차와 회귀 비교할 제출 PDF의 프로젝트 상대 경로.
+    previous_pdf_path?: string | null;
+    // 검사할 1-based 페이지 번호 목록. 생략 시 전체 페이지를 검사한다.
+    pages?: Integer[] | null;
+    // 에이전트가 실제로 확대 확인을 마친 1-based 페이지 번호 목록(미검수 페이지 대조용).
+    inspected_pages?: Integer[] | null;
+    // SHA-256 검수 영수증 JSON의 프로젝트 상대 경로.
+    receipt_path?: string | null;
+    // true이고 receipt_path가 지정되면 현재 PDF 해시와 검사 범위를 영수증 파일에 기록한다. · 기본값 false
+    write_receipt?: boolean;
+    // true면 레이아웃 기준 시트 이미지를 함께 첨부한다(비교 편향 방지를 위해 기본 비활성). · 기본값 false
+    include_benchmark?: boolean;
+  }): Promise<CallToolResult<JudgePdfResult>>;
+};
+```
+
+**입력 제약**
+
+```json
+{
+  "/pdf_path": {"minLength": 1},
+  "/pages/anyOf/0": {"minItems": 1, "maxItems": 64},
+  "/pages/anyOf/0/items": {"minimum": 1}
+}
+```
+
+### judge_03-audit_feedback
+
+피드백 마크업 이미지(PNG/JPG/WebP) 또는 PDF에서 채도(빨강·파랑·주황) 및 원본 대비 픽셀 차분을 클러스터링해 마크업 관심 영역(ROI 최대 6곳)을 누락 없이 추출하고, 기호 성격(삭제 X·긍정 유지·수정 지시·질문)과 손글씨 판독 가능성을 사전 분류한다. `after_path`를 함께 전달하면 동일 좌표의 수정 후 도면 크롭과 1:1 비교해 미반영 의심 항목을 `review_queue`로 반환한다. 모호 판정(`ambiguous_handwriting_or_target`) 또는 미반영 의심 크롭은 capture_05-zoom_image tool 및 이미지 읽기 도구로 직접 열며, 크롭 포함 2회 판독 불가 시 추측 수정 없이 중단·재요청한다.
+
+```ts
+type JudgeFeedbackResult =
+  | {
+      work_dir: string;
+      markup_regions: Array<Record<string, unknown>>;
+      review_queue: Array<Record<string, unknown>>;
+      usage: JudgeAggregateUsage;
+    }
+  | JudgeError;
+
+declare const tools: {
+  mcp__rhino__judge_03_audit_feedback(args: {
+    connection_id: string;
+    // 피드백 마크업이 표시된 이미지 또는 PDF의 프로젝트 상대 경로.
+    feedback_path: string;
+    // 마크업 기입 전 원본 이미지 또는 PDF의 프로젝트 상대 경로.
+    base_path?: string | null;
+    // 피드백 반영 후 수정된 이미지 또는 PDF의 프로젝트 상대 경로.
+    after_path?: string | null;
+    // feedback_path가 PDF일 때 확인할 1-based 페이지 번호. · 기본값 1
+    feedback_page?: Integer;
+    // base_path가 PDF일 때 확인할 1-based 페이지 번호. · 기본값 1
+    base_page?: Integer;
+    // after_path가 PDF일 때 확인할 1-based 페이지 번호. · 기본값 1
+    after_page?: Integer;
+    // 자동 추출 대신 직접 지정할 정규화 관심 영역 [x0, y0, x1, y1] 목록(최대 6개).
+    custom_boxes?: Array<[number, number, number, number]> | null;
+  }): Promise<CallToolResult<JudgeFeedbackResult>>;
+};
+```
+
+**입력 제약**
+
+```json
+{
+  "/feedback_path": {"minLength": 1},
+  "/feedback_page": {"minimum": 1},
+  "/base_page": {"minimum": 1},
+  "/after_page": {"minimum": 1},
+  "/custom_boxes/anyOf/0": {"minItems": 1, "maxItems": 6}
+}
+```
+
+### judge_04-inspect_view
+
+뷰포트 캡처 또는 평면 시트를 국소 사전 평가한다. `mode="badge_pinpoint"`는 capture_03-current_view tool 또는 capture_04-defined_view tool에서 `labels=true`로 촬영한 이미지와 `labels_legend`를 받아 시각적 결함이 관찰되는 번호 배지와 대응 Rhino 객체 GUID 후보를 순위화한다(capture_02-inspection tool은 `labels=true` 미지원). `mode="plan_zones"`는 평면 활성 영역을 5개 국소 구역(`nw`, `ne`, `sw`, `se`, `core`)으로 분할해 미구획 데드 스페이스·가구 도장 과밀·출입문 누락·회전 간섭 후보를 짚는다. 최종 구축·설계 판단은 반환된 GUID·구역 크롭을 주 에이전트가 모델과 픽셀에서 직접 확인해 확정한다.
+
+```ts
+type JudgeViewResult =
+  | {
+      work_dir: string;
+      phenomenon?: string;
+      defect_present_probability?: number;
+      selected_option?: string;
+      selected_probability?: number;
+      matched_rhino_object?: Record<string, unknown> | null;
+      badge_legibility?: Record<string, unknown>;
+      ranked_candidates?: Array<Record<string, unknown>>;
+      benchmark_included?: boolean;
+      sheet_metrics?: Record<string, unknown>;
+      zones?: Array<Record<string, unknown>>;
+      review_queue?: Array<Record<string, unknown>>;
+      usage: JudgeAggregateUsage;
+    }
+  | JudgeError;
+
+declare const tools: {
+  mcp__rhino__judge_04_inspect_view(args: {
+    connection_id: string;
+    // 검사할 뷰포트 이미지 또는 PDF 도면의 프로젝트 상대 경로.
+    image_path: string;
+    // 번호 배지 객체 특정("badge_pinpoint") 또는 평면 5분할 밀도·개구부 점검("plan_zones"). · 기본값 "plan_zones"
+    mode?: "badge_pinpoint" | "plan_zones";
+    // image_path가 PDF일 때 확인할 1-based 페이지 번호. · 기본값 1
+    page?: Integer;
+    // badge_pinpoint 모드에서 labels=true 캡처가 반환한 배지 범례 목록(각 항목에 label 번호와 guid 포함).
+    labels_legend?: Array<Record<string, unknown>> | null;
+    // badge_pinpoint 모드에서 탐색할 구체적 시각 결함 현상 설명. · 기본값 "부재의 이중 겹침 얼룩(Z-fighting), 어긋난 돌출, 또는 개구부 가림"
+    phenomenon?: string;
+    // plan_zones 모드에서 밀도 기준 이미지를 함께 첨부할지 여부. · 기본값 false
+    include_benchmark?: boolean;
+  }): Promise<CallToolResult<JudgeViewResult>>;
+};
+```
+
+**입력 제약**
+
+```json
+{
+  "/image_path": {"minLength": 1},
+  "/page": {"minimum": 1}
+}
+```
+
+### judge_05-audit_claims
+
+완료 보고 직전 또는 다중 지시 수령 시 현재 프로젝트 `.almond/scene.sqlite3`의 읽기 전용 Plan 기록(`output_refs` 실존·`.3dm` 혼입·`takeaways` 성격), 최종 제출 PDF의 SHA-256 영수증 일치 및 미검수 페이지, intersect_01-find tool의 미판정 쌍(`unassessed_pairs`), 레이어 명명 규약(`M::*`, `D::*`, `ASSETS::ASSETS`), 플롯박스 초과 치수를 결정론적으로 대조하고, 텍스트 입력(`plan_id`/`candidate_items`/`agent_report`)이 있으면 `sionic-ai/decider-4b`로 지시 항목별 적용 범위와 과장 보고 여부를 교차 감사한다.
+
+```ts
+type JudgeClaimsResult =
+  | {
+      mode: "local_only" | "live";
+      deterministic_facts: Record<string, unknown>;
+      plan_record?: Record<string, unknown> | null;
+      model_answers?: Record<string, unknown>;
+      review_queue: Array<Record<string, unknown>>;
+      usage?: JudgeAggregateUsage;
+    }
+  | JudgeError;
+
+declare const tools: {
+  mcp__rhino__judge_05_audit_claims(args: {
+    connection_id: string;
+    // 현재 프로젝트 .almond/scene.sqlite3에서 읽기 전용으로 검증할 Plan ID.
+    plan_id?: string | null;
+    // 검증할 Plan 회차 번호. 생략 시 활성 회차를 읽는다.
+    version_no?: Integer | null;
+    // 제출 PDF의 프로젝트 상대 경로.
+    pdf_path?: string | null;
+    // 실제로 확대 확인을 완료한 1-based 페이지 목록.
+    inspected_pages?: Integer[] | null;
+    // SHA-256 검수 영수증 JSON의 프로젝트 상대 경로.
+    receipt_path?: string | null;
+    // intersect_01-find tool 결과 요약(intersections, unassessed_pairs, assessment 등).
+    intersect_summary?: Record<string, unknown> | null;
+    // 명명 규약(M::*, D::*, ASSETS::ASSETS) 준수 여부를 확인할 레이어 이름 목록.
+    layer_names?: string[] | null;
+    // 도면 대 플롯박스 치수(drawing_width_m, drawing_height_m, plotbox_width_m, plotbox_height_m).
+    plotbox_check?: Record<string, number> | null;
+    // 사용자 지시 원문 및 맥락 텍스트. · 기본값 ""
+    instructions_context?: string;
+    // 지시 범위(수정·삭제·보존·참고용·보류)를 분류할 항목 사전(키: 항목 설명).
+    candidate_items?: Record<string, string> | null;
+    // 과장 보고 여부를 대조할 완료 보고 초안 텍스트. · 기본값 ""
+    agent_report?: string;
+  }): Promise<CallToolResult<JudgeClaimsResult>>;
+};
 ```

@@ -329,14 +329,16 @@ def test_dashboard_plan_outline_includes_children_and_versions(tmp_path):
     store = AlmondStore(db_path)
     store.upsert_project_file("Lower.3dm")
     root_id = store.create_plan(title="Grand Stair", goal="Overall", file_name=["Lower.3dm"])["plan_id"]
-    child_id = store.create_plan(title="1F Entry", goal="Entry", parent_plan=[root_id])["plan_id"]
-    grandchild_id = store.create_plan(title="1F Vestibule", goal="Vestibule", parent_plan=[child_id])["plan_id"]
+    child_id = store.create_plan(title="1F Entry", goal="Entry", parent_plan=[root_id], file_name=["Lower.3dm"])["plan_id"]
+    grandchild_id = store.create_plan(
+        title="1F Vestibule", goal="Vestibule", parent_plan=[child_id], file_name=["Lower.3dm"]
+    )["plan_id"]
+    store.create_plan(title="Unassigned", goal="No file", parent_plan=[root_id])
 
     dashboard = Database(db_path)
     opts = dashboard.domain_options(file="Lower.3dm")
     outline = {item["id"]: item for item in opts["plan_outline"]["items"]}
-    # Filtering by Lower.3dm matches root_id and must include its descendants too.
-    assert {root_id, child_id, grandchild_id} <= set(outline)
+    assert {root_id, child_id, grandchild_id} == set(outline)
     assert outline[root_id]["version_no"] == 1
     assert outline[root_id]["child_count"] == 1
     assert outline[child_id]["parents"] == [root_id]

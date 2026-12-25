@@ -39,6 +39,7 @@ FEATURE_MODULES = (
     "almond_mcp.scene.tools",
     "almond_mcp.analysis.reports",
     "almond_mcp.analysis.tools",
+    "almond_mcp.judge.tools",
 )
 
 
@@ -89,6 +90,8 @@ def inspect_declarations(sources: tuple[Path, ...], *,
                 continue
             decorator = _public_tool_decorator(node)
             name = ast.literal_eval(decorator.args[1])
+            if not isinstance(name, str) or "__" in name or len(name) > 45:
+                raise ValueError(f"Invalid public tool name (no '__' and <=45 chars required): {name}")
             if name in names:
                 raise ValueError(f"Duplicate public tool name: {name}")
             names.add(name)
