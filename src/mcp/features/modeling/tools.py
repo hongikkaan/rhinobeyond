@@ -1,15 +1,14 @@
 """Modeling policy, script execution, setup and material tools."""
-from almond_mcp.tool_response import error_payload
+from almond_mcp.tool_response import error_payload, mcp_error_result
 from almond_mcp.query_output import query_output, validate_field_groups
 from almond_mcp.features.modeling.output import GROUPS, project
 from almond_mcp.instruction_text import tool_instruction, read_instruction
 from almond_mcp.managed_paths import bound_model_path
-from pydantic import StrictBool
+from pydantic import StrictBool, StrictFloat, StrictInt
 import json
-import socket
 import uuid
 
-from almond_mcp.features.modeling import modeling_policy, modeling_setup
+from almond_mcp.features.modeling import face_edit, modeling_policy, modeling_setup
 
 
 def register(mcp, context):
@@ -24,17 +23,53 @@ def register(mcp, context):
 
     @mcp.tool()
     @tool_instruction(__file__, 'execute_rhino_script')
-    def execute_rhino_script(script: str) -> str:
-        payload = json.dumps({"type": "execute", "script": script}).encode('utf-8')
+    def execute_rhino_script(script: str, language: str = "python",
+                             timeout_seconds: StrictInt = 60) -> str:
+        if not isinstance(script, str) or not script.strip():
+            return json.dumps(error_payload("script must be nonempty source or a command.",
+                                            error_code="invalid_arguments"))
+        if not isinstance(language, str) or language not in {"csharp", "python", "python2", "csharp-script", "command"}:
+            return json.dumps(error_payload(
+                "language must be csharp, python, python2, csharp-script or command.",
+                error_code="invalid_arguments"))
+        if type(timeout_seconds) is not int or not 1 <= timeout_seconds <= 600:
+            return json.dumps(error_payload("timeout_seconds must be an integer from 1 to 600.",
+                                            error_code="invalid_arguments"))
+        execute = getattr(context, "_execute_rhinocode", None)
+        if execute is None:
+            return json.dumps({**error_payload(
+                "RhinoCode execution requires a bound Almond runtime and StartScriptServer in its Rhino.",
+                error_code="rhinocode_unavailable"), "mutation_state": "not_started"})
+        # All public source runs in ScriptEditor. Private native recipes use
+        # their own sender and are not callers of this public tool.
+        return json.dumps(execute(script, "csharp-script" if language == "csharp" else language,
+                                  timeout_seconds), ensure_ascii=False)
 
+
+    @mcp.tool()
+    @mcp_error_result
+    @tool_instruction(__file__, 'edit_planar_face')
+    def edit_planar_face(object_id: str, face_index: StrictInt, expected_geometry_crc: StrictInt,
+                         translation: list[StrictFloat | StrictInt], expected_model_path: str = "") -> str:
         try:
-            return context._send_and_receive(payload)
-        except socket.timeout:
-            return json.dumps(error_payload("Rhino bridge timed out (>60s)."))
-        except ConnectionRefusedError:
-            return json.dumps(error_payload("Connection refused. Is the RhinoAlmondBridge plugin loaded in Rhino?"))
-        except Exception as e:
-            return json.dumps(error_payload(f"Bridge error: {e}"))
+            payload = face_edit.request(object_id, face_index, expected_geometry_crc, translation,
+                                        bound_model_path(expected_model_path))
+        except (ValueError, TypeError, OverflowError) as exc:
+            return json.dumps({**error_payload(str(exc), error_code="invalid_arguments"),
+                               "mutation_state": "not_started"})
+        return json.dumps(face_edit.dispatch(payload, context._send_and_receive), ensure_ascii=False)
+
+
+    @mcp.tool()
+    @mcp_error_result
+    @tool_instruction(__file__, 'edit_planar_faces')
+    def edit_planar_faces(edits: list[dict], expected_model_path: str = "") -> str:
+        try:
+            payload = face_edit.batch_request(edits, bound_model_path(expected_model_path))
+        except (ValueError, TypeError, OverflowError) as exc:
+            return json.dumps({**error_payload(str(exc), error_code="invalid_arguments"),
+                               "mutation_state": "not_started"})
+        return json.dumps(face_edit.dispatch(payload, context._send_and_receive, batch=True), ensure_ascii=False)
 
 
     @mcp.tool(annotations={"destructiveHint": False})
@@ -70,21 +105,13 @@ def register(mcp, context):
 
     @mcp.tool()
     @tool_instruction(__file__, 'setup_modeling')
-    def setup_modeling(operation: str, overwrite: bool | None = None) -> str:
-        if operation not in ("materials", "layers"):
-            return json.dumps(error_payload("operation must be materials or layers"))
-        if overwrite is not None and type(overwrite) is not bool:
-            return json.dumps(error_payload("overwrite must be true, false or null"))
-        if operation == "layers" and overwrite is not None:
-            return json.dumps(error_payload("overwrite applies only to materials"))
+    def setup_modeling(overwrite: StrictBool) -> str:
         try:
-            code = modeling_setup.setup_script(operation, context.material_library, context.construction_library, overwrite)
+            code = modeling_setup.setup_script(context.material_library, context.construction_library, overwrite)
         except (KeyError, ValueError, IndexError, TypeError) as exc:
             return json.dumps({"status": "error", "mutation_state": "not_started", "message": str(exc)})
-        result = modeling_setup.dispatch(code, context._send_and_receive, timeout=600.0)
-        if result.get("status") == "success" and (result.get("result_error") or not isinstance(result.get("result"), dict)):
-            result.update(mutation_state="unknown", message=read_instruction(__file__, 'response-750'))
-        return json.dumps(result)
+        result = modeling_setup.dispatch(code, context._send_and_receive, timeout=600.0, require_setup=True)
+        return json.dumps(modeling_setup.setup_result(result), ensure_ascii=False)
 
 
     @mcp.tool()
@@ -216,6 +243,8 @@ def register(mcp, context):
     return {
         "get_modeling_policy": get_modeling_policy,
         "execute_rhino_script": execute_rhino_script,
+        "edit_planar_face": edit_planar_face,
+        "edit_planar_faces": edit_planar_faces,
         "save_rhino_document": save_rhino_document,
         "setup_modeling": setup_modeling,
         "list_materials": list_materials,

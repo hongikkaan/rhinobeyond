@@ -7,12 +7,12 @@ from pathlib import Path
 
 
 class ConstructionLibrary:
-    """Curated construction-system guidance (asset/constructions/Constructionfiles/manifest.json).
+    """Curated construction-system guidance (src/mcp/profiles/construction_system/manifest.json).
 
     Parameters distilled from Ching, Building Construction Illustrated
     (4th ed.): span ranges, depth rules of thumb, member spacing, and
     assembly notes per construction system, keyed to validate_structure's
-    structure_type/material vocabulary and to asset/constructions/Materialfiles material_ids."""
+    structure_type/material vocabulary and to src/mcp/profiles/material material_ids."""
 
     REQUIRED = ("system_id", "name", "category", "structural_material",
                 "structure_types", "span_range_m")
@@ -137,9 +137,8 @@ class HistoryLibrary:
     """Curated architectural typology narratives (asset/history/Historyfiles/manifest.json).
 
     Distilled from Ching, Jarzombek & Prakash, A Global History of
-    Architecture. NARRATION ONLY: entries feed project storytelling and
-    typology context; they never drive geometry, sizing, or structural
-    decisions - those belong to the construction library."""
+    Architecture. Entries provide historical and typological context,
+    not project-specific dimensions, loads or structural capacity."""
 
     REQUIRED = ("typology_id", "name", "era", "narrative", "gha_ref")
 

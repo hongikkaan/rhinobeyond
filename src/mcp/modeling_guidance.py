@@ -1,87 +1,93 @@
-"""Versioned, package-local modeling guidance; no server, model or store imports."""
+"""Read BASIC and optional bundled scripting references, not tool descriptions."""
 from copy import deepcopy
 from functools import lru_cache
+import ast
 import hashlib
 import json
 from pathlib import Path
-import re
-
+from almond_mcp.instruction_text import public_tool_name
 
 PACKAGE = Path(__file__).resolve().parent
-BUNDLE = PACKAGE / "modeling_guides"
+BASIC_GUIDE = PACKAGE / "BASIC-INSTRUCTIONS.md"
+SCRIPTING_SKILL = PACKAGE / "features/modeling/rhino3d-scripts"
 
 
 def _read_content(path: Path) -> bytes:
     raw = path.read_bytes()
-    if path.suffix != ".png":
-        raw = raw.decode("utf-8-sig").replace("\r\n", "\n").encode("utf-8")
-    return raw
+    return raw if path.suffix == ".png" else raw.decode("utf-8-sig").replace("\r\n", "\n").encode("utf-8")
 
 
 def content_digest(path: Path) -> str:
     return hashlib.sha256(_read_content(path)).hexdigest()
 
 
+def _tool_sources() -> list[Path]:
+    sources = list((PACKAGE / "features").glob("*/tools.py"))
+    runtime = PACKAGE / "runtime/mcp_server.py"
+    # The standalone wheel excludes the checkout's execution runtime.
+    if runtime.is_file():
+        sources.append(runtime)
+    return sorted(sources)
+
+
 def source_files() -> list[Path]:
-    """All shipped guide files, including additions, participate in session identity."""
-    return sorted(path for path in BUNDLE.rglob("*") if path.is_file())
+    # Tool sources provide names only. Descriptions are delivered by tools/list.
+    return sorted([BASIC_GUIDE, *_tool_sources(),
+                   *(p for p in SCRIPTING_SKILL.rglob("*") if p.is_file())])
 
 
 @lru_cache(maxsize=1)
 def _snapshot() -> dict:
-    manifest = json.loads((BUNDLE / "manifest.json").read_text(encoding="utf-8"))
-    version = manifest.pop("guide_version")
-    encoded = json.dumps(manifest, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    if manifest.get("format") != 1 or hashlib.sha256(encoded).hexdigest() != version:
-        raise ValueError("Modeling guide manifest is inconsistent; install a matching package.")
-    files = {}
-    for name, expected in manifest["files"].items():
-        if not re.fullmatch(r"(?:[a-z][a-z0-9-]*\.md|assets/[a-z][a-z0-9-]*\.png)", name):
-            raise ValueError("Invalid modeling guide package path.")
-        path = BUNDLE / name
-        raw = _read_content(path)
-        if hashlib.sha256(raw).hexdigest() != expected:
-            raise ValueError(f"Modeling guide {name} changed; install a matching package and start a new session.")
-        files[name] = raw if name.endswith(".png") else raw.decode("utf-8")
-    instructions = {}
-    for key, filename in (("startup", "FUNDAMENTAL-INSTRUCTIONS.md"),
-                          ("model_context", "MODEL-CONTEXT-INSTRUCTIONS.md")):
-        raw = _read_content(PACKAGE / filename)
-        if hashlib.sha256(raw).hexdigest() != manifest[f"{key}_sha256"]:
-            raise ValueError(f"Modeling {key} guidance changed; rebuild the guide bundle and start a new session.")
-        instructions[key] = raw.decode("utf-8").strip()
-    return {**manifest, "guide_version": version, "content": files, **instructions}
+    inventory = source_files()
+    raw = {p: _read_content(p) for p in inventory}
+
+    def reference(path: Path) -> dict:
+        return {"path": "src/mcp/" + path.relative_to(PACKAGE).as_posix(),
+                "sha256": hashlib.sha256(raw[path]).hexdigest()}
+
+    tools = set()
+    for path in _tool_sources():
+        for node in ast.walk(ast.parse(raw[path].decode("utf-8"))):
+            if not isinstance(node, ast.FunctionDef) or not any(
+                isinstance(d, ast.Call) and isinstance(d.func, ast.Attribute)
+                and isinstance(d.func.value, ast.Name) and d.func.value.id == "mcp"
+                and d.func.attr == "tool" for d in node.decorator_list
+            ):
+                continue
+            name = public_tool_name(node)
+            if name in tools:
+                raise ValueError(f"Duplicate public tool name: {name}")
+            tools.add(name)
+    skill_files = [SCRIPTING_SKILL / "INTEGRATION.md", SCRIPTING_SKILL / "SKILL.md",
+                   *sorted((SCRIPTING_SKILL / "references").glob("*.md"))]
+    scripting_skill = {
+        "name": "rhino3d-scripts",
+        "sources": [{**reference(p), "text": raw[p].decode("utf-8")} for p in skill_files],
+    }
+    if inventory != source_files() or any(_read_content(p) != value for p, value in raw.items()):
+        raise RuntimeError("Guide source changed while reading; start a new session.")
+    identity = {p.relative_to(PACKAGE).as_posix(): hashlib.sha256(value).hexdigest() for p, value in raw.items()}
+    version = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+    return {"tools": sorted(tools), "guide_version": version,
+            "basic": raw[BASIC_GUIDE].decode("utf-8").strip(), "basic_refs": [reference(BASIC_GUIDE)],
+            "scripting_skill": scripting_skill, "scripting_refs": [reference(p) for p in skill_files]}
 
 
 def startup_instructions() -> str:
     snapshot = _snapshot()
-    topics = "\n".join(f"- {item['id']}: {item['summary']}" for item in snapshot["topics"])
-    return (snapshot["startup"] + f"\n\nGuide topics (guide_version={snapshot['guide_version']}):\n" + topics)
+    return ('Almond inspects and edits Rhino architecture and drawings. On first use, call '
+            'get_modeling_guide() to read BASIC-INSTRUCTIONS.md. '
+            f'guide_version={snapshot["guide_version"]}')
 
 
-def project_instructions() -> str:
+def read_guide(include_scripting: bool = False) -> dict:
+    if type(include_scripting) is not bool:
+        raise ValueError("include_scripting must be a boolean.")
     snapshot = _snapshot()
-    return startup_instructions() + "\n\n" + snapshot["model_context"]
-
-
-def tool_guidance(name: str) -> str:
-    return _snapshot()["tool_hints"].get(name, "")
-
-
-def read_guide(topic: str = "index", include_images: bool = False) -> tuple[dict, list[bytes]]:
-    """Return a bounded allowlisted topic and optional original images from one snapshot."""
-    snapshot = _snapshot()
-    result = {"status": "success", "guide_version": snapshot["guide_version"], "topic_id": topic}
-    if topic == "index":
-        result["topics"] = [{key: item[key] for key in ("id", "title", "summary", "when_to_read")}
-                            for item in snapshot["topics"]]
-        return result, []
-    entry = next((item for item in snapshot["topics"] if item["id"] == topic), None)
-    if entry is None:
-        raise ValueError("Unknown modeling guide topic. Call get_modeling_guide(topic='index') for available topics.")
-    result.update({key: deepcopy(entry[key]) for key in ("title", "related_tools", "source_refs")})
-    result["text"] = snapshot["content"][entry["file"]]
-    result["images_available"] = deepcopy(entry["images"])
-    images = [snapshot["content"][item["file"]] for item in entry["images"]] if include_images else []
-    result["images_included"] = len(images)
-    return result, images
+    result = {"status": "success", "guide_version": snapshot["guide_version"],
+              "text": snapshot["basic"], "source_refs": deepcopy(snapshot["basic_refs"]),
+              "tools": list(snapshot["tools"])}
+    if include_scripting:
+        result["scripting_skill"] = deepcopy(snapshot["scripting_skill"])
+        result["source_refs"].extend(deepcopy(snapshot["scripting_refs"]))
+    return result

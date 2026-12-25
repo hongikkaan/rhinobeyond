@@ -8,6 +8,7 @@ import uuid
 from typing import Any
 
 from almond_mcp.store_common import _utc_now, _json, _decode
+from almond_mcp.features.planning.updates import StringListPatch, PlanningUpdate, apply_list_patch
 
 
 class PlanningStore:
@@ -26,10 +27,11 @@ class PlanningStore:
                 updated_at TEXT NOT NULL
             )
         """)
+        from almond_mcp.features.planning.schema import initialize_workflow
+        initialize_workflow(connection)
         additions = {
-            "generation_phases": {"file_name": "TEXT NOT NULL DEFAULT ''"},
-            "scenes": {"file_name": "TEXT NOT NULL DEFAULT ''"},
             "generation_plans": {
+                "title": "TEXT NOT NULL DEFAULT ''",
                 "phase_id": "TEXT REFERENCES generation_phases(phase_id) ON DELETE RESTRICT",
                 "revision": "INTEGER NOT NULL DEFAULT 0",
                 "depends_on_json": "TEXT NOT NULL DEFAULT '[]'",
@@ -39,16 +41,26 @@ class PlanningStore:
             "generation_plan_steps": {
                 "component_refs_set": "INTEGER NOT NULL DEFAULT 0 CHECK(component_refs_set IN (0, 1))",
             },
+            "generation_phases": {
+                "depends_on_json": "TEXT NOT NULL DEFAULT '[]'",
+            },
         }
         for table, columns in additions.items():
             present = {row["name"] for row in connection.execute(f"PRAGMA table_info({table})")}
             for column, declaration in columns.items():
                 if column not in present:
                     connection.execute(f"ALTER TABLE {table} ADD COLUMN {column} {declaration}")
+                    if column == 'component_refs_set':
+                        connection.execute('''UPDATE generation_plan_steps SET component_refs_set=1
+                            WHERE EXISTS(SELECT 1 FROM generation_step_ontological r
+                            WHERE r.plan_id=generation_plan_steps.plan_id AND r.step_id=generation_plan_steps.step_id)''')
+        from almond_mcp.features.components.semantic_schema import initialize_file_relations
+        initialize_file_relations(self, connection)
+        from almond_mcp.features.planning.schema import initialize_minute_timestamps
+        initialize_minute_timestamps(connection)
         connection.execute("CREATE UNIQUE INDEX IF NOT EXISTS plan_artifact_folder ON generation_plans(artifact_dir COLLATE NOCASE) WHERE artifact_dir <> ''")
         for table, field, target in (
             ("generation_plan_scenes", "scene_id", "scenes"),
-            ("generation_plan_components", "component_id", "components"),
         ):
             connection.execute(f"""
                 CREATE TABLE IF NOT EXISTS {table} (
@@ -59,18 +71,6 @@ class PlanningStore:
                     UNIQUE (plan_id, position)
                 )
             """)
-        connection.execute("""
-            CREATE TABLE IF NOT EXISTS generation_step_components (
-                plan_id TEXT NOT NULL,
-                step_id TEXT NOT NULL,
-                component_id TEXT NOT NULL REFERENCES components(component_id) ON DELETE RESTRICT,
-                position INTEGER NOT NULL,
-                PRIMARY KEY (plan_id, step_id, component_id),
-                UNIQUE (plan_id, step_id, position),
-                FOREIGN KEY (plan_id, step_id)
-                    REFERENCES generation_plan_steps(plan_id, step_id) ON DELETE CASCADE
-            )
-        """)
         connection.execute("""
             CREATE TABLE IF NOT EXISTS generation_plan_revisions (
                 plan_id TEXT NOT NULL REFERENCES generation_plans(plan_id) ON DELETE CASCADE,
@@ -98,12 +98,21 @@ class PlanningStore:
                     (plan_id, revision, operation, snapshot_json, created_at)
                 VALUES (?, ?, 'migration_baseline', ?, ?)
             """, (row["plan_id"], snapshot["revision"], _json(snapshot), _utc_now()))
+        from almond_mcp.features.planning.schema import initialize_planning_details
+        initialize_planning_details(self, connection)
 
     @staticmethod
     def _generation_text(value: str, field: str, *, allow_empty: bool = False) -> str:
         if not isinstance(value, str) or (not allow_empty and not value.strip()):
             raise ValueError(f"{field} must be a {'string' if allow_empty else 'nonempty string'}.")
         return value.strip()
+
+    @staticmethod
+    def _generation_status(value):
+        from almond_mcp.features.planning.schema import STATUSES
+        if not isinstance(value, str) or value.strip().lower() not in STATUSES:
+            raise ValueError('Unsupported workflow status.')
+        return value.strip().lower()
 
     @staticmethod
     def _generation_refs(values: list[str], field: str) -> list[str]:
@@ -114,11 +123,9 @@ class PlanningStore:
         return list(dict.fromkeys(value.strip() for value in values))
 
     @staticmethod
-    def _related_ids(values: list[str]) -> list[str]:
-        # These are free references, not an execution graph or foreign keys.
-        if not isinstance(values, list) or any(not isinstance(value, str) for value in values):
-            raise ValueError("depends_on must be an array of strings, not a comma-separated string.")
-        return list(values)
+    def _related_ids(values: list[str], kind: str = "plan") -> list[str]:
+        from almond_mcp.features.planning.schema import same_kind_ids
+        return same_kind_ids(values, kind)
 
     @staticmethod
     def _generation_limit(limit: int) -> int:
@@ -144,7 +151,7 @@ class PlanningStore:
                 raise KeyError(f"Unknown scene_id: {scene_id}")
         for component_id in component_ids:
             row = connection.execute(
-                "SELECT model_path FROM components WHERE component_id = ?", (component_id,)
+                "SELECT model_path FROM _component_records WHERE component_id = ?", (component_id,)
             ).fetchone()
             if not row:
                 raise KeyError(f"Unknown component_id: {component_id}")
@@ -159,7 +166,7 @@ class PlanningStore:
         component_ids = self._canonical_component_refs(connection, component_ids)
         for table, field, values in (
             ("generation_plan_scenes", "scene_id", scene_ids),
-            ("generation_plan_components", "component_id", component_ids),
+            ("generation_plan_ontological", "ontological_id", component_ids),
         ):
             connection.execute(f"DELETE FROM {table} WHERE plan_id = ?", (plan_id,))
             connection.executemany(
@@ -170,27 +177,35 @@ class PlanningStore:
     @staticmethod
     def _read_generation_phase(connection, phase_id) -> dict[str, Any] | None:
         row = connection.execute(
-            "SELECT * FROM generation_phases WHERE phase_id = ?", (phase_id,)
+            "SELECT * FROM _phase_records WHERE phase_id = ?", (phase_id,)
         ).fetchone()
         if not row:
             return None
         result = dict(row)
+        result["depends_on"] = _decode(result.pop("depends_on_json"), [])
         result["plan_count"] = connection.execute(
             "SELECT COUNT(*) FROM generation_plans WHERE phase_id = ?", (phase_id,)
         ).fetchone()[0]
+        from almond_mcp.features.planning.schema import default_plan_title
+        result["plan_titles"] = [row["title"] or default_plan_title(row["goal"]) for row in connection.execute(
+            "SELECT title,goal FROM generation_plans WHERE phase_id=? ORDER BY created_at,plan_id", (phase_id,))]
         return result
 
-    def create_phase(self, name: str, description: str = "", file_name: str = "") -> dict[str, Any]:
+    def create_phase(self, name: str, description: str = "", file_name: str = "", project_file_id: str | None = None,
+                     status: str = "pending", depends_on: list[str] | None = None) -> dict[str, Any]:
         name = self._generation_text(name, "name")
         description = self._generation_text(description, "description", allow_empty=True)
         file_name = self._generation_text(file_name, "file_name", allow_empty=True)
+        status = self._generation_status(status)
+        depends_on = self._related_ids([] if depends_on is None else depends_on, "phase")
         phase_id = f"phase_{uuid.uuid4().hex[:12]}"
         now = _utc_now()
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
+            file_id = self._project_file_reference(connection,file_name,project_file_id)
             connection.execute(
-                "INSERT INTO generation_phases(phase_id, name, description, created_at, updated_at, file_name) VALUES (?, ?, ?, ?, ?, ?)",
-                (phase_id, name, description, now, now, file_name),
+                "INSERT INTO generation_phases(phase_id, name, description, created_at, updated_at, project_file_id, status, depends_on_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (phase_id, name, description, now, now, file_id, status, _json(depends_on)),
             )
             result = self._read_generation_phase(connection, phase_id)
         return result
@@ -213,8 +228,16 @@ class PlanningStore:
 
     def update_phase(
         self, phase_id: str, name: str | None = None, description: str | None = None,
-        file_name: str | None = None,
+        file_name: str | None = None, project_file_id: str | None = None, status: str | None = None,
+        depends_on: list[str] | None = None,
     ) -> dict[str, Any]:
+        return self.edit_phase(phase_id, name, description, file_name, project_file_id, status, depends_on).record
+
+    def edit_phase(
+        self, phase_id: str, name: str | None = None, description: str | None = None,
+        file_name: str | None = None, project_file_id: str | None = None, status: str | None = None,
+        depends_on: list[str] | StringListPatch | None = None,
+    ) -> PlanningUpdate:
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             current = self._read_generation_phase(connection, phase_id)
@@ -224,14 +247,21 @@ class PlanningStore:
             description = current["description"] if description is None else self._generation_text(
                 description, "description", allow_empty=True
             )
-            file_name = current["file_name"] if file_name is None else self._generation_text(file_name, "file_name", allow_empty=True)
-            if (name, description, file_name) != (current["name"], current["description"], current["file_name"]):
+            file_id = current['project_file_id'] if file_name is None and project_file_id is None else self._project_file_reference(connection,file_name or '',project_file_id)
+            status = current['status'] if status is None else self._generation_status(status)
+            issues = []
+            if isinstance(depends_on, StringListPatch):
+                depends_on, issues = apply_list_patch(current['depends_on'], depends_on, "depends_on", kind="phase")
+            else:
+                depends_on = current['depends_on'] if depends_on is None else self._related_ids(depends_on, "phase")
+            changed = (name,description,file_id,status,depends_on) != (current['name'],current['description'],current['project_file_id'],current['status'],current['depends_on'])
+            if changed:
                 connection.execute(
-                    "UPDATE generation_phases SET name = ?, description = ?, file_name = ?, updated_at = ? WHERE phase_id = ?",
-                    (name, description, file_name, _utc_now(), phase_id),
+                    "UPDATE generation_phases SET name = ?, description = ?, project_file_id = ?, status = ?, depends_on_json = ?, updated_at = ? WHERE phase_id = ?",
+                    (name, description, file_id, status, _json(depends_on), _utc_now(), phase_id),
                 )
             result = self._read_generation_phase(connection, phase_id)
-        return result
+        return PlanningUpdate(result, changed, issues)
 
     def _read_generation_plan(self, connection, plan_id) -> dict[str, Any] | None:
         row = connection.execute(
@@ -240,21 +270,19 @@ class PlanningStore:
         if not row:
             return None
         result = dict(row)
+        from almond_mcp.features.planning.schema import default_plan_title
+        result["title"] = result["title"] or default_plan_title(result["goal"])
+        phase = connection.execute("SELECT phase_id,name FROM generation_phases WHERE phase_id=?", (result["phase_id"],)).fetchone()
+        result["phase"] = dict(phase) if phase else None
         result["depends_on"] = _decode(result.pop("depends_on_json"), [])
         result["artifact_refs"] = _decode(result.pop("artifact_refs_json"), [])
         for table, field, key in (
             ("generation_plan_scenes", "scene_id", "scene_ids"),
-            ("generation_plan_components", "component_id", "component_ids"),
+            ("_plan_component_refs", "component_id", "component_ids"),
         ):
             result[key] = [item[field] for item in connection.execute(
                 f"SELECT {field} FROM {table} WHERE plan_id = ? ORDER BY position", (plan_id,)
             )]
-        component_refs: dict[str, list[str]] = {}
-        for item in connection.execute(
-            "SELECT step_id, component_id FROM generation_step_components WHERE plan_id = ? ORDER BY position",
-            (plan_id,),
-        ):
-            component_refs.setdefault(item["step_id"], []).append(item["component_id"])
         result["steps"] = [
             {
                 "step_id": step["step_id"], "name": step["step_id"], "position": step["position"],
@@ -262,7 +290,6 @@ class PlanningStore:
                 "depends_on": _decode(step["depends_on_json"], []),
                 "input_refs": _decode(step["input_refs_json"], []),
                 "output_refs": _decode(step["output_refs_json"], []),
-                "component_ids": component_refs.get(step["step_id"], []) if step["component_refs_set"] else None,
             }
             for step in connection.execute(
                 "SELECT * FROM generation_plan_steps WHERE plan_id = ? ORDER BY position", (plan_id,)
@@ -293,11 +320,12 @@ class PlanningStore:
         scene_ids: list[str] | None = None,
         component_ids: list[str] | None = None,
         depends_on: list[str] | None = None,
+        title: str | None = None,
     ) -> dict[str, Any]:
         goal = self._generation_text(goal, "goal")
+        from almond_mcp.features.planning.schema import default_plan_title
+        title = default_plan_title(goal) if title is None else self._generation_text(title, "title")
         scope = self._generation_text(scope, "scope").lower()
-        if scope not in {"house", "interior", "structure", "drawing", "component"}:
-            raise ValueError("scope must be house, interior, structure, drawing, or component.")
         scene_id = self._generation_text(scene_id, "scene_id", allow_empty=True)
         phase_id = self._generation_text(phase_id, "phase_id", allow_empty=True)
         scene_ids = self._generation_refs(
@@ -308,6 +336,70 @@ class PlanningStore:
         component_ids = self._generation_refs([] if component_ids is None else component_ids, "component_ids")
         depends_on = self._related_ids([] if depends_on is None else depends_on)
         templates = {
+
+
+            "spatial_development": [
+                ("inspect_context", "reason", []),
+                ("inspect_surroundings", "reason", ["inspect_context"]),
+                ("Explore_opportunities", "reason", ["inspect_surroundings"]),
+                ("develop_options", "reason", ["Explore_opportunities"]),
+                ("develop_model_and_drawings", "execute", ["develop_options"]),
+                ("resolve_collisions", "resolve", ["develop_model_and_drawings"]),
+                ("check_tectonic_consistency", "resolve", ["resolve_collisions"]),
+                ("validate_relationships", "validate", ["check_tectonic_consistency"]),
+                ("cleanup_intermediate_artifacts", "validate", ["validate_relationships"]),
+            ],
+            "plan_editing": [
+                ("inspect_plan", "reason", []),
+                ("define_changes", "reason", ["inspect_plan"]),
+                ("edit_plan", "execute", ["define_changes"]),
+                ("validate_plan", "validate", ["edit_plan"]),
+            ],
+            "model_revision": [
+                ("inspect_context", "reason", []),
+                ("identify_tectonic_system", "reason", ["inspect_context"]),
+                ("diagnose_issue", "reason", ["identify_tectonic_system"]),
+                ("define_changes", "reason", ["diagnose_issue"]),
+                ("apply_changes", "execute", ["define_changes"]),
+                ("resolve_collisions", "resolve", ["apply_changes"]),
+                ("validate_impacts", "validate", ["resolve_collisions"]),
+                ("final_validation", "validate", ["validate_impacts"]),
+            ],
+            "construction_detail": [
+                ("inspect_context", "reason", []),
+                ("review_system", "retrieve", ["inspect_context"]),
+                ("resolve_detail", "reason", ["review_system"]),
+                ("model_detail", "execute", ["resolve_detail"]),
+                ("validate_detail", "validate", ["model_detail"]),
+            ],
+            "inspection": [
+                ("define_criteria", "reason", []),
+                ("observe", "retrieve", ["define_criteria"]),
+                ("evaluate", "validate", ["observe"]),
+                ("report_findings", "reason", ["evaluate"]),
+            ],
+            "structure": [
+                ("inspect_existing_structure", "reason", []),
+                ("programme", "reason", ["inspect_existing_structure"]),
+                ("retrieve_structural_logic", "retrieve", ["programme"]),
+                ("analyze_structure", "validate", ["retrieve_structural_logic"]),
+                ("develop_structure_or_improvements", "reason", ["analyze_structure"]),
+                ("apply_structure_changes", "execute", ["develop_structure_or_improvements"]),
+                ("validate_structure", "validate", ["apply_structure_changes"]),
+            ],
+            "drawing": [
+                ("define_drawing_scope", "reason", []),
+                ("inspect_existing_drawings", "retrieve", ["define_drawing_scope"]),
+                ("generate_or_update_drawings", "execute", ["inspect_existing_drawings"]),
+                ("validate_drawing", "validate", ["generate_or_update_drawings"]),
+                ("prepare_layout_or_export", "execute", ["validate_drawing"]),
+            ],
+            "component": [
+                ("inspect_context", "reason", []),
+                ("design", "reason", ["inspect_context"]),
+                ("model", "execute", ["design"]),
+                ("validate", "validate", ["model"]),
+            ],
             "house": [
                 ("programme", "reason", []),
                 ("retrieve_structural_logic", "retrieve", ["programme"]),
@@ -328,45 +420,24 @@ class PlanningStore:
                 ("resolve_collisions", "resolve", ["validate_layout"]),
                 ("final_validation", "validate", ["resolve_collisions"]),
             ],
-            "structure": [
-                ("programme", "reason", []),
-                ("retrieve_structural_logic", "retrieve", ["programme"]),
-                ("generate_structure", "execute", ["retrieve_structural_logic"]),
-                ("validate_structure", "validate", ["generate_structure"]),
-            ],
-            "drawing": [
-                ("freeze_scene", "reason", []),
-                ("retrieve_drawing_recipe", "retrieve", ["freeze_scene"]),
-                ("retrieve_drawing_assets", "retrieve", ["retrieve_drawing_recipe"]),
-                ("prepare_drawing_layers", "execute", ["retrieve_drawing_recipe"]),
-                ("configure_projection", "execute", ["prepare_drawing_layers"]),
-                ("generate_linework", "execute", ["configure_projection"]),
-                ("apply_graphic_styles", "execute", ["generate_linework"]),
-                ("create_layout", "execute", ["apply_graphic_styles"]),
-                ("export_drawing", "execute", ["create_layout"]),
-                ("validate_drawing", "validate", ["export_drawing"]),
-            ],
-            "component": [
-                ("inspect_context", "reason", []),
-                ("design", "reason", ["inspect_context"]),
-                ("model", "execute", ["design"]),
-                ("validate", "validate", ["model"]),
-            ],
         }
         plan_id = f"plan_{uuid.uuid4().hex[:12]}"
         now = _utc_now()
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             self._validate_generation_refs(connection, scene_ids, component_ids, phase_id)
+            template = connection.execute('SELECT template_scope FROM planning_scopes WHERE scope=?', (scope,)).fetchone()
+            if template is None:
+                raise ValueError('Unknown scope; choose a value from planning_scopes.')
             connection.execute(
                 """
                 INSERT INTO generation_plans(
-                    plan_id, scene_id, scope, goal, status, created_at, updated_at, phase_id, depends_on_json
-                ) VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, ?)
+                    plan_id, scene_id, scope, goal, status, created_at, updated_at, phase_id, depends_on_json, title
+                ) VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?)
                 """,
-                (plan_id, scene_ids[0] if scene_ids else None, scope, goal, now, now, phase_id or None, _json(depends_on)),
+                (plan_id, scene_ids[0] if scene_ids else None, scope, goal, now, now, phase_id or None, _json(depends_on), title),
             )
-            for position, (step_id, kind, dependencies) in enumerate(templates[scope]):
+            for position, (step_id, kind, dependencies) in enumerate(templates[template[0]]):
                 connection.execute(
                     """
                     INSERT INTO generation_plan_steps(
@@ -396,11 +467,35 @@ class PlanningStore:
             ).fetchone()
             snapshot = _decode(row["snapshot_json"], None) if row else None
             if snapshot is not None:
+                from almond_mcp.features.planning.schema import default_plan_title
+                snapshot.setdefault("title", default_plan_title(snapshot["goal"]))
+                # Older snapshots had no Phase name. Do not invent its historical name.
+                snapshot.setdefault("phase", {"phase_id": snapshot["phase_id"], "name": None} if snapshot.get("phase_id") else None)
                 for key, default in (("depends_on", []), ("artifact_dir", ""), ("artifact_refs", [])):
                     snapshot.setdefault(key, default)
                 for step in snapshot.get("steps", []):
                     step.setdefault("name", step["step_id"])
             return snapshot
+
+    def get_step(self, plan_id: str, step_id: str, revision: int | None = None) -> dict[str, Any] | None:
+        """Read one Step; the public unified tool owns the output envelope."""
+        if revision is not None:
+            plan = self.get_plan(plan_id, revision)
+            if plan is None:
+                return None
+            step = next((item for item in plan["steps"] if item["step_id"] == step_id), None)
+            return {"plan_id": plan_id, "revision": plan["revision"], "step": step} if step else None
+        with self._connect() as connection:
+            connection.execute("BEGIN")
+            row = connection.execute('''SELECT p.revision,s.step_id,s.status,s.input_refs_json,s.output_refs_json
+                FROM generation_plan_steps s JOIN generation_plans p ON p.plan_id=s.plan_id
+                WHERE s.plan_id=? AND s.step_id=?''', (plan_id, step_id)).fetchone()
+            if row is None:
+                return None
+            return {"plan_id": plan_id, "revision": row["revision"], "step": {
+                "step_id": row["step_id"], "name": row["step_id"], "status": row["status"],
+                "input_refs": _decode(row["input_refs_json"], []),
+                "output_refs": _decode(row["output_refs_json"], [])}}
 
     def list_plans(
         self, phase_id: str = "", scene_id: str = "", status: str = "", limit: int = 50,
@@ -426,12 +521,14 @@ class PlanningStore:
                 "SELECT COUNT(*) FROM generation_plans p" + where, arguments
             ).fetchone()[0]
             rows = connection.execute(
-                "SELECT p.plan_id FROM generation_plans p" + where + " ORDER BY p.updated_at DESC, p.plan_id LIMIT ?",
+                "SELECT p.plan_id,p.title,p.goal,p.scope,p.status,p.revision FROM generation_plans p" + where + " ORDER BY p.updated_at DESC, p.plan_id LIMIT ?",
                 [*arguments, limit],
             ).fetchall()
-            plans = [self._read_generation_plan(connection, row["plan_id"]) for row in rows]
+            plans = [dict(row) for row in rows]
+            from almond_mcp.features.planning.schema import default_plan_title
             for plan in plans:
-                plan.pop("steps")
+                goal = plan.pop("goal")
+                plan["title"] = plan["title"] or default_plan_title(goal)
         return {"plans": plans, "total": total, "limit": limit, "truncated": total > len(plans)}
 
     def list_plan_revisions(self, plan_id: str, limit: int = 50) -> dict[str, Any]:
@@ -459,7 +556,17 @@ class PlanningStore:
         depends_on: list[str] | None = None,
         status: str | None = None,
         artifact_refs: list[str] | None = None,
+        title: str | None = None,
     ) -> dict[str, Any]:
+        return self.edit_plan(plan_id, goal, phase_id, scene_ids, component_ids, expected_revision,
+                              depends_on, status, artifact_refs, title).record
+
+    def edit_plan(
+        self, plan_id: str, goal: str | None = None, phase_id: str | None = None,
+        scene_ids: list[str] | None = None, component_ids: list[str] | None = None,
+        expected_revision: int | None = None, depends_on: list[str] | StringListPatch | None = None,
+        status: str | None = None, artifact_refs: list[str] | None = None, title: str | None = None,
+    ) -> PlanningUpdate:
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             plan = self._read_generation_plan(connection, plan_id)
@@ -467,42 +574,55 @@ class PlanningStore:
                 raise KeyError(f"Unknown plan_id: {plan_id}")
             self._check_generation_revision(plan, expected_revision)
             goal = plan["goal"] if goal is None else self._generation_text(goal, "goal")
+            title = plan["title"] if title is None else self._generation_text(title, "title")
             phase_id = plan["phase_id"] if phase_id is None else (
                 self._generation_text(phase_id, "phase_id", allow_empty=True) or None
             )
             scene_ids = plan["scene_ids"] if scene_ids is None else self._generation_refs(scene_ids, "scene_ids")
             component_ids = plan["component_ids"] if component_ids is None else self._generation_refs(component_ids, "component_ids")
-            depends_on = plan["depends_on"] if depends_on is None else self._related_ids(depends_on)
+            issues = []
+            if isinstance(depends_on, StringListPatch):
+                depends_on, issues = apply_list_patch(plan["depends_on"], depends_on, "depends_on", kind="plan")
+            else:
+                depends_on = plan["depends_on"] if depends_on is None else self._related_ids(depends_on)
             status = plan["status"] if status is None else self._generation_text(status, "status").lower()
             if status not in {"pending", "running", "completed", "failed", "blocked", "paused"}:
                 raise ValueError("Unsupported plan status.")
             artifact_refs = plan["artifact_refs"] if artifact_refs is None else self._generation_refs(artifact_refs, "artifact_refs")
             self._validate_generation_refs(connection, scene_ids, component_ids, phase_id)
-            if (goal, phase_id, scene_ids, component_ids, depends_on, status, artifact_refs) == (
-                plan["goal"], plan["phase_id"], plan["scene_ids"], plan["component_ids"], plan["depends_on"], plan["status"], plan["artifact_refs"]
+            if (goal, phase_id, scene_ids, component_ids, depends_on, status, artifact_refs, title) == (
+                plan["goal"], plan["phase_id"], plan["scene_ids"], plan["component_ids"], plan["depends_on"], plan["status"], plan["artifact_refs"], plan["title"]
             ):
-                return plan
+                return PlanningUpdate(plan, False, issues)
             connection.execute(
-                "UPDATE generation_plans SET goal = ?, phase_id = ?, scene_id = ?, depends_on_json = ?, status = ?, artifact_refs_json = ? WHERE plan_id = ?",
-                (goal, phase_id, scene_ids[0] if scene_ids else None, _json(depends_on), status, _json(artifact_refs), plan_id),
+                "UPDATE generation_plans SET goal = ?, phase_id = ?, scene_id = ?, depends_on_json = ?, status = ?, artifact_refs_json = ?, title = ? WHERE plan_id = ?",
+                (goal, phase_id, scene_ids[0] if scene_ids else None, _json(depends_on), status, _json(artifact_refs), title, plan_id),
             )
             self._write_generation_refs(connection, plan_id, scene_ids, component_ids)
             result = self._record_generation_revision(connection, plan_id, "update_plan")
-        return result
+        return PlanningUpdate(result, True, issues)
 
     def update_plan_step(
         self,
         plan_id: str,
         step_id: str,
-        status: str,
+        status: str | None = None,
         input_refs: list[str] | None = None,
         output_refs: list[str] | None = None,
-        component_ids: list[str] | None = None,
         expected_revision: int | None = None,
     ) -> dict[str, Any]:
-        status = self._generation_text(status, "status").lower()
-        if status not in {"pending", "running", "completed", "failed", "blocked", "paused"}:
-            raise ValueError("Unsupported step status.")
+        return self.edit_step(plan_id, step_id, status, input_refs, output_refs, expected_revision).record
+
+    def edit_step(
+        self, plan_id: str, step_id: str, status: str | None = None,
+        input_refs: list[str] | StringListPatch | None = None,
+        output_refs: list[str] | StringListPatch | None = None,
+        expected_revision: int | None = None,
+    ) -> PlanningUpdate:
+        if status is not None:
+            status = self._generation_text(status, "status").lower()
+            if status not in {"pending", "running", "completed", "failed", "blocked", "paused"}:
+                raise ValueError("Unsupported step status.")
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             plan = self._read_generation_plan(connection, plan_id)
@@ -513,46 +633,44 @@ class PlanningStore:
             if step_id not in step_map:
                 raise KeyError(f"Unknown step_id: {step_id}")
             step = step_map[step_id]
-            inputs = step["input_refs"] if input_refs is None else self._generation_refs(input_refs, "input_refs")
-            outputs = step["output_refs"] if output_refs is None else self._generation_refs(output_refs, "output_refs")
-            components = step["component_ids"] if component_ids is None else self._generation_refs(component_ids, "component_ids")
-            self._validate_generation_refs(connection, [], components or [])
-            if components is not None:
-                components = self._canonical_component_refs(connection, components)
-            if (status, inputs, outputs, components) == (
-                step["status"], step["input_refs"], step["output_refs"], step["component_ids"]
+            status = step["status"] if status is None else status
+            issues = []
+            def refs(value, field):
+                if isinstance(value, StringListPatch):
+                    result, skipped = apply_list_patch(step[field], value, field)
+                    issues.extend(skipped)
+                    return result
+                return step[field] if value is None else self._generation_refs(value, field)
+            inputs, outputs = refs(input_refs, "input_refs"), refs(output_refs, "output_refs")
+            if (status, inputs, outputs) == (
+                step["status"], step["input_refs"], step["output_refs"]
             ):
-                return plan
+                return PlanningUpdate(plan, False, issues)
             connection.execute(
                 """
                 UPDATE generation_plan_steps
-                SET status = ?, input_refs_json = ?, output_refs_json = ?, component_refs_set = ?
+                SET status = ?, input_refs_json = ?, output_refs_json = ?
                 WHERE plan_id = ? AND step_id = ?
                 """,
-                (status, _json(inputs), _json(outputs), int(components is not None), plan_id, step_id),
+                (status, _json(inputs), _json(outputs), plan_id, step_id),
             )
-            connection.execute(
-                "DELETE FROM generation_step_components WHERE plan_id = ? AND step_id = ?", (plan_id, step_id)
-            )
-            connection.executemany(
-                "INSERT INTO generation_step_components(plan_id, step_id, component_id, position) VALUES (?, ?, ?, ?)",
-                [(plan_id, step_id, component, index) for index, component in enumerate(components or [])],
-            )
-            statuses = [status if item["step_id"] == step_id else item["status"] for item in plan["steps"]]
-            plan_status = (
-                "failed" if "failed" in statuses
-                else "blocked" if "blocked" in statuses
-                else "completed" if all(item == "completed" for item in statuses)
-                else "running" if "running" in statuses
-                else "paused" if "paused" in statuses
-                else "running" if "completed" in statuses
-                else "pending"
-            )
-            connection.execute(
-                "UPDATE generation_plans SET status = ? WHERE plan_id = ?", (plan_status, plan_id),
-            )
+            # Reference-only changes do not resume an explicitly stopped Plan.
+            if status != step["status"]:
+                statuses = [status if item["step_id"] == step_id else item["status"] for item in plan["steps"]]
+                plan_status = (
+                    "failed" if "failed" in statuses
+                    else "blocked" if "blocked" in statuses
+                    else "completed" if all(item == "completed" for item in statuses)
+                    else "running" if "running" in statuses
+                    else "paused" if "paused" in statuses
+                    else "running" if "completed" in statuses
+                    else "pending"
+                )
+                connection.execute(
+                    "UPDATE generation_plans SET status = ? WHERE plan_id = ?", (plan_status, plan_id),
+                )
             result = self._record_generation_revision(connection, plan_id, "update_step:" + step_id)
-        return result
+        return PlanningUpdate(result, True, issues)
 
     def resolve_targets(self, plan_id: str, step_id: str = "") -> dict[str, Any]:
         """Resolve registered component identities only; scene refs never expand targets."""
@@ -566,15 +684,13 @@ class PlanningStore:
                 step = next((item for item in plan["steps"] if item["step_id"] == step_id), None)
                 if step is None:
                     raise KeyError(f"Unknown step_id: {step_id}")
-                if step["component_ids"] is not None:
-                    component_ids, source = step["component_ids"], "step"
             self._validate_generation_refs(connection, [], component_ids)
             components = []
             for component_id in component_ids:
                 registered = self._component_read(connection, component_id)
                 components.append({key: registered[key] for key in (
                     "component_id", "model_path", "rhino_group_id", "name", "parent_component_id",
-                    "child_component_ids", "direct_object_ids", "effective_object_ids",
+                    "child_component_ids",
                 )})
         return {
             "plan_id": plan_id, "step_id": step_id or None, "revision": plan["revision"],
@@ -582,25 +698,34 @@ class PlanningStore:
             "components": components, "live_verified": False,
         }
 
-    def selection_references(self, model_path: str, object_ids: list[str], limit: int = 50) -> dict[str, Any]:
+    def selection_references(self, model_path: str, object_ids: list[str], limit: int = 50, native_observe=None) -> dict[str, Any]:
         """Read actual registered ownership and Plan/Step references, including ancestors."""
         model_path = self._component_model_path(model_path)
         object_ids = self._component_object_ids(object_ids)
         limit = self._generation_limit(limit)
         objects, components, plans = [], {}, {}
+        if object_ids and not callable(native_observe):
+            raise ValueError('Selection ownership requires live read-only Rhino observation.')
+        observed = {}
+        if object_ids:
+            reply = self._component_native(native_observe, dict(type='design_component',action='objects',
+                expected_model_path=model_path,object_ids=object_ids))
+            if self._component_model_path(reply.get('model_path')) != model_path:
+                raise ValueError('Selected objects belong to a different model.')
+            observed = {o['rhino_guid']:o for o in self._component_observed_objects(reply,object_ids)}
         with self._connect() as connection:
             connection.execute("BEGIN")
             for guid in object_ids:
-                row = connection.execute(
-                    "SELECT component_id FROM document_objects WHERE model_path = ? AND rhino_guid = ?",
-                    (model_path, guid),
-                ).fetchone()
-                owner = row["component_id"] if row else None
+                owner = observed[guid].get('component_id')
+                if owner:
+                    registered = self._component_read(connection,owner)
+                    if registered is None or registered['model_path'] != model_path or registered['availability'] != 'present':
+                        raise ValueError('Align the selected semantic Component before resolving Plan references.')
                 ancestors = connection.execute("""
                     WITH RECURSIVE parents(component_id, parent_component_id, name) AS (
-                        SELECT component_id, parent_component_id, name FROM components WHERE component_id = ?
+                        SELECT component_id, parent_component_id, name FROM _component_records WHERE component_id = ?
                         UNION
-                        SELECT c.component_id, c.parent_component_id, c.name FROM components c
+                        SELECT c.component_id, c.parent_component_id, c.name FROM _component_records c
                         JOIN parents p ON p.parent_component_id = c.component_id
                     ) SELECT * FROM parents
                 """, (owner,)).fetchall()
@@ -610,11 +735,10 @@ class PlanningStore:
                     components[component_id] = dict(component)
                     related.append(component_id)
                     for match in connection.execute("""
-                        SELECT plan_id FROM generation_plan_components WHERE component_id = ?
-                        UNION SELECT plan_id FROM generation_step_components WHERE component_id = ?
-                    """, (component_id, component_id)):
+                        SELECT plan_id FROM _plan_component_refs WHERE component_id = ?
+                    """, (component_id,)):
                         plans.setdefault(match["plan_id"], set()).add(component_id)
-                objects.append({"object_id": guid, "registered": row is not None,
+                objects.append({"object_id": guid, "registered": owner is not None,
                                 "component_id": owner, "related_component_ids": related})
             total = len(plans)
             matches = []
@@ -623,14 +747,12 @@ class PlanningStore:
                 related = plans[plan_id]
                 steps = []
                 for step in plan["steps"]:
-                    inherited = step["component_ids"] is None
-                    targets = plan["component_ids"] if inherited else step["component_ids"]
-                    matched = sorted(related.intersection(targets))
+                    matched = sorted(related.intersection(plan["component_ids"]))
                     if matched:
                         steps.append({"step_id": step["step_id"], "name": step["name"],
-                                      "source": "plan_inherited" if inherited else "step_direct",
-                                      "component_ids": matched})
-                matches.append({"plan_id": plan_id, "goal": plan["goal"], "phase_id": plan["phase_id"],
+                                      "status": step["status"], "source": "plan"})
+                matches.append({"plan_id": plan_id, "title": plan["title"], "goal": plan["goal"], "phase_id": plan["phase_id"],
                                 "component_ids": sorted(related.intersection(plan["component_ids"])), "steps": steps})
         return {"objects": objects, "components": list(components.values()), "plans": matches,
-                "total_plans": total, "truncated": total > len(matches), "references_live_verified": False}
+                "total_plans": total, "truncated": total > len(matches),
+                "ownership_live_verified": bool(object_ids), "references_live_verified": False}

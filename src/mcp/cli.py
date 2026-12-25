@@ -35,7 +35,7 @@ _MODEL_LIBRARIES = (
 
 def cmd_audit_assets(args: argparse.Namespace) -> int:
     """Verify the bundled generated pack, including embedded/sidecar agreement."""
-    from almond_mcp.asset_passport import audit_library
+    from almond_mcp.features.assets.asset_passport import audit_library
     try:
         result = audit_library(Path(paths.resolve_dir("RHINO_MCP_GENERATED_ASSET_DIR")))
     except (OSError, ValueError, KeyError) as exc:
@@ -288,6 +288,10 @@ def main(argv: list[str] | None = None) -> int:
     library.add_argument("--open", action="store_true", help="open the archive in your browser")
 
     args = parser.parse_args(argv)
+    # The desktop runtime belongs to the checkout, not the portable wheel.
+    if argv is None and args.command != "solve" and (Path(__file__).parent / "runtime/desktop_runtime.py").is_file():
+        from almond_mcp.runtime.desktop_runtime import ensure_desktop_runtime
+        ensure_desktop_runtime(["-m", "almond_mcp", *sys.argv[1:]])
     handlers = {
         None: cmd_serve,
         "serve": cmd_serve,

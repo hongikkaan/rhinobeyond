@@ -1,13 +1,13 @@
-"""Ontological-component projections; no registration or alignment semantics."""
+"""Ontological-holon projections; no registration or alignment semantics."""
 from almond_mcp.query_output import select_fields, requires_full_evidence
 
 CORE = {"component_id", "name", "status", "registration_status", "availability", "object_count", "effective_object_count",
-        "direct_object_count", "object_names", "object_types", "revision", "scene_revisions"}
+        "direct_object_count", "object_names", "object_types", "revision", "scene_revisions", "geometry_available"}
 GROUPS = {
     "references": {"parent_component_id", "child_component_ids", "scene_ids", "rhino_group_id"},
     "geometry": {"object_ids", "direct_object_ids", "effective_object_ids", "objects", "effective_objects",
                  "pending_objects", "bounds_mm", "intersections", "pairs"},
-    "scope": {"model_path", "expected_model_path"},
+    "scope": {"model_path", "expected_model_path", "project_file_id", "file_name"},
     "audit": {"created_at", "updated_at", "observed_at"},
 }
 
@@ -33,5 +33,7 @@ def project(payload: dict, groups: list[str] | None) -> dict:
         result = select_fields(result, groups,
             {"status", "action", "schema", "has_positive_overlap", "object_count", "supported_object_count",
              "candidate_pair_count", "bbox_pruned_pair_count", "evaluated_pairs", "max_pairs",
-             "positive_pair_count", "unknown_pair_count", "document_units", "tolerance_model_units"}, GROUPS)
+             "positive_pair_count", "unknown_pair_count", "document_units", "tolerance_model_units",
+             "occurrence_count", "supported_occurrence_count", "include_blocks", "offset",
+             "scope_state", "next_cursor", "pagination_complete", "remaining_candidate_pairs"}, GROUPS)
     return result
