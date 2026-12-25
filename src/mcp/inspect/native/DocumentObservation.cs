@@ -220,6 +220,14 @@ namespace RhinoAlmondBridge
             }
         }
 
+        internal static bool ClipsViewport(ClippingPlaneObject clip, RhinoViewport vp)
+        {
+            if (clip == null || clip.IsDeleted || vp == null)
+                return false;
+            var vpIds = clip.ClippingPlaneGeometry?.ViewportIds();
+            return vpIds != null && vpIds.Contains(vp.Id);
+        }
+
         internal static JObject DescribeDetail(
             DetailViewObject detail,
             double pageMm,
@@ -245,7 +253,7 @@ namespace RhinoAlmondBridge
             {
                 foreach (var clip in clippingPlanes)
                 {
-                    if (clip != null && !clip.IsDeleted && clip.IsActiveInViewport(vp))
+                    if (ClipsViewport(clip, vp))
                         clipIds.Add(clip.Id.ToString());
                 }
             }

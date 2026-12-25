@@ -538,7 +538,7 @@ namespace RhinoAlmondBridge
             foreach (var clip in AllClippingPlanes(doc))
             {
                 bool want = desiredIds.Contains(clip.Id);
-                bool has = clip.IsActiveInViewport(vp);
+                bool has = DocumentObservation.ClipsViewport(clip, vp);
                 if (want == has)
                     continue;
                 if (clip.IsReference)
@@ -548,12 +548,12 @@ namespace RhinoAlmondBridge
                 }
                 if (want)
                 {
-                    if (!clip.AddClipViewport(vp, true) || !clip.CommitChanges())
+                    if (!clip.AddClipViewport(vp, true) && !DocumentObservation.ClipsViewport(clip, vp))
                         throw new InvalidOperationException("Could not add clipping plane " + clip.Id + " to detail.");
                 }
                 else
                 {
-                    if (!clip.RemoveClipViewport(vp, true) || !clip.CommitChanges())
+                    if (!clip.RemoveClipViewport(vp, true) && DocumentObservation.ClipsViewport(clip, vp))
                         throw new InvalidOperationException("Could not remove clipping plane " + clip.Id + " from detail.");
                 }
             }
