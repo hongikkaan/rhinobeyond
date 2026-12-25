@@ -36,6 +36,33 @@ def test_policy_read_failure_has_structured_error(monkeypatch, tmp_path):
                                          "message": "Policy source is unavailable."}
 
 
+def test_same_window_document_switch_requires_fresh_connection(tmp_path):
+    async def scenario():
+        window = OfflineRhino(tmp_path / "modeling", "first", pid=2999948)
+        async with broker_for(tmp_path / "host", [window]) as broker:
+            original = window.attach_args
+            old = (await value(broker, ATTACH, **original))["connection_id"]
+            assert (await value(broker, DETACH, connection_id=old))["released"]
+            assert not window.closed
+
+            # Simulate the user's Worksession activation in that same process.
+            window.serial += 1
+            window.model = window.model.with_name("second.3dm")
+            window.model.write_bytes(b"second fixture")
+            target, = (await value(broker, LIST))["targets"]
+            assert target == {"state": "available", **window.attach_args}
+            assert target["host_id"] == original["host_id"]
+            await rejected(broker, ATTACH, **original)
+            new = (await value(broker, ATTACH, **window.attach_args))["connection_id"]
+            assert new != old
+            await rejected(broker, OBSERVE, connection_id=old)
+            assert (await value(broker, OBSERVE, connection_id=new))["model"] == "second.3dm"
+            assert window.binding["document_serial"] == window.serial
+            assert not window.closed
+
+    asyncio.run(asyncio.wait_for(scenario(), 10))
+
+
 def test_attachments_route_and_release_by_document(tmp_path):
     async def scenario():
         first = OfflineRhino(tmp_path / "a", "a", pid=2999901)

@@ -1,6 +1,5 @@
 #nullable enable
 using System;
-using System.IO;
 using System.Text;
 using System.Threading.Tasks;
 using Eto.Forms;
@@ -31,8 +30,6 @@ internal sealed class TerminalRuntime
 
     TerminalRuntime() => timer.Elapsed += (_, _) => Pump();
 
-    static string ShellLiteral(string text) => "'" + text.Replace("'", "''") + "'";
-
     public void Start()
     {
         if (Running) return;
@@ -42,11 +39,7 @@ internal sealed class TerminalRuntime
         almond = null;
         var next = new TerminalSession();
         session = next;
-        var doc = RhinoDoc.ActiveDoc;
-        workingDirectory = !string.IsNullOrWhiteSpace(doc?.Path)
-            ? Path.GetDirectoryName(doc!.Path)! : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        if (!Directory.Exists(workingDirectory))
-            workingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        workingDirectory = TerminalShell.StartDirectory(RhinoDoc.ActiveDoc?.Path);
         output.Clear();
         outputStart = 0;
         Generation++;
@@ -55,27 +48,32 @@ internal sealed class TerminalRuntime
         next.Status += text => EApplication.Instance?.AsyncInvoke(() => {
             if (ReferenceEquals(session, next)) Status = text;
         });
-        // Standalone PowerShell terminal; RhinoBeyond host discovery runs automatically via AlmondRhino AtStartup.
-        var script = "$u=New-Object System.Text.UTF8Encoding($false); " +
-            "[Console]::InputEncoding=$u; [Console]::OutputEncoding=$u; $OutputEncoding=$u; " +
-            "Set-Location -LiteralPath " + ShellLiteral(workingDirectory) + "; " +
-            "Write-Host 'Rhino Terminal | PowerShell'; " +
-            "Write-Host 'RhinoBeyond 연결은 Rhino 시작 시 자동 준비됩니다. codex 또는 agy를 바로 실행하세요.'";
-        next.Start(workingDirectory, script);
+        next.Start(workingDirectory, TerminalShell.Bootstrap);
         timer.Start();
     }
 
     public void Stop()
     {
-        session?.Stop();
+        var previous = session;
+        previous?.Stop();
         almond?.Dispose();
         almond = null;
         Pump();
-        // Stop terminates the contained process synchronously; its reader may
-        // still drain asynchronously. A later On must not reuse that shell.
         session = null;
         timer.Stop();
-        Status = "종료됨 — RhinoTerminal On 또는 새 터미널로 다시 시작";
+        if (previous?.Completion == null) return;
+        Status = "터미널 종료 확인 중";
+        _ = ReportExit(previous, Generation);
+    }
+
+    async Task ReportExit(TerminalSession previous, int generation)
+    {
+        await previous.Completion!.ConfigureAwait(false);
+        EApplication.Instance?.AsyncInvoke(() => {
+            if (generation != Generation) return;
+            Status = previous.ExitConfirmed ? "종료됨 — RhinoTerminal On 또는 새 터미널로 다시 시작"
+                : "셸 종료 미확인 — 이전 작업 상태를 확인하세요";
+        });
     }
 
     public Task Write(string text) => Running ? session!.Write(text) : Task.CompletedTask;

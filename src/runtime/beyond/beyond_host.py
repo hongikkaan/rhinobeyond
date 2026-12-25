@@ -812,7 +812,7 @@ class Broker:
             reply["reason"] = result["reason"]
         return reply
 
-    async def call(self, name: str, arguments: dict) -> types.CallToolResult:
+    async def call(self, name: str, arguments: dict, *, notify=None) -> types.CallToolResult:
         conn = None
         invocation = None
         try:
@@ -855,7 +855,13 @@ class Broker:
             if conn is None:
                 raise RuntimeError(UNKNOWN_CONNECTION)
             invocation = Invocation()
-            result = await asyncio.shield(self.spawn(self.invoke(conn, name, dict(arguments), invocation)))
+            monitor = asyncio.create_task(_report_wait(conn, invocation, notify)) if notify else None
+            try:
+                result = await asyncio.shield(self.spawn(self.invoke(conn, name, dict(arguments), invocation)))
+            finally:
+                if monitor:
+                    monitor.cancel()
+                    await asyncio.gather(monitor, return_exceptions=True)
             if name == CHANGE_HOLON_MEMBERSHIP:
                 return _membership_guide_connection(result, connection_id)
             return result
@@ -916,6 +922,46 @@ class Broker:
             await asyncio.gather(*list(self.background), return_exceptions=True)
 
 
+WAIT_INTERVAL = 10.0
+
+
+async def _report_wait(conn, invocation, notify):
+    """Read worker bookkeeping only. Never dispatch another Rhino operation."""
+    started = time.perf_counter()
+    last = None
+    while True:
+        await asyncio.sleep(WAIT_INTERVAL)
+        if not invocation.worker_dispatched:
+            phase = "연결 대기 또는 실행 준비 중"
+        elif invocation.worker_result is not None:
+            phase = "결과 수신 후 연결 상태 확인 중"
+        else:
+            try:
+                state = await asyncio.wait_for(conn.worker.state(), 2)
+            except Exception:
+                phase = "작업자 상태 응답 없음 · 실행 결과 미확인"
+            else:
+                phase = "작업자 응답 확인 · 도구 결과 대기"
+                if state.get("operation_active"):
+                    if state.get("native_pending"):
+                        native = state.get("native") or {}
+                        phase = {"queued": "Rhino 실행 대기열", "running": "Rhino 명령 처리 중",
+                                 "sending": "Rhino 결과 전송 중"}.get(native.get("phase"), "Rhino 응답 대기")
+                    elif state.get("external_requests"):
+                        phase = "RhinoCode 실행 결과 대기"
+        now = time.perf_counter()
+        if phase != last:
+            changed, last = now, phase
+        elapsed = now - started
+        message = f"{elapsed:.0f}초 경과 · {phase}"
+        if now - changed >= 2 * WAIT_INTERVAL:
+            message += f" · 관측한 단계가 {now - changed:.0f}초간 동일함 (정지 여부 미확인)"
+        try:
+            await asyncio.wait_for(notify(elapsed, message), 2)
+        except Exception:
+            return  # Progress delivery is optional and cannot fail a model operation.
+
+
 class SessionAdapter:
     """MCP registration owns a catalog only, until an explicit management call."""
 
@@ -963,7 +1009,7 @@ class SessionAdapter:
             for tool in self.tools
         ]
 
-    async def call(self, name, arguments):
+    async def call(self, name, arguments, *, notify=None):
         if name not in UNBOUND_TOOLS and not arguments.get("connection_id"):
             if name in ASSET_TOOLS:
                 return asset_error(name, MISSING_CONNECTION, code="invalid_arguments")
@@ -998,6 +1044,8 @@ class SessionAdapter:
                     return asset_error(name, UNKNOWN_CONNECTION, code="asset_connection_unavailable")
                 return error_result(UNKNOWN_CONNECTION, code="connection_unavailable")
             self.broker = self.broker_factory(self.catalog, data=self.data)
+        if notify:
+            return await self.broker.call(name, arguments, notify=notify)
         return await self.broker.call(name, arguments)
 
     async def close(self):
@@ -1033,7 +1081,12 @@ async def serve(catalog: dict, data: Path = DATA, *, response_mode: str = RESPON
         return types.ListToolsResult(tools=broker.list_tools())
 
     async def on_call_tool(ctx, params):
-        result = await broker.call(params.name, params.arguments or {})
+        token = (ctx.meta or {}).get("progress_token")
+
+        async def notify(elapsed, message):
+            await ctx.session.send_progress_notification(progress_token=token, progress=elapsed, message=message)
+
+        result = await broker.call(params.name, params.arguments or {}, notify=notify if token is not None else None)
         return format_tool_result(result, response_mode=response_mode)
 
     # Send the shared introduction before any tool call. Keep it in instructions

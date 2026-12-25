@@ -48,6 +48,9 @@ def test_timeout_recovers_exact_result_and_fences_until_worker_returns(execution
             execution = target.worker.execution
             assert initial["request_id"] == execution.request_id and not initial["completed"]
             args = {"request_id": execution.request_id, "connection_id": connection_id}
+            blocked = await rejected(broker, "script_02-run_rhino", connection_id=connection_id,
+                                     language="command", script="_Cancel")
+            assert "script_03-get_execution" in blocked and execution.request_id in blocked
             expected = {"answer": 42}
             execution.finish(expected)
 
@@ -194,5 +197,46 @@ def test_unconfirmed_connection_reconciles_once_native_drains(execution_root):
             reconnected = await value(broker, ATTACH, **target.attach_args)
             assert reconnected == {"connection_id": connection_id, "state": "ready"}
             assert await value(broker, DETACH, connection_id=connection_id) == {"released": True}
+
+    asyncio.run(asyncio.wait_for(scenario(), 10))
+
+
+def test_progress_observes_one_call_without_replay_or_waiting_for_delivery(execution_root, monkeypatch):
+    import beyond_host
+
+    monkeypatch.setattr(beyond_host, "WAIT_INTERVAL", 0.01)
+
+    async def scenario():
+        target = OfflineRhino(execution_root / "model", "drawing", pid=2999941)
+        async with broker_for(execution_root / "host", [target]) as broker:
+            connection_id = (await value(broker, ATTACH, **target.attach_args))["connection_id"]
+            target.begin_gate = asyncio.Event()
+            target.worker.gate = asyncio.Event()
+            messages = asyncio.Queue()
+
+            async def notify(elapsed, message):
+                messages.put_nowait((elapsed, message))
+                if "동일함" in message:
+                    await asyncio.Event().wait()
+
+            call = asyncio.create_task(broker.call(EXECUTE, {"connection_id": connection_id}, notify=notify))
+            await target.begin_received.wait()
+            elapsed, message = await messages.get()
+            assert "실행 준비" in message
+            target.begin_gate.set()
+            await target.worker.entered.wait()
+            while True:
+                current, message = await messages.get()
+                assert current > elapsed
+                elapsed = current
+                if "RhinoCode" in message and "동일함" in message:
+                    break
+            assert "정지 여부 미확인" in message
+            execution = target.worker.execution
+            execution.finish({"answer": 42})
+            target.worker.gate.set()
+            result = await asyncio.wait_for(call, 1)
+            assert result.structured_content["request_id"] == execution.request_id
+            assert not result.is_error
 
     asyncio.run(asyncio.wait_for(scenario(), 10))

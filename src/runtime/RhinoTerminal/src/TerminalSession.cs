@@ -3,6 +3,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
+using System.Diagnostics;
 using System.Text;
 using System.Threading.Channels;
 using System.Threading;
@@ -22,6 +23,7 @@ internal sealed class TerminalSession
     bool stopped;
     int columns = 90, rows = 28;
     public int Pid { get; private set; }
+    public bool ExitConfirmed { get; private set; }
     public Task? Completion { get; private set; }
     public Channel<string> Output { get; } = Channel.CreateBounded<string>(128);
     public event Action<string>? Status;
@@ -35,6 +37,7 @@ internal sealed class TerminalSession
     {
         IPtyConnection? own = null;
         Task? reader = null;
+        Process? shellProcess = null;
         try
         {
             lock (gate) { if (stopped) return; job = ProcessJob.Create(); }
@@ -44,6 +47,7 @@ internal sealed class TerminalSession
             // Only the child environment is changed. Rhino's embedded Python can
             // export these variables; they are inappropriate for a normal shell.
             foreach (var name in new[] { "PYTHONHOME", "PYTHONPATH", "PYTHONEXECUTABLE" }) env.Remove(name);
+            env["RHINO_TERMINAL_START"] = cwd;
             env["TERM"] = "xterm-256color";
             env["COLORTERM"] = "truecolor";
             if (!env.ContainsKey("AGY_CLI_GRAPHICS"))
@@ -58,11 +62,14 @@ internal sealed class TerminalSession
                 Cols=columns, Rows=rows, Environment=env
             }, CancellationToken.None).ConfigureAwait(false);
 
+            // Hold the exact process handle across Off, including a stop during spawn.
+            shellProcess = Process.GetProcessById(own.Pid);
+            _ = shellProcess.Handle;
             // The first shell input is gated until containment is established.
             lock (gate)
             {
                 if (stopped) return;
-                job!.Add(own.Pid);
+                job!.Add(shellProcess);
                 connection = own; Pid = own.Pid;
                 connection.Resize(columns, rows);
             }
@@ -96,6 +103,23 @@ internal sealed class TerminalSession
             try { own?.Dispose(); } catch { }
             cancel.Cancel();
             if (reader != null) await Task.WhenAny(reader, Task.Delay(1000)).ConfigureAwait(false);
+            // Job closure initiates termination. The cwd can remain locked until
+            // Windows signals the shell handle. Never wait on the Rhino UI thread.
+            ExitConfirmed = own == null;
+            using (shellProcess)
+            {
+                if (shellProcess != null)
+                {
+                    using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+                    try
+                    {
+                        await shellProcess.WaitForExitAsync(deadline.Token).ConfigureAwait(false);
+                        ExitConfirmed = true;
+                    }
+                    catch (OperationCanceledException) { Status?.Invoke("셸 종료 확인 시간 초과"); }
+                    catch (InvalidOperationException) { /* Already gone during spawn. */ }
+                }
+            }
             Output.Writer.TryComplete();
         }
     }

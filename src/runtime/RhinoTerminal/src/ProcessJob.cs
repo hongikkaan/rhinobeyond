@@ -26,9 +26,8 @@ internal sealed class ProcessJob : SafeHandleZeroOrMinusOneIsInvalid
         return job;
     }
 
-    public void Add(int pid)
+    public void Add(Process process)
     {
-        using var process = Process.GetProcessById(pid);
         if (!AssignProcessToJobObject(this, process.Handle))
             throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot contain the terminal process.");
     }

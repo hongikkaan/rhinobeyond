@@ -302,6 +302,11 @@ class ExecutionInvocations:
                 elif await self._can_reconcile_unconfirmed(conn):
                     raise RuntimeError(_NATIVE_DRAINED_READ_ONLY_MESSAGE)
             if conn.closing or conn.state != "ready":
+                if conn.state == "recovering" and not conn.closing:
+                    request = f" request_id={conn.recovery_execution_id}" if conn.recovery_execution_id else ""
+                    raise RuntimeError(
+                        f"Connection is recovering. Read script_03-get_execution tool with the original connection_id{request}. "
+                        "Do not send _Cancel or retry the operation while its outcome is pending.")
                 raise RuntimeError(f"Connection is {conn.state}: {conn.reason}. Inspect Rhino before reconnecting.")
         scripted = name in SCRIPT_TOOLS
         if scripted and deadline is None:

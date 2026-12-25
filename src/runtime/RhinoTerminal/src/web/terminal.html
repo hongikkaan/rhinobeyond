@@ -31,12 +31,12 @@ footer{padding:4px 8px;color:#acb4be;border-top:1px solid #33373c;font-size:11px
 <button id="codex" disabled title="PowerShell에서 codex 입력 후 Enter">codex</button>
 <button id="codex-resume" disabled title="PowerShell에서 codex resume 입력 후 Enter">codex resume</button>
 <button id="agy" disabled title="PowerShell에서 agy 입력 후 Enter">agy</button>
-<button id="agy-resume" disabled title="PowerShell에서 agy resume 입력 후 Enter">agy resume</button>
+<button id="agy-resume" disabled title="PowerShell에서 agy --continue 입력 후 Enter">agy --continue</button>
 </span>
 </header>
 <div id="meta"><span id="status">화면 준비 중</span><span id="cwd"></span></div>
 <div id="terminal"></div>
-<footer>RhinoBeyond 연결: Rhino 시작 시 자동 준비 · AI 실행: codex / agy (이어가기: resume) · 패널 숨김: 유지 · Rhino 종료: 함께 종료</footer>
+<footer>RhinoBeyond 연결: Rhino 시작 시 자동 준비 · AI 실행: codex / agy (이어가기: codex resume / agy --continue) · 패널 숨김: 유지 · Rhino 종료: 함께 종료</footer>
 <script>/* XTERM_JS */</script>
 <script>/* FIT_JS */</script>
 <script>/* IMAGE_JS */</script>
@@ -101,7 +101,7 @@ footer{padding:4px 8px;color:#acb4be;border-top:1px solid #33373c;font-size:11px
   document.getElementById('codex').onclick=()=>command('codex');
   document.getElementById('codex-resume').onclick=()=>command('codex resume');
   document.getElementById('agy').onclick=()=>command('agy');
-  document.getElementById('agy-resume').onclick=()=>command('agy resume');
+  document.getElementById('agy-resume').onclick=()=>command('agy --continue');
   const SYNC_START = '\x1b[?2026h', SYNC_END = '\x1b[?2026l';
   let syncActive = false, syncBuf = '', syncTimer = null, pendingEsc = '';
   const commitWrite = chunk => {
@@ -162,7 +162,7 @@ footer{padding:4px 8px;color:#acb4be;border-top:1px solid #33373c;font-size:11px
     meta:value=>{
       document.getElementById('status').textContent=value.status;
       document.getElementById('rhino-pid').textContent='Rhino PID '+(Number.isInteger(value.rhino_pid) && value.rhino_pid>0 ? value.rhino_pid : '—');
-      const cwd=document.getElementById('cwd');cwd.textContent=value.cwd;cwd.title=value.cwd;
+      const cwd=document.getElementById('cwd');cwd.textContent=value.cwd ? '시작 폴더 · '+value.cwd : '';cwd.title=value.cwd;
       document.getElementById('stop').disabled=!value.running;
       const disabled=!value.running || !value.ready;
       for (const id of ['codex','codex-resume','agy','agy-resume']) {
