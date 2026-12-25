@@ -184,6 +184,7 @@ def cleanup_retired_sessions(storage: Path, *, exclude_token: str = "") -> list[
             # checked; an active or uncertain native owner never reaches here.
             for kind in ("python", "calls"):
                 remove_owned_tree(storage / "tmp" / kind / folder.name, storage / "tmp")
+            # Antigravity workspaces are client-visible. Retirement proves no file ownership there.
             remove_owned_tree(folder, sessions)
             removed.append(folder.name)
         except (OSError, ValueError, RuntimeError):

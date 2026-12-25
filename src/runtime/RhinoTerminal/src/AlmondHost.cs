@@ -23,6 +23,7 @@ internal sealed class AlmondHost : IDisposable
     const string SupportedSlots = SessionFiles.Slots;
     const int StorageProtocol = 2;
     static readonly HashSet<AlmondHost> pendingCleanup = new(); // UI-thread only; retain failed stops.
+    static Eto.Forms.UITimer? cleanupTimer;
     public string PipeName { get; } = "RhinoTerminal-" + Environment.ProcessId + "-" + Guid.NewGuid().ToString("N");
     public string AccessToken { get; } = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N");
     internal static string RuntimeDirectory => AlmondEngine.RuntimeEnvironment.RuntimeDirectory(typeof(AlmondHost).Assembly.Location);
@@ -152,7 +153,7 @@ internal sealed class AlmondHost : IDisposable
         if (pendingCleanup.Any(old => old.binding != null))
             throw new InvalidOperationException("이 Rhino의 이전 Almond 작업이 아직 종료 중입니다. 종료 확인 후 다시 연결하세요.");
         if (binding != null && binding["valid"] is false) Release();
-        if (binding != null) throw new InvalidOperationException("이 패널은 이미 Almond에 연결돼 있습니다. 기존 Codex에서 /exit 후 다시 실행하세요.");
+        if (binding != null) throw new InvalidOperationException("이 패널은 이미 Almond에 연결돼 있습니다. 기존 세션에서 /exit 후 다시 실행하세요.");
         if (!request.TryGetProperty("storage_protocol", out var protocol) ||
             !protocol.TryGetInt32(out var version) || version != StorageProtocol)
             throw new InvalidOperationException("이 패널에는 storage_protocol=2를 지원하는 Almond 실행기가 필요합니다.");
@@ -242,7 +243,7 @@ internal sealed class AlmondHost : IDisposable
         if (binding == null || binding["valid"] is not true) return;
         try { NativeBinding.Invalidate(binding, readyPath, reason, bridge); }
         catch (Exception ex) { RhinoApp.WriteLine("Almond 연결 무효화/중단 확인 필요: " + ex.Message); }
-        report(reason + " — Codex에서 /exit 후 almond를 다시 입력하세요.");
+        report(reason + " — /exit 후 almond(또는 almond agy)를 다시 입력하세요.");
     }
 
     public void CheckDocument()
@@ -287,6 +288,36 @@ internal sealed class AlmondHost : IDisposable
         return true;
     }
 
+    public static void RetryPendingCleanup()
+    {
+        if (pendingCleanup.Count == 0)
+        {
+            if (cleanupTimer != null)
+            {
+                cleanupTimer.Stop();
+                cleanupTimer.Dispose();
+                cleanupTimer = null;
+            }
+            return;
+        }
+        foreach (var host in pendingCleanup.ToArray())
+            host.Release();
+        if (pendingCleanup.Count == 0 && cleanupTimer != null)
+        {
+            cleanupTimer.Stop();
+            cleanupTimer.Dispose();
+            cleanupTimer = null;
+        }
+    }
+
+    static void EnsureCleanupTimer()
+    {
+        if (cleanupTimer != null || pendingCleanup.Count == 0) return;
+        cleanupTimer = new Eto.Forms.UITimer { Interval = 0.5 };
+        cleanupTimer.Elapsed += (_, _) => RetryPendingCleanup();
+        cleanupTimer.Start();
+    }
+
     public void Dispose()
     {
         if (disposed) return;
@@ -295,10 +326,17 @@ internal sealed class AlmondHost : IDisposable
         RhinoDoc.ActiveDocumentChanged -= DocumentChanged;
         RhinoDoc.EndSaveDocument -= AfterSave;
         RhinoDoc.CloseDocument -= BeforeClose;
-        if (!Release())
+        bool released = Release();
+        for (int attempt = 0; !released && attempt < 20; attempt++)
+        {
+            Thread.Sleep(25);
+            released = Release();
+        }
+        if (!released)
         {
             pendingCleanup.Add(this);
-            RhinoApp.WriteLine("Almond 브리지 종료가 지연돼 잠금을 유지합니다. Rhino 재시작이 필요할 수 있습니다.");
+            EnsureCleanupTimer();
+            RhinoApp.WriteLine("Almond 브리지 종료가 지연돼 백그라운드에서 잠금 해제를 재시도합니다.");
         }
     }
 }

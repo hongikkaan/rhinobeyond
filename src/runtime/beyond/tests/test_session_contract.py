@@ -1,13 +1,22 @@
 import asyncio
 import json
+import os
+import sys
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
+from mcp.client.session import ClientSession
+from mcp.client.stdio import StdioServerParameters, stdio_client
+import mcp_types as types
 import pytest
 
+import antigravity_host
+import beyond_host
 import codex_host
+import dot_host
+import host_runtime
 import offline_rhino
-from codex_host import SessionAdapter
+from beyond_host import SessionAdapter
 from offline_rhino import (
     ATTACH, CATALOG, CLOSE, DETACH, LIST, OBSERVE, RECOVER, START, OfflineRhino, broker_for, rejected, value,
 )
@@ -19,7 +28,7 @@ def test_policy_read_failure_has_structured_error(monkeypatch, tmp_path):
     def unavailable(**_):
         raise FileNotFoundError("Policy source is unavailable.")
 
-    monkeypatch.setattr(codex_host, "policy_result", unavailable)
+    monkeypatch.setattr(beyond_host, "policy_result", unavailable)
     adapter = SessionAdapter(CATALOG, data=tmp_path)
     result = asyncio.run(adapter.call("context_01-get_policy", {"policy": "metadata"}))
     assert result.is_error and result.content == []
@@ -66,6 +75,7 @@ def test_attachments_route_and_release_by_document(tmp_path):
     asyncio.run(asyncio.wait_for(scenario(), 10))
 
 
+
 def test_start_retry_attaches_only_to_launched_process(tmp_path):
     async def scenario():
         target = OfflineRhino(tmp_path / "model", "target", pid=2999903)
@@ -102,6 +112,7 @@ def test_start_retry_attaches_only_to_launched_process(tmp_path):
     asyncio.run(asyncio.wait_for(scenario(), 10))
 
 
+
 def test_close_requires_writable_document_and_never_replays_exit(tmp_path):
     async def scenario():
         target = OfflineRhino(tmp_path / "model", "drawing", pid=2999904)
@@ -136,6 +147,7 @@ def test_close_requires_writable_document_and_never_replays_exit(tmp_path):
     asyncio.run(asyncio.wait_for(scenario(), 10))
 
 
+
 def test_display_mode_menu_keeps_fields_available(monkeypatch, tmp_path):
     current_view = "capture_03-current_view"
     inspection = "capture_02-inspection"
@@ -146,7 +158,7 @@ def test_display_mode_menu_keeps_fields_available(monkeypatch, tmp_path):
     )]}
     initial_guid, later_guid = uuid4().hex, str(uuid4())
     hosts = []
-    monkeypatch.setattr(codex_host, "read_hosts", lambda _: hosts)
+    monkeypatch.setattr(beyond_host, "read_hosts", lambda _: hosts)
     adapter = SessionAdapter(catalog, data=tmp_path)
     fields = {tool.name: tool.input_schema["properties"] for tool in adapter.tools}
     assert fields[current_view]["display_mode"]["type"] == "string"
@@ -172,7 +184,7 @@ def test_display_mode_menu_keeps_fields_available(monkeypatch, tmp_path):
 
 
 def test_invalid_local_input_never_opens_broker(monkeypatch, tmp_path):
-    monkeypatch.setattr(codex_host, "read_hosts", lambda _: [])
+    monkeypatch.setattr(beyond_host, "read_hosts", lambda _: [])
     adapter = SessionAdapter(CATALOG, data=tmp_path)
     disallowed = asyncio.run(rejected(adapter, LIST, host_id="unexpected"))
     assert "host_id" in disallowed and adapter.broker is None
@@ -184,7 +196,7 @@ def test_material_inputs_validate_before_dispatch(monkeypatch, tmp_path):
     name = "model_01-assign_material"
     catalog = {"tools": [*CATALOG["tools"], {"name": name, "inputSchema": {"type": "object"}}]}
     monkeypatch.setattr(offline_rhino, "CATALOG", catalog)
-    monkeypatch.setattr(codex_host, "read_hosts", lambda _: [])
+    monkeypatch.setattr(beyond_host, "read_hosts", lambda _: [])
 
     async def scenario():
         target = OfflineRhino(tmp_path / "model", "structure", pid=2999952)
@@ -214,6 +226,7 @@ def test_material_inputs_validate_before_dispatch(monkeypatch, tmp_path):
     asyncio.run(asyncio.wait_for(scenario(), 10))
 
 
+
 def test_integration_probe_uses_exact_advertisement(monkeypatch, tmp_path):
     async def scenario():
         prior = OfflineRhino(tmp_path / "prior", "prior", pid=2999905)
@@ -234,3 +247,105 @@ def test_integration_probe_uses_exact_advertisement(monkeypatch, tmp_path):
             assert target.worker is not None and target.binding is None and prior.worker is None
 
     asyncio.run(asyncio.wait_for(scenario(), 10))
+
+
+def test_format_tool_result_switches_between_structured_only_and_include_text():
+    payload = {"targets": [], "note": "한글"}
+    encoded = json.dumps(payload, ensure_ascii=False)
+    image = types.ImageContent(type="image", data="AA==", mimeType="image/png")
+    duplicate = types.TextContent(type="text", text=encoded)
+    plain = types.TextContent(type="text", text="plain note")
+    structured_only_result = types.CallToolResult(content=[image], structured_content=payload)
+    duplicated_result = types.CallToolResult(content=[duplicate, image], structured_content=payload)
+    plain_only_result = types.CallToolResult(content=[plain])
+
+    codex_view = beyond_host.format_tool_result(
+        duplicated_result, response_mode=beyond_host.RESPONSE_STRUCTURED_ONLY,
+    )
+    assert codex_view.content == [image]
+    assert codex_view.structured_content == payload
+
+    for sample in (structured_only_result, duplicated_result):
+        ag_view = beyond_host.format_tool_result(
+            sample, response_mode=beyond_host.RESPONSE_INCLUDE_TEXT,
+        )
+        assert ag_view.structured_content == payload
+        assert len(ag_view.content) == 2
+        assert ag_view.content[0].type == "text"
+        assert json.loads(ag_view.content[0].text) == payload
+        assert ag_view.content[1] == image
+
+    unstructured = beyond_host.format_tool_result(
+        plain_only_result, response_mode=beyond_host.RESPONSE_INCLUDE_TEXT,
+    )
+    assert unstructured == plain_only_result
+
+    with pytest.raises(ValueError, match="Unsupported response_mode"):
+        beyond_host.format_tool_result(structured_only_result, response_mode="invalid")
+
+
+def test_host_wrappers_expose_expected_response_modes_over_stdio(tmp_path):
+    assert codex_host.RESPONSE_MODE == beyond_host.RESPONSE_STRUCTURED_ONLY
+    assert dot_host.RESPONSE_MODE == beyond_host.RESPONSE_STRUCTURED_ONLY
+    assert antigravity_host.RESPONSE_MODE == beyond_host.RESPONSE_INCLUDE_TEXT
+
+    async def inspect_wrapper(wrapper_path, *, include_text):
+        env = dict(os.environ, ALMOND_BEYOND_DATA=str(tmp_path / wrapper_path.stem))
+        # Isolate the advertisement directory without editing the checkout.
+        runner = (
+            "from pathlib import Path; import os, sys; "
+            f"sys.path.insert(0, {str(host_runtime.ROOT)!r}); "
+            "import beyond_host; "
+            "beyond_host.DATA = Path(os.environ['ALMOND_BEYOND_DATA']); "
+            "beyond_host.DATA.mkdir(parents=True, exist_ok=True); "
+            f"import {wrapper_path.stem} as host; "
+            "host.main(data=beyond_host.DATA)"
+        )
+        params = StdioServerParameters(
+            command=sys.executable,
+            args=["-B", "-X", "utf8", "-u", "-c", runner],
+            env=env,
+            cwd=str(host_runtime.CHECKOUT),
+        )
+        async with stdio_client(params) as (reader, writer):
+            async with ClientSession(reader, writer, read_timeout_seconds=30.0) as client:
+                await client.initialize()
+                listed = await client.call_tool("connect_01-list_up", {})
+                assert not listed.is_error
+                assert listed.structured_content == {"targets": []}
+                if include_text:
+                    assert len(listed.content) == 1
+                    assert listed.content[0].type == "text"
+                    assert json.loads(listed.content[0].text) == {"targets": []}
+                else:
+                    assert listed.content == []
+
+                basic = await client.call_tool("context_01-get_policy", {"policy": "basic"})
+                assert not basic.is_error
+                assert basic.structured_content["selected_policy"] == "basic"
+                if include_text:
+                    assert len(basic.content) == 1
+                    assert basic.content[0].type == "text"
+                    assert json.loads(basic.content[0].text) == basic.structured_content
+                else:
+                    assert basic.content == []
+
+                guide = await client.call_tool("context_01-get_policy", {"fundamental": "space-and-assembly"})
+                assert not guide.is_error
+                assert guide.structured_content["selected_guide"] == {"fundamental": "space-and-assembly"}
+                if include_text:
+                    assert guide.content[0].type == "text"
+                    assert json.loads(guide.content[0].text) == guide.structured_content
+                    assert [item.type for item in guide.content[1:]] == ["image", "image"]
+                else:
+                    assert [item.type for item in guide.content] == ["image", "image"]
+
+    async def scenario():
+        for wrapper, include_text in (
+            (host_runtime.ROOT / "codex_host.py", False),
+            (host_runtime.ROOT / "dot_host.py", False),
+            (host_runtime.ROOT / "antigravity_host.py", True),
+        ):
+            await inspect_wrapper(wrapper, include_text=include_text)
+
+    asyncio.run(asyncio.wait_for(scenario(), 60))

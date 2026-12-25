@@ -24,8 +24,9 @@ from process_identity import process_identity_from_handle
 
 ENGINE = Path(__file__).resolve().parent
 SLOTS = 'ABCDEFGHIJ'
-HELPER_NAMES = {'python.exe', 'pythonw.exe', 'uv.exe', 'uvx.exe',
-                'powershell.exe', 'pwsh.exe', 'cmd.exe', 'node.exe'}
+PYTHON_NAMES = {'python.exe', 'pythonw.exe'}
+HELPER_NAMES = PYTHON_NAMES | {'uv.exe', 'uvx.exe', 'powershell.exe', 'pwsh.exe', 'cmd.exe', 'node.exe'}
+MCP_ENTRY = 'mcp_server.py'
 
 
 def norm(path):
@@ -96,6 +97,69 @@ class Target:
                     windows=[title for _, title in self.process.windows])
 
 
+def _agy_workspace(args):
+    workspaces = set()
+    for i, arg in enumerate(args):
+        lower = arg.lower()
+        value = None
+        if lower == '--add-dir' and i + 1 < len(args):
+            value = args[i + 1]
+        elif lower.startswith('--add-dir='):
+            value = arg.split('=', 1)[1]
+        if value:
+            path = norm(value)
+            if ntpath.isabs(path) and re.search(r'\\\.almond\\tmp\\antigravity\\[0-9a-f]{32}$', path):
+                workspaces.add(path)
+    return workspaces.pop() if len(workspaces) == 1 else None
+
+
+def _ancestors(child, by_pid):
+    seen = set()
+    while child.parent in by_pid and child.pid not in seen:
+        seen.add(child.pid)
+        parent = by_pid[child.parent]
+        if parent.started > child.started:
+            break
+        yield parent
+        child = parent
+
+
+def _unique_server_arg(args, name):
+    # Only accept the launcher spelling; argparse also accepts prefixes and equals forms.
+    candidates = [i for i, arg in enumerate(args)
+                  if arg.startswith('--') and len(arg) > 2 and name.startswith(arg.partition('=')[0])]
+    if len(candidates) != 1:
+        return None
+    i = candidates[0]
+    if args[i] != name or i + 1 == len(args):
+        return None
+    return args[i + 1]
+
+
+def _bound_worker_slot(options):
+    # Match the connection generation as well as its unambiguous slot.
+    slot = slot_for_port(_unique_server_arg(options, '--port'))
+    token = _unique_server_arg(options, '--token') or ''
+    session = _unique_server_arg(options, '--session') or ''
+    drive, tail = ntpath.splitdrive(norm(session))
+    if (not slot or not re.fullmatch(r'[0-9a-f]{32}', token)
+            or not drive or not tail.startswith('\\')
+            or not tail.endswith(f'\\.almond\\.sessions\\{token}\\ready.json')):
+        return None
+    return slot
+
+
+def _same_agy_workspace(worker, workspace):
+    if not workspace:
+        return False
+    storage = ntpath.dirname(ntpath.dirname(ntpath.dirname(workspace)))
+    token = ntpath.basename(workspace)
+    args = worker.process.argv
+    ready = norm(_unique_server_arg(args, '--session') or '')
+    return (ready == ntpath.join(storage, '.sessions', token, 'ready.json')
+            and _unique_server_arg(args, '--token') == token)
+
+
 def direct_target(p, engine):
     """Match executable arguments, never a substring embedded in a prompt/-c code."""
     name = p.name.lower()
@@ -105,11 +169,13 @@ def direct_target(p, engine):
     src = engine.parent
     legacy = src / 'mcp' / 'runtime'
     roots = (engine, legacy)
-    server_paths = {norm(root / 'mcp_server.py') for root in roots}
-    if name in ('python.exe', 'pythonw.exe'):
+    server_paths = {norm(root / MCP_ENTRY) for root in roots}
+    if name in PYTHON_NAMES:
         options = _server_arguments(args[1:], server_paths)
         if options is not None:
-            return Target(p, 'mcp', slot_for_port(option(options, '--port')), 'MCP 실행 파일 일치')
+            slot = _bound_worker_slot(options)
+            if slot:
+                return Target(p, 'mcp', slot, 'MCP 실행 파일 일치')
     elif name == 'codex.exe':
         overrides = {}
         for i, arg in enumerate(args[:-1]):
@@ -138,7 +204,7 @@ def direct_target(p, engine):
                 return Target(p, 'codex', slot_for_port(option(options, '--port')), 'Almond MCP 실행 설정 일치')
     elif name in ('powershell.exe', 'pwsh.exe'):
         path = option(args, '-File')
-        scripts = {norm(root / script) for root in roots for script in ('launch.ps1', 'codex.ps1')}
+        scripts = {norm(root / script) for root in roots for script in ('launch.ps1', 'codex.ps1', 'antigravity.ps1')}
         if path and norm(path) in scripts:
             letter = (option(args, '-Target') or '').upper()
             slot = letter if len(letter) == 1 and letter in SLOTS else slot_for_port(option(args, '-Port'))
@@ -192,31 +258,91 @@ def classify(processes, engine=ENGINE, records=(), protected=()):
                 break
             forbidden.add(parent.pid)
             pid = parent.pid
-    found = {}
+    observed = {}
     for p in processes:
-        if p.pid not in forbidden:
-            target = direct_target(p, engine)
-            if target:
-                found[p.pid] = target
-    # A saved PID is only corroboration; never the sole reason to terminate a process.
-    for r in records:
+        target = direct_target(p, engine)
+        if target:
+            observed[p.pid] = target
+    found = {pid: t for pid, t in observed.items() if pid not in forbidden}
+    # A rejected direct worker must not re-enter as a generic Python helper.
+    possible_workers = {p.pid for p in processes if p.name.lower() in PYTHON_NAMES
+                        and (not p.argv or any(ntpath.basename(norm(arg)) == MCP_ENTRY for arg in p.argv[1:]))}
+    controllers = {pid: t for pid, t in observed.items() if t.kind in ('launcher', 'codex')}
+    controller_slots = {pid: {t.slot} - {None} for pid, t in controllers.items()}
+    workers = {pid: t for pid, t in observed.items() if t.kind == 'mcp'}
+    models = {}
+    # Saved identity can corroborate a controller slot, but never retarget a worker.
+    for record in records:
         try:
-            target = found.get(int(r['pid']))
-            if target and target.process.started == int(r['process_start_ticks']):
-                label = r.get('label')
-                if isinstance(label, str) and len(label) == 1 and label in SLOTS:
-                    target.slot = label
-                if not target.model:
-                    target.model = r.get('model_path', r.get('document_path', '')) or ''
+            pid = int(record['pid'])
+            p = by_pid.get(pid)
+            if p is None or p.started != int(record['process_start_ticks']):
+                continue
+            label = record.get('label')
+            models.setdefault(pid, record.get('model_path', record.get('document_path', '')) or '')
+            if not isinstance(label, str) or len(label) != 1 or label not in SLOTS:
+                continue
+            if pid in controller_slots:
+                controller_slots[pid].add(label)
+                continue
+            if pid in workers:
+                if label != workers[pid].slot:
+                    del workers[pid]
+                    found.pop(pid, None)
+                continue
+            if pid in found:
+                found[pid].slot = label
         except (KeyError, TypeError, ValueError):
             continue
+
+    for pid, controller in controllers.items():
+        claims = controller_slots[pid]
+        if controller.slot is None and len(claims) == 1:
+            controller.slot = next(iter(claims))
+
+    agy_candidates = {}
+    for p in processes:
+        workspace = _agy_workspace(p.argv) if p.started and p.exe else None
+        if workspace or p.name.lower() == 'agy.exe':
+            agy_candidates[p.pid] = workspace
+
+    agy_workers = {}
+    uncertain_workers = set()
+    for pid, target in workers.items():
+        ancestors = list(_ancestors(target.process, by_pid))
+        if any(controller_slots.get(parent.pid, set()) - {target.slot} for parent in ancestors):
+            found.pop(pid, None)
+            uncertain_workers.add(pid)
+        agy = next((parent for parent in ancestors if parent.pid in agy_candidates), None)
+        if agy:
+            agy_workers.setdefault(agy.pid, []).append(target)
+
+    agy_slots = set()
+    for pid, children in agy_workers.items():
+        p = by_pid[pid]
+        matched = [t for t in children if _same_agy_workspace(t, agy_candidates[pid])]
+        slots = {t.slot for t in matched}
+        agy_slots.update(slots)
+        matched_pids = {t.process.pid for t in matched}
+        accepted = matched_pids if len(slots) == 1 and matched_pids.isdisjoint(uncertain_workers) else set()
+        for target in children:
+            if target.process.pid not in accepted:
+                found.pop(target.process.pid, None)
+        # A renamed executable can protect its proven slot without becoming a kill target.
+        if accepted and pid not in forbidden and p.name.lower() == 'agy.exe':
+            found[pid] = Target(p, 'antigravity', next(iter(slots)), 'Almond MCP 실행 설정 일치')
+
+    for pid, target in found.items():
+        if not target.model:
+            target.model = models.get(pid, '')
     # Retain a narrow helper whitelist. Do not sweep plug-in children of Rhino,
     # GUI apps, shared Codex daemons, Windows Terminal or unrelated interpreters.
     for _ in range(len(processes) + 1):
         changed = False
         for p in processes:
             parent = found.get(p.parent)
-            if (p.pid not in found and p.pid not in forbidden and parent and
+            if (p.pid not in found and p.pid not in forbidden and p.pid not in possible_workers and
+                    p.pid not in agy_candidates and parent and
                     parent.kind != 'rhino' and p.name.lower() in HELPER_NAMES and
                     p.started >= parent.process.started and p.exe):
                 found[p.pid] = Target(p, 'helper', parent.slot, '전용 실행기의 확인된 자식')
@@ -240,10 +366,12 @@ def classify(processes, engine=ENGINE, records=(), protected=()):
                     current = parent
             if len(labels) == 1:
                 t.slot = labels.pop()
-    controllers = [t for t in found.values() if t.kind in ('codex', 'launcher')]
+    # Protected controllers and conflicting claims still prevent orphan assumptions.
+    live_slots = [claims or {controllers[pid].slot} for pid, claims in controller_slots.items()]
+    live_slots.append(agy_slots)
     for t in found.values():
         if t.kind in ('mcp', 'helper'):
-            t.orphan = bool(t.slot and not any(c.slot is None or c.slot == t.slot for c in controllers))
+            t.orphan = bool(t.slot and not any(None in claims or t.slot in claims for claims in live_slots))
     return sorted(found.values(), key=lambda t: (t.slot or '?', t.kind, t.process.pid))
 
 
@@ -313,16 +441,25 @@ $ErrorActionPreference='Stop'
 [Console]::OutputEncoding=New-Object System.Text.UTF8Encoding($false)
 $s=(Get-Process -Id $PID).SessionId
 $rows=@(Get-CimInstance Win32_Process -Filter "SessionId = $s" | ForEach-Object {
-  if($_.Name -notin @('Rhino.exe','codex.exe','python.exe','pythonw.exe','powershell.exe','pwsh.exe','cmd.exe','uv.exe','uvx.exe','node.exe')){return}
+  $observed=$_.CreationDate
+  if($null -eq $observed){return}
+  $row=@{pid=[int]$_.ProcessId;parent=[int]$_.ParentProcessId;started=$observed.ToUniversalTime().Ticks.ToString();
+    name=[string]$_.Name;exe='';command=''}
+  # Retain intermediary lineage, without collecting its command or enabling termination.
+  if($_.Name -notin @('Rhino.exe','codex.exe','agy.exe','python.exe','pythonw.exe','powershell.exe','pwsh.exe','cmd.exe','uv.exe','uvx.exe','node.exe') -and
+     $_.CommandLine -notmatch '--add-dir(?:[=\s]).*[\\/]\.almond[\\/]tmp[\\/]antigravity[\\/]'){$row;return}
   $p=$null
   try {
     $p=[Diagnostics.Process]::GetProcessById($_.ProcessId)
     $handle=$p.Handle
     $start=$p.StartTime.ToUniversalTime()
-    if([Math]::Abs(($start-$_.CreationDate.ToUniversalTime()).TotalMilliseconds) -ge 2){return}
-    @{pid=[int]$_.ProcessId;parent=[int]$_.ParentProcessId;started=$start.Ticks.ToString();
-      name=[string]$_.Name;exe=[string]$_.ExecutablePath;command=[string]$_.CommandLine}
+    if([Math]::Abs(($start-$observed.ToUniversalTime()).TotalMilliseconds) -lt 2){
+      $row.started=$start.Ticks.ToString()
+      $row.exe=[string]$_.ExecutablePath
+      $row.command=[string]$_.CommandLine
+    }
   } catch {} finally {if($p){$p.Dispose()}}
+  $row
 })
 ConvertTo-Json -InputObject $rows -Depth 3 -Compress
 """
@@ -411,7 +548,7 @@ def execute(selection, mode, system, engine=ENGINE):
     current = {t.process.key: t for t in planned(current, mode)}
     reports = []
     helpers_failed = False
-    rank = {'codex': 0, 'launcher': 1, 'helper': 2, 'mcp': 3, 'rhino': 4}
+    rank = {'codex': 0, 'antigravity': 0, 'launcher': 1, 'helper': 2, 'mcp': 3, 'rhino': 4}
     for t in sorted(selection, key=lambda t: (rank[t.kind], -t.process.started)):
         now = current.get(t.process.key)
         if now is None or now.kind != t.kind:
@@ -425,7 +562,7 @@ def execute(selection, mode, system, engine=ENGINE):
                 message = system.close_window(now.process)
             else:
                 message = system.terminate(now.process)
-                if t.kind == 'codex':
+                if t.kind in ('codex', 'antigravity'):
                     time.sleep(0.4) # Let MCP children see EOF and close SQLite normally.
             reports.append(dict(pid=t.process.pid, result=message))
         except ProcessLookupError:

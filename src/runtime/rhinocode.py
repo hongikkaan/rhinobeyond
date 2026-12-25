@@ -19,7 +19,9 @@ import threading
 import time
 from uuid import uuid4
 
-from almond_mcp.script.output import LOG_STREAMS, add_result_page, execution_summary
+from almond_mcp.script.output import (
+    LOG_STREAMS, STDOUT_COMPACT_THRESHOLD, STDOUT_PREVIEW_CHARS, add_result_page, execution_summary,
+)
 from project import read_json, verify_process, write_json
 from owned_process import authorize_owned, child_process_identity, launch_owned, read_owned_identity, read_owned_exit
 
@@ -614,6 +616,18 @@ class RhinocodeExecution:
                                     initial=_initial_result, include_ids=include_ids)
                 except (OSError, ValueError, TypeError, RecursionError) as exc:
                     result["result_display_error"] = str(exc)[:4000]
+            if _initial_result and not include_stdout:
+                try:
+                    stdout_path = _owned(directory / "stdout.txt", Path(self.locations["call_root"]))
+                    if stdout_path.exists() and stdout_path.stat().st_size > STDOUT_COMPACT_THRESHOLD:
+                        preview = stdout_path.read_bytes()[:STDOUT_PREVIEW_CHARS * 4].decode(
+                            "utf-8", "replace"
+                        )[:STDOUT_PREVIEW_CHARS]
+                        result["stdout_preview"] = preview
+                        result["truncated"] = True
+                        result.setdefault("result_file", str(stdout_path))
+                except (OSError, ValueError, TypeError):
+                    pass
         if include_stdout:
             for name in LOG_STREAMS:
                 try:

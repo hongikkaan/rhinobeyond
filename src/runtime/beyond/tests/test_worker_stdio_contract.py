@@ -5,9 +5,9 @@ from uuid import uuid4
 
 import pytest
 
-import codex_host
+import beyond_host
 import host_runtime
-from codex_host import Worker
+from beyond_host import Worker
 from fixtures import worker_stdio
 
 
@@ -25,7 +25,7 @@ def test_edited_declaration_blocks_connection(monkeypatch, tmp_path):
 
 def test_worker_verifies_contract_and_forwards_call_identity(monkeypatch):
     async def scenario():
-        parameters = codex_host.StdioServerParameters
+        parameters = beyond_host.StdioServerParameters
         worker_mode = "compatible"
 
         def launch(**settings):
@@ -34,7 +34,7 @@ def test_worker_verifies_contract_and_forwards_call_identity(monkeypatch):
                    "args": ["-B", "-u", worker_stdio.__file__, worker_mode]},
             )
 
-        monkeypatch.setattr(codex_host, "StdioServerParameters", launch)
+        monkeypatch.setattr(beyond_host, "StdioServerParameters", launch)
         token, connection_id, caller = uuid4().hex, uuid4().hex, uuid4().hex
         binding = {"token": token, "ready_path": "offline-ready.json", "port": 1}
         catalog = {"tools": [{"name": worker_stdio.TOOL, "inputSchema": worker_stdio.INPUT}]}

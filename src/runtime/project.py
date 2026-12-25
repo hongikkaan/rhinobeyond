@@ -76,8 +76,26 @@ def project_paths(model: str | Path, *, create: bool = False, recovery: bool = F
     if create:
         # A fresh standalone Rhino receives this directory as TEMP before it starts.
         (storage / "tmp").mkdir(parents=True, exist_ok=True)
-    return dict(model_path=str(path), project_dir=str(path.parent), storage=str(storage),
+    return dict(model_path=str(path), project_dir=str(path.parent),
+                workspace_dir=workspace_root(path), storage=str(storage),
                 state_db=str(storage / "scene.sqlite3"), temp=str(storage / "tmp"))
+
+
+def workspace_root(model: str | Path, *, max_levels: int = 5) -> str:
+    """Return the nearest ancestor holding project context, else the model's folder."""
+    start = Path(model).resolve(strict=False).parent
+    current = start
+    for depth in range(max_levels + 1):
+        if current.is_symlink() or (hasattr(current, "is_junction") and current.is_junction()):
+            break
+        has_context = (current / "PROJECT_CONTEXT").is_dir()
+        has_data_and_kb = (current / "(data)").is_dir() and (current / "Knowledge-Base").is_dir()
+        if has_context or has_data_and_kb:
+            return str(current)
+        if depth >= max_levels or current.parent == current:
+            break
+        current = current.parent
+    return str(start)
 
 
 def connection_paths(model: str | Path, slot: str, token: str, *, create: bool = False,

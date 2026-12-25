@@ -3,6 +3,7 @@
 param(
     [ValidateSet('Auto','A','B','C','D','E','F','G','H','I','J')][string]$Target='Auto',
     [string]$ModelPath,
+    [ValidateSet('codex','antigravity','agy')][string]$Client='codex',
     [switch]$PrepareOnly,
     [switch]$CheckOnly
 )
@@ -67,11 +68,18 @@ try {
             process_start_ticks=$self.StartTime.ToUniversalTime().Ticks.ToString();engine=$PSScriptRoot}
     } finally {$gate.ReleaseMutex();$gate.Dispose()}
     $config=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'settings.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-    . (Join-Path $PSScriptRoot 'codex_path.ps1')
-    $config.codex_exe=Resolve-AlmondCodex -PreferredPath $config.codex_exe
+    $resolvedClient=if($Client -ieq 'agy'){'antigravity'}else{$Client.ToLowerInvariant()}
+    if($resolvedClient -eq 'antigravity'){
+        . (Join-Path $PSScriptRoot 'antigravity_path.ps1')
+        $preferredAgy=if($config.PSObject.Properties['antigravity_exe']){[string]$config.antigravity_exe}else{'auto'}
+        $cliExe=Resolve-AlmondAntigravity -PreferredPath $preferredAgy
+    } else {
+        . (Join-Path $PSScriptRoot 'codex_path.ps1')
+        $cliExe=Resolve-AlmondCodex -PreferredPath $config.codex_exe
+    }
     $python=Get-AlmondPython
     $native=Join-Path $PSScriptRoot '..\rhp\RhinoAlmondBridge\plugin-runtime\Almond.Engine.dll'
-    foreach($file in @($config.rhino_exe,$config.codex_exe,$python,$native)){
+    foreach($file in @($config.rhino_exe,$cliExe,$python,$native)){
         if(-not (Test-Path -LiteralPath $file -PathType Leaf)){throw "필수 실행 파일이 없습니다: $file`n이 메시지를 전달해 주세요."}
     }
     $pointerPath=Join-Path $slotFolder 'active.json'
@@ -175,9 +183,15 @@ try {
     Confirm-Ready $ready
     Write-Host "Almond $Target 연결 완료. 저장은 Rhino에서 Ctrl+S. 다른 파일로 바꾸려면 두 창을 닫고 다시 시작하세요."
     if($PrepareOnly){return}
-    & (Join-Path $PSScriptRoot 'codex.ps1') -Port $port -AlmondVersion $config.almond_version `
-        -RhinoPid $ready.pid -RhinoStartTicks $ready.process_start_ticks -CodexPath $config.codex_exe `
-        -StateDb $project.state_db -WorkDir $project.project_dir -SessionPath $readyPath -SessionToken $ready.token -CheckOnly:$CheckOnly
+    if($resolvedClient -eq 'antigravity'){
+        & (Join-Path $PSScriptRoot 'antigravity.ps1') -Port $port -AlmondVersion $config.almond_version `
+            -RhinoPid $ready.pid -RhinoStartTicks $ready.process_start_ticks -AntigravityPath $cliExe `
+            -StateDb $project.state_db -WorkDir $project.project_dir -SessionPath $readyPath -SessionToken $ready.token -TempRoot $project.temp -CheckOnly:$CheckOnly
+    } else {
+        & (Join-Path $PSScriptRoot 'codex.ps1') -Port $port -AlmondVersion $config.almond_version `
+            -RhinoPid $ready.pid -RhinoStartTicks $ready.process_start_ticks -CodexPath $cliExe `
+            -StateDb $project.state_db -WorkDir $project.project_dir -SessionPath $readyPath -SessionToken $ready.token -CheckOnly:$CheckOnly
+    }
 } catch {
     Write-Host "`n시작하지 못했습니다: $($_.Exception.Message)" -ForegroundColor Red
     exit 1

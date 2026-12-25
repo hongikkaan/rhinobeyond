@@ -85,14 +85,14 @@ def _serve(args, binding, locations, db, *, register_tools, configure):
         migrate_database(locations, args.token)
         cleanup_retired_sessions(Path(locations['storage']), exclude_token=args.token)
         library_dirs = bound_library_dirs()
+        response_mode = getattr(args, "response_mode", "structured_only")
         application = create_server(
             state_db=db,
             library_dirs=library_dirs,
             send=bound_sender,
             execute_source=runtime.execute_rhinocode,
             exchange_reports=lambda: _exchange_reports(runtime),
-            step_selection=lambda: workspace.step_selection(),
-            confirm_loop_output=lambda update: workspace.confirm_loop_output(update),
+            response_mode=response_mode,
         )
     worker_path = Path(locations['session_dir']) / 'worker.json'
     worker = read_json(worker_path)

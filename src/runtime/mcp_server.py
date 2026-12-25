@@ -16,6 +16,7 @@ from pathlib import Path
 from almond_mcp.plan.workspace import register as register_plan_workspace
 from almond_mcp.script.project import register as register_project_scripts
 from almond_mcp.managed_paths import relative_output
+from almond_mcp.tool_response import RESPONSE_INCLUDE_TEXT, RESPONSE_STRUCTURED_ONLY
 from document_session import run_document_session
 from project import read_binding, verify_process
 
@@ -29,6 +30,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--session", type=Path, required=True)
     parser.add_argument("--token", required=True)
     parser.add_argument("--expected-version", help="Require this exact installed almond-mcp version")
+    parser.add_argument("--response-mode", choices=(RESPONSE_STRUCTURED_ONLY, RESPONSE_INCLUDE_TEXT),
+                        default=RESPONSE_STRUCTURED_ONLY,
+                        help="How MCP tool responses populate content blocks alongside structuredContent")
     args = parser.parse_args(argv)
     if not 1024 <= args.port <= 65535 or args.port == 5000:
         parser.error("Choose an unused port from 1024 to 65535, excluding 5000.")
@@ -53,7 +57,7 @@ async def configure_project_context(mcp, args, binding, locations, *, sender=Non
     def verify_current_binding():
         current, _ = read_binding(args.session, args.token)
         if current != binding:
-            raise RuntimeError('Connection changed. Exit Codex and reconnect with almond.')
+            raise RuntimeError('Connection changed. Exit the client and reconnect with almond.')
         verify_process(current)
 
     def project_store():

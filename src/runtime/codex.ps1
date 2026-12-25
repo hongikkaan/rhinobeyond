@@ -17,6 +17,7 @@ param(
 
     [string]$StateDb,
     [string]$WorkDir = (Get-Location).Path,
+    [string]$ProjectRoot = '',
     [string]$Prompt,
     [switch]$CheckOnly,
     [switch]$RhinoTerminal,
@@ -69,12 +70,13 @@ $pythonPath = Get-AlmondPython
 if (-not (Test-Path -LiteralPath $CodexPath -PathType Leaf)) { throw "Codex executable missing: $CodexPath" }
 if (-not (Test-Path -LiteralPath $pythonPath -PathType Leaf)) { throw 'The checkout Python runtime is missing. Run src/mcp/rebuild_environment.ps1.' }
 
+$effectiveProjectRoot = if ($ProjectRoot) { [IO.Path]::GetFullPath($ProjectRoot) } else { [IO.Path]::GetFullPath($WorkDir) }
 Push-Location -LiteralPath $WorkDir
 $previousInput = [Console]::InputEncoding
 $previousOutput = [Console]::OutputEncoding
 $previousPipe = $OutputEncoding
 $previousProjectRoot = $env:ALMOND_PROJECT_ROOT
-$env:ALMOND_PROJECT_ROOT = [IO.Path]::GetFullPath($WorkDir)
+$env:ALMOND_PROJECT_ROOT = $effectiveProjectRoot
 try {
     [Console]::InputEncoding = New-Object System.Text.UTF8Encoding($false)
     [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
@@ -134,7 +136,7 @@ try {
     $arrayToml = '[' + (($pythonArgs | ForEach-Object { ConvertTo-TomlLiteral $_ }) -join ',') + ']'
     $overrides += @('-c', "mcp_servers.$serverName.command=$(ConvertTo-TomlLiteral $pythonPath)")
     $overrides += @('-c', "mcp_servers.$serverName.args=$arrayToml")
-    $overrides += @('-c', "mcp_servers.$serverName.cwd=$(ConvertTo-TomlLiteral $WorkDir)")
+    $overrides += @('-c', "mcp_servers.$serverName.cwd=$(ConvertTo-TomlLiteral $effectiveProjectRoot)")
     $overrides += @('-c', "mcp_servers.$serverName.enabled=true")
     $overrides += @('-c', "mcp_servers.$serverName.required=true")
     $overrides += @('-c', "mcp_servers.$serverName.startup_timeout_sec=120")

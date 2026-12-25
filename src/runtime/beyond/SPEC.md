@@ -3,7 +3,7 @@
 beyond는 외부 Codex와 로컬 stdio MCP 클라이언트의 직접 연결을 제공한다. Rhino 측 AlmondRhino 플러그인은 [Bridge](../../bridge/SPEC.md)가 소유한다.
 [루트 작업 지침](../../../AGENTS.md)과 [공통 경계](../../../SPEC.md)를 함께 따른다.
 
-직접 연결은 `src/runtime/beyond/codex_host.py`에서 stdio 서버를 시작하고 Rhino 연결마다 `external_worker.py`를 실행한다. 기존 Codex 등록을 위해 `src/beyond/codex_host.py`에서 같은 진입점을 실행한다. 호스트 광고·잠금·복구 기록은 기존 `src/beyond/data`에 둔다.
+직접 연결의 공용 stdio 서버는 `src/runtime/beyond/beyond_host.py`에 두고, 클라이언트별 최소 진입점 `codex_host.py`·`dot_host.py`·`antigravity_host.py`가 응답 형식을 선택해 실행한다. `codex_host.py`·`dot_host.py`는 `structuredContent`만 반환하고(이미지 등 비중복 첨부만 유지), `antigravity_host.py`는 `structuredContent`와 동일 JSON의 text `content`를 함께 반환한다. 기존 Codex 등록을 위해 `src/beyond/codex_host.py`에서 `codex_host.py`를 실행한다. 호스트 광고·잠금·복구 기록은 기존 `src/beyond/data`에 둔다.
 외부 Codex CLI는 실행 시 설정을 전달해 연결할 수 있다. 여러 실행에서 쓸 등록과 이전 기록을 전환하는 절차는 [외부 클라이언트 안내](#한-번-설정하기)와 [기존 설치 전환](#기존-설치-전환)을 따른다.
 공개 호출명은 `context_04-get_project_info`, `connect_02-session`, `connect_03-start_session`처럼 `<category>_<NN>-<name>` 형식이며 이전 이름의 alias를 공개하지 않는다. 클라이언트가 붙이는 서버 namespace는 도구 schema와 별개다.
 등록·initialize·tools/list는 catalog만 제공하며 broker·worker· Rhino·모델 DB 연결이나 소유권 잠금을 준비하지 않는다. stdio 통신을 위한 클라이언트별 최소 Python 프로세스는 필요하다. 모델링 준비는 명시적 connect_02-session tool/connect_03-start_session tool 호출에서 한다.
@@ -17,9 +17,10 @@ connect_02-session tool는 discovery host를 재사용하고 connect_04-disconne
 
 | 위치 | 책임 |
 |---|---|
-| `codex_host.py` | Codex와 외부 로컬 MCP 클라이언트의 직접 연결 진입점, stdio 서버와 연결 관리 |
+| `beyond_host.py` | 공용 stdio 서버 본체, 연결 관리, `response_mode`별 결과 포맷 (`structured_only` / `include_text`) |
+| `codex_host.py`, `dot_host.py`, `antigravity_host.py` | 클라이언트별 최소 stdio 진입점 wrapper (`codex`·`dot`: `structured_only`, `antigravity`: `include_text`) |
 | `external_worker.py` | Rhino 연결별 worker |
-| `codex_host.py`의 서버 설명 | 건축설계·모델링·도면·연결 관리 역할을 담은 공통 소개 |
+| `beyond_host.py`의 서버 설명 | 건축설계·모델링·도면·연결 관리 역할을 담은 공통 소개 |
 | `session_start.py` | 명시적 요청으로 새 Rhino를 열고 해당 프로세스의 외부 연결 광고 확인 |
 | `execution_invocation.py` | 선택된 연결의 호출 예약·취소·첫 응답 대기·완료 복구. 연결 탐색·attach·detach는 Broker가 소유 |
 | `session_close.py` | 저장·종료 순서, 호출별 Rhino 종료 가드 생성, 보관 결과 조회. 연결 잠금 아래 `ExecutionInvocations`에서 저장 결과를 확인하고 별도 프로세스 근거로 종료를 확인한다. |
@@ -76,7 +77,7 @@ AlmondRhino 전용 C# 변경은 `src/bridge/AlmondRhino/runtime-manifest.json`�
 
 ## 공통 모델링 안내
 
-외부 host는 `codex_host.py`의 서버 설명을 초기화 응답의 `serverInfo.description`과 `instructions` 앞부분에 제공한다. MCP 서버 이름은 `beyond`다.
+외부 host는 `beyond_host.py`의 서버 설명을 초기화 응답의 `serverInfo.description`과 `instructions` 앞부분에 제공한다. MCP 서버 이름은 `beyond`다.
 이어서 기술 참고 자료 조회 방법과 `guide_version`을 전달한다. 연결을 선택하기 전에도 `context_01-get_policy` tool에서 공개 도구 목록과 기술 참고 자료를 읽을 수 있다. 연결을 선택한 뒤 `context_04-get_project_info` tool로 현재 문서와 실제 Worksession 첨부, DB 파일 목록 및 작업 경로를 조회한다.
 `context_01-get_policy` tool은 연결 선택 전에도 외부 host에서 읽을 수 있다. Rhino-bound worker와 같은 정책 로더를 사용해 JSON text content와 structured content를 전달한다. `metadata`는 요청 시 참고용 `metadata_library.json`을 읽어 메타데이터 키·저장 위치·값 형식과 문서 해시를 반환한다. 카탈로그는 worker와 같은 정책 선택값을 공개하고 개별 도구의 설명 전문을 `tools/list`에 제공한다. 시작 안내 자료·도구 소스·설명 Markdown은 session source fingerprint에 포함한다. 메타데이터 참고 문서의 버전은 응답의 `source_refs` 해시로 확인한다.
 안내 조회 계약과 갱신 절차는 [Context 정책](../../mcp/context/SPEC.md#정책-조회와-시작-안내)을 따른다.
@@ -143,7 +144,7 @@ Codex 앱이나 다음 실행에서도 사용할 등록은 Codex의 MCP 설정�
 1. 일반 Codex 대화에서 "`C:\작업\모델.3dm`을 Almond의 새 세션으로 열어 줘"라고 요청한다.
 2. Codex가 `connect_03-start_session` tool에 절대 `model_path`와 새 `request_id`를 전달한다.
    새 Rhino를 열고 `_almondconnect`를 자동 실행한 뒤 해당 프로세스에만 연결한다. 원본 모델을 저장하거나 기존 Rhino를 종료하지 않는다.
-3. 시작 결과의 `connection_id`를 이 대화에 보관한다. 프로젝트·문서 정보가 필요하면 `context_04-get_project_info` tool에 그 ID와 필요한 `option`을 전달한다. project/document는 한 번의 live 확인을 공유하고, project에 파일 목록·문서 이름·경로·is_bound_document가 나온다. `current_plan_loop_step`의 `database`에서 DB 경로를, `produced_location`에서 산출물 경로를 확인한다. 자료는 `plan_03-execute_looping` tool의 `artifact_dir`에 작성한다.
+3. 시작 결과의 `connection_id`를 이 대화에 보관한다. 프로젝트·문서 정보가 필요하면 `context_04-get_project_info` tool에 그 ID와 필요한 `option`을 전달한다. project/document는 한 번의 live 확인을 공유하고, project에 파일 목록·문서 이름·경로·is_bound_document가 나온다. `current_working_plan`의 `database`에서 DB 경로를, `produced_location`에서 산출물 경로를 확인한다. 자료는 `plan_03-set_working` tool의 `artifact_dir`에 작성한다.
 4. 작업 문서를 저장하고 Rhino까지 종료하려면 `connect_05-close_session` tool에 `connection_id`와 새 `request_id`를 전달한다. 저장 완료를 확인한 뒤 정상 종료한다. 연결만 해제하고 창을 유지하려면 `connect_04-disconnect` tool에 `connection_id`를 전달한다.
 
 새 Rhino는 디스크에 저장된 파일을 연다. 다른 Rhino 창의 저장되지 않은 변경을 복제하지 않는다.
@@ -155,7 +156,7 @@ Codex 앱이나 다음 실행에서도 사용할 등록은 Codex의 MCP 설정�
 2. 등록된 Codex 앱이나 외부 Codex CLI에서 "Almond 연결 목록을 확인하고 이 문서에 연결해 줘"라고 요청한다. 클라이언트가 `connect_01-list_up` tool를 호출한다.
 3. 목록의 정확한 `host_id`와 `model_path`로 `connect_02-session` tool를 호출한다.
    연결·시작 성공 응답의 `model_path`와 `connection_id`를 현재 대화에 함께 저장한다. `store/load`가 있는 Codex에서는 연결마다 변수를 두고 후속 호출에 작업할 연결의 ID를 전달한다. 같은 경로의 파일을 여러 Rhino 창에서 열었다면 응답의 `host_id`로 창을 구분한다.
-4. 필요할 때 `context_04-get_project_info` tool에서 프로젝트·live 문서를 함께 조회한다. 같은 확인을 위해 `inspect_03-get_document_context` tool를 반복 호출하지 않는다. 자료는 `plan_03-execute_looping` tool의 `artifact_dir`에 작성하고, 판단 기준과 작업 절차는 `context_01-get_policy` tool로 한 항목씩 조회한다.
+4. 필요할 때 `context_04-get_project_info` tool에서 프로젝트·live 문서를 함께 조회한다. 같은 확인을 위해 `inspect_03-get_document_context` tool를 반복 호출하지 않는다. 자료는 `plan_03-set_working` tool의 `artifact_dir`에 작성하고, 판단 기준과 작업 절차는 `context_01-get_policy` tool로 한 항목씩 조회한다.
 5. 저장·정상 종료는 `connect_05-close_session` tool에 연결 ID와 새 요청 ID를, 창을 유지한 연결 해제는 `connect_04-disconnect` tool에 연결 ID를 전달한다. 문서 변경 후에는 재연결한다.
 
 `connect_05-close_session` tool이 지연되면 원래의 `connection_id`와 `request_id`로 결과를 조회한다. [정상 종료와 미확정 요청](../CONNECTION-SPEC.md)의 저장·종료 조건이 적용된다.
@@ -168,7 +169,7 @@ Rhino가 없으면 MCP 초기화와 도구 목록은 정상이고 연결 가능�
 
 ### 공통 도구를 수정했을 때
 
-이 파일은 설치·사용·개발 참고 문서다. `codex_host.py`의 서버 설명은 초기화 응답에 실린다. `output_contracts.py`는 공통 공개 선언에서 도구 설명과 입출력 schema를 제공한다. 실행 상태에 따른 사유는 각 도구의 응답에서 확인한다.
+이 파일은 설치·사용·개발 참고 문서다. `beyond_host.py`의 서버 설명은 초기화 응답에 실린다. `output_contracts.py`는 공통 공개 선언에서 도구 설명과 입출력 schema를 제공한다. 실행 상태에 따른 사유는 각 도구의 응답에서 확인한다.
 
 Codex 직접 연결에서는 `context_01-get_policy` tool, `connect_01-list_up` tool, `connect_02-session` tool, `connect_03-start_session` tool을 연결 ID 없이 호출한다. 나머지 도구는 매번 `connection_id`를 받는다. 생략하면 `connection_id가 지정되지 않았습니다` 오류로 요청이 중단된다. 연결 해제나 MCP 재시작 뒤 보관된 결과를 조회할 때는 `script_03-get_execution` tool 또는 `connect_05-close_session` tool에 원래의 `connection_id`와 `request_id`를 함께 전달한다.
 
@@ -208,7 +209,7 @@ C#/RHP/DLL 수정은 빌드된 실행 파일을 반영한 뒤 Rhino를 정상 �
 
 ## Dot 클라이언트 사용
 
-`src/runtime/dot/dot_client.py`는 beyond host를 자식 프로세스로 실행한다. 기존 `src/dots/dot_client.py`에서도 같은 클라이언트를 시작할 수 있다. 실행할 서버 경로와 세션은 Dot 프로세스가 관리한다.
+`src/runtime/dot/dot_client.py`는 `dot_host.py`를 자식 프로세스로 실행한다. 기존 `src/dots/dot_client.py`에서도 같은 클라이언트를 시작할 수 있다. 실행할 서버 경로와 세션은 Dot 프로세스가 관리한다.
 
 ### Dot 시작과 세션 유지
 

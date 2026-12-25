@@ -13,15 +13,14 @@ import json
 from uuid import uuid4
 
 import mcp_types as types
-from almond_mcp.plan.completion import CLEANUP_UNKNOWN, TEMP_CLEANUP_FAILED
-from almond_mcp.plan.workspace import overlapping_step_error
+from almond_mcp.plan.workspace import CLEANUP_UNKNOWN, TEMP_CLEANUP_FAILED
 from almond_mcp.tool_declarations import public_result
 from almond_mcp.tool_response import error_payload
 
 
 SCRIPT_TOOLS = frozenset({"script_01-run_project_python", "script_02-run_rhino"})
 GET_EXECUTION = "script_03-get_execution"
-NEXT_STEP = "plan_11-next_step"
+SET_WORKING = "plan_03-set_working"
 RECOVERY_TIMEOUT = 10.0
 
 
@@ -65,8 +64,6 @@ class ExecutionInvocations:
         self.reject_pending_close, self.check_binding = reject_pending_close, check_binding
         self.read_execution = read_execution
 
-        self._step_admissions: set[str] = set()
-
     async def _fail(self, conn, reason):
         if not conn.closing:
             conn.state, conn.reason = "unconfirmed", reason
@@ -90,11 +87,10 @@ class ExecutionInvocations:
         body = result.structured_content
         if not isinstance(body, dict):
             return False
-        step = body.get("step")
         return (body.get("status") == "error" and body.get("error_code") == TEMP_CLEANUP_FAILED
                 and body.get("cleanup_state") == CLEANUP_UNKNOWN and body.get("changed") is True
                 and body.get("requires_reconciliation") is True
-                and isinstance(step, dict) and step.get("status") == "completed")
+                and body.get("working") is True)
 
     @staticmethod
     def _retain_cli(conn, reservation_id):
@@ -201,20 +197,7 @@ class ExecutionInvocations:
         return json_result(value, GET_EXECUTION)
 
     async def invoke(self, conn, name, arguments, invocation):
-        if name != NEXT_STEP:
-            return await self._invoke_queued(conn, name, arguments, invocation)
-
-        # Claim before the host queue; the document worker cannot see calls held here.
-        key = conn.connection_id
-        if key in self._step_admissions:
-            result = json_result(overlapping_step_error(), name)
-            result.is_error = True
-            return result
-        self._step_admissions.add(key)
-        try:
-            return await self._invoke_queued(conn, name, arguments, invocation)
-        finally:
-            self._step_admissions.remove(key)
+        return await self._invoke_queued(conn, name, arguments, invocation)
 
     async def _invoke_queued(self, conn, name, arguments, invocation):
         from project import serial_gate
@@ -288,7 +271,8 @@ class ExecutionInvocations:
                                 await self._fail(conn, reason)
                                 return error_result(reason)
             else:
-                identity = {"caller_request_id": reservation_id} if name == NEXT_STEP else {}
+                identity = ({"caller_request_id": reservation_id}
+                            if name == SET_WORKING and arguments.get("cleanup_temp") else {})
                 result = await asyncio.wait_for(conn.worker.call(name, arguments, **identity), self.call_timeout)
             invocation.worker_result = result
             state = await conn.worker.state()
@@ -298,8 +282,8 @@ class ExecutionInvocations:
                     self._retain_cli(conn, reservation_id)
                     return result
                 reason = "Rhino execution outcome is unconfirmed. Do not repeat the operation automatically."
-                # Fence Rhino even when this call's worker reply proves the Step save.
-                if name == NEXT_STEP and self._temp_receipt(result, state, reservation_id):
+                # Fence Rhino even when this call's worker reply proves the Plan selection save.
+                if name == SET_WORKING and self._temp_receipt(result, state, reservation_id):
                     await self._fail(conn, reason)
                     return result
                 raise RuntimeError(reason)
