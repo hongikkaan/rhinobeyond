@@ -64,6 +64,13 @@ window.DomainExplorer = class {
       event.preventDefault();
       event.stopPropagation();
       this.state.filters = {};
+      const queryFile = this.queryFile();
+      if (queryFile) {
+        this.writeFileDefault(this.schema?.path, {
+          file: queryFile,
+          overridden: true,
+        });
+      }
       Object.assign(this.current, { offset: 0, focus: "", parent: "" });
       this.save();
       this.chrome();
@@ -168,27 +175,53 @@ window.DomainExplorer = class {
         }
       } else {
         const text = String(entry),
+          trimmed = text.trim(),
+          artifactPath = trimmed.replace(/^(?:file|파일)\s*:\s*/i, "").trim(),
           pre = this.node("pre");
-        let end = 0;
-        const links = /^https?:\/\/\S+$/.test(text)
-          ? [{ 0: text, index: 0 }]
-          : text.matchAll(/https?:\/\/[^\s<>"]+/g);
-        for (const match of links) {
-          pre.append(document.createTextNode(text.slice(end, match.index)));
-          try {
-            new URL(match[0]);
-            const link = this.node("a", match[0]);
-            link.href = match[0];
-            link.target = "_blank";
-            link.rel = "noopener noreferrer";
-            pre.append(link);
-          } catch {
-            pre.append(document.createTextNode(match[0]));
+        const isLocalArtifactPath =
+          artifactPath.length > 0 &&
+          !/^https?:\/\//i.test(artifactPath) &&
+          !/[\r\n]/.test(artifactPath) &&
+          (/^[A-Za-z]:[\\/]/.test(artifactPath) ||
+            /^\.almond[\\/]/.test(artifactPath) ||
+            /^produced[\\/]/.test(artifactPath) ||
+            /^\.\.?[\\/]/.test(artifactPath) ||
+            /\.(pdf|png|jpe?g|webp|svg|md|txt|csv|json|3dm|dwg|dxf)$/i.test(artifactPath));
+        if (isLocalArtifactPath) {
+          const btn = this.node("button", trimmed, "artifact-link");
+          btn.type = "button";
+          btn.title = "로컬 파일 또는 폴더 열기";
+          btn.addEventListener("click", async () => {
+            try {
+              const res = await this.api("/api/open-artifact", { path: artifactPath });
+              this.notify?.(`열기 요청: ${res.opened}`);
+            } catch (err) {
+              this.notify?.(err.message || "파일을 열지 못했습니다.", true);
+            }
+          });
+          parent.append(btn);
+        } else {
+          let end = 0;
+          const links = /^https?:\/\/\S+$/.test(text)
+            ? [{ 0: text, index: 0 }]
+            : text.matchAll(/https?:\/\/[^\s<>"]+/g);
+          for (const match of links) {
+            pre.append(document.createTextNode(text.slice(end, match.index)));
+            try {
+              new URL(match[0]);
+              const link = this.node("a", match[0]);
+              link.href = match[0];
+              link.target = "_blank";
+              link.rel = "noopener noreferrer";
+              pre.append(link);
+            } catch {
+              pre.append(document.createTextNode(match[0]));
+            }
+            end = match.index + match[0].length;
           }
-          end = match.index + match[0].length;
+          pre.append(document.createTextNode(text.slice(end)));
+          parent.append(pre);
         }
-        pre.append(document.createTextNode(text.slice(end)));
-        parent.append(pre);
       }
     }
     if (wrapped && original.truncated)
@@ -260,6 +293,26 @@ window.DomainExplorer = class {
       host.append(this.field(spec?.label ?? key, value, { ...options, format: this.fieldFormat(spec, key) }));
     }
   }
+  queryFile() {
+    return new URLSearchParams(location.search).get("file") || "";
+  }
+  fileDefaultKey(path) {
+    return "dashboard-file-default:" + path;
+  }
+  readFileDefault(path) {
+    if (!path) return null;
+    try {
+      return JSON.parse(sessionStorage.getItem(this.fileDefaultKey(path)) || "null");
+    } catch {
+      return null;
+    }
+  }
+  writeFileDefault(path, data) {
+    if (!path) return;
+    try {
+      sessionStorage.setItem(this.fileDefaultKey(path), JSON.stringify(data));
+    } catch {}
+  }
   save() {
     if (this.schema?.path) {
       try {
@@ -304,6 +357,32 @@ window.DomainExplorer = class {
       );
       if (schemaVersion !== this.schemaVersion) return;
       this.optionNotes = options.notes || [];
+      const queryFile = this.queryFile();
+      if (queryFile) {
+        const storedDefault = this.readFileDefault(schema.path);
+        const lastAppliedDefaultFile = storedDefault?.file || "";
+        const overridden = Boolean(storedDefault?.overridden);
+        if (queryFile !== lastAppliedDefaultFile || !overridden) {
+          if (queryFile !== lastAppliedDefaultFile) {
+            for (const viewState of Object.values(this.state.views)) {
+              Object.assign(viewState, { offset: 0, focus: "", parent: "" });
+            }
+          }
+          const availableFiles = (options.files || []).map((item) =>
+            typeof item === "string" ? item : item.id,
+          );
+          if (availableFiles.includes(queryFile)) {
+            this.state.filters.file = queryFile;
+          } else if (queryFile !== lastAppliedDefaultFile) {
+            delete this.state.filters.file;
+          }
+          this.writeFileDefault(schema.path, {
+            file: queryFile,
+            overridden: false,
+          });
+          this.save();
+        }
+      }
       this.buildFilters(options);
     } catch (error) {
       if (schemaVersion === this.schemaVersion)
@@ -343,6 +422,15 @@ window.DomainExplorer = class {
       }
       select.addEventListener("change", () => {
         this.state.filters[key] = select.value;
+        if (key === "file") {
+          const queryFile = this.queryFile();
+          if (queryFile) {
+            this.writeFileDefault(this.schema?.path, {
+              file: queryFile,
+              overridden: true,
+            });
+          }
+        }
         Object.assign(this.current, { offset: 0, focus: "" });
         this.save();
         this.chrome();

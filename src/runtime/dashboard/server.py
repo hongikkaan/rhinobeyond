@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import re
 import secrets
 import sqlite3
 import subprocess
@@ -17,6 +19,48 @@ from urllib.parse import parse_qs, urlsplit
 from .database import Database
 
 WEB = Path(__file__).with_name("web")
+BLOCKED_OPEN_SUFFIXES = frozenset({
+    ".exe", ".bat", ".cmd", ".ps1", ".vbs", ".vbe", ".js", ".jse",
+    ".wsf", ".wsh", ".msi", ".msp", ".com", ".scr", ".pif", ".hta",
+    ".reg", ".lnk", ".py", ".pyw", ".sh",
+})
+
+
+def project_root_for_database(db_path: Path) -> Path:
+    resolved = db_path.expanduser().resolve()
+    if resolved.parent.name.lower() == ".almond":
+        return resolved.parent.parent.resolve()
+    return resolved.parent.resolve()
+
+
+def _launch_local_path(target: Path) -> None:
+    if sys.platform == "win32":
+        os.startfile(str(target))
+    elif sys.platform == "darwin":
+        subprocess.Popen(["open", str(target)])
+    else:
+        subprocess.Popen(["xdg-open", str(target)])
+
+
+def open_local_artifact(raw_path: str, project_root: Path, *, opener=None) -> Path:
+    if not isinstance(raw_path, str):
+        raise ValueError("열 파일 경로가 올바르지 않습니다.")
+    cleaned = raw_path.strip().strip('"').strip("'")
+    cleaned = re.sub(r"^(?:file|파일)\s*:\s*", "", cleaned, flags=re.IGNORECASE).strip()
+    if not cleaned or any(ch in cleaned for ch in ("\r", "\n", "\0")):
+        raise ValueError("열 파일 경로가 비어 있거나 올바르지 않습니다.")
+    root = project_root.resolve()
+    candidate = Path(cleaned)
+    joined = candidate if candidate.is_absolute() else (root / candidate)
+    target = joined.resolve()
+    if not target.is_relative_to(root):
+        raise PermissionError("프로젝트 루트 바깥의 경로는 열 수 없습니다.")
+    if not target.exists():
+        raise FileNotFoundError(f"경로가 존재하지 않습니다: {cleaned}")
+    if target.is_file() and target.suffix.lower() in BLOCKED_OPEN_SUFFIXES:
+        raise PermissionError(f"실행 가능한 파일 형식({target.suffix})은 대시보드에서 열 수 없습니다.")
+    (opener or _launch_local_path)(target)
+    return target
 
 
 def pick_database_file():
@@ -168,7 +212,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self._allowed(True):
             return
-        if self.path not in ("/api/open", "/api/pick"):
+        if self.path not in ("/api/open", "/api/pick", "/api/open-artifact"):
             self._reply(404, {"error": "페이지가 없습니다."})
             return
         try:
@@ -178,6 +222,21 @@ class DashboardHandler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(size))
             if not isinstance(body, dict):
                 raise ValueError("파일 선택 요청이 올바르지 않습니다.")
+            if self.path == "/api/open-artifact":
+                database = self.server.database
+                if database is None:
+                    raise ValueError("먼저 DB 파일을 선택해 주세요.")
+                root = project_root_for_database(database.path)
+                try:
+                    opened = open_local_artifact(body.get("path", ""), root)
+                except PermissionError as exc:
+                    self._reply(403, {"error": str(exc)})
+                    return
+                except FileNotFoundError as exc:
+                    self._reply(404, {"error": str(exc)})
+                    return
+                self._reply(200, {"opened": str(opened)})
+                return
             with self.server.open_lock:
                 path = pick_database_file() if self.path == "/api/pick" else body.get("path")
                 if self.path == "/api/pick" and path is None:

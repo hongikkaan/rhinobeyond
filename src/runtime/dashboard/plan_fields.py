@@ -58,7 +58,10 @@ def current_fields(plan, version, snapshot, raw_columns):
         fields.pop(key, None)
     live = _storage_fields("plan", plan)
     live.update(_storage_fields("version", version))
-    return fields | live
+    merged = fields | live
+    if merged.get("completed_summary") is None:
+        merged["completed_summary"] = ""
+    return merged
 
 
 def _storage_fields(owner, record):

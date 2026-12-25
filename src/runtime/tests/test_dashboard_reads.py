@@ -87,7 +87,12 @@ def test_dashboard_filters_stored_context_and_keeps_previous_version_evidence(tm
         task = body["groups"][0]
         assert task["version_no"] == 2
         assert task["version_numbers"] == [1, 2]
-        assert task["artifact_dir"] == ".almond/produced/261211_entrance/Version_02"
+        with closing(sqlite3.connect(path)) as reader:
+            lobby_file_id = reader.execute(
+                "SELECT file_id FROM project_files WHERE file_name='Lobby.3dm'"
+            ).fetchone()[0]
+        expected_artifact_dir = f".almond/produced/{lobby_file_id}/261211_entrance/02"
+        assert task["artifact_dir"] == expected_artifact_dir
         assert task["file_names"] == ["Courtyard.3dm", "Lobby.3dm"]
         assert task["assigned_file_names"] == ["Lobby.3dm"]
         assert task["context_file_names"] == ["Courtyard.3dm"]
@@ -116,7 +121,7 @@ def test_dashboard_filters_stored_context_and_keeps_previous_version_evidence(tm
         status, body = request_domain("domain-detail", view="tasks", id=plan, version_no=2)
         assert status == HTTPStatus.OK
         current_fields = body["fields"]
-        assert current_fields["artifact_dir"] == ".almond/produced/261211_entrance/Version_02"
+        assert current_fields["artifact_dir"] == expected_artifact_dir
         assert current_fields["review_url"] == "https://example.com/entrance"
         assert current_fields["artifact_refs"] == []
         assert not {"snapshot_json", "artifact_refs_json", "internal_note", "file_name", "status"} & current_fields.keys()
@@ -179,6 +184,8 @@ def test_dashboard_reads_file_membership_from_the_stored_contract(tmp_path):
     task_view = dashboard.domain_page("tasks", file="Design.3dm")["groups"]
     assert [task["id"] for task in task_view] == ["a", "c"]
     assert all("detail_fields" not in task for task in task_view)
+    assert all(task["completed_summary"] == "" for task in task_view)
+    assert dashboard.domain_detail("tasks", "a")["fields"]["completed_summary"] == ""
     assert task_view[1]["file_names"] == ["Design.3dm", "Survey.3dm"]
     assert task_view[1]["assigned_file_names"] == ["Survey.3dm", "Design.3dm"]
     phase_view = dashboard.domain_page("phases", file="Design.3dm")["groups"]
@@ -225,3 +232,48 @@ def test_dashboard_domain_detail_does_not_publish_raw_columns(tmp_path):
         assert status == HTTPStatus.OK
         assert body["fields"]["description"] == "Public description"
         assert "Never display" not in json.dumps(body)
+
+
+def test_dashboard_exposes_completed_summary_and_accepts_file_query_route(tmp_path):
+    path = tmp_path / "Design.sqlite3"
+    plan, _, _ = create_sample(path)
+    with closing(sqlite3.connect(path)) as writer, writer:
+        writer.execute(
+            "UPDATE generation_plans SET completed_summary=? WHERE plan_id=?",
+            ("최종 입구 폭 1500mm 확정 및 검토 도면 제출", plan),
+        )
+    original = path.read_bytes()
+
+    with serve_database(path) as server:
+        with closing(HTTPConnection("127.0.0.1", server.server_port, timeout=5)) as connection:
+            connection.request("GET", "/?file=Lobby.3dm")
+            response = connection.getresponse()
+            assert response.status == HTTPStatus.OK
+            html = response.read()
+            assert b"/domain.js" in html
+
+        headers = {"X-Dashboard-Token": server.token}
+        status, schema = _request(server, "/api/schema", headers=headers)
+        assert status == HTTPStatus.OK
+        body_specs = {spec["key"]: spec for spec in schema["display"]["views"]["tasks"]["body"]}
+        assert body_specs["completed_summary"]["label"] == "완료한 내용"
+
+        query = urlencode({"database": str(path), "view": "tasks", "focus": plan})
+        status, page = _request(server, "/api/domain?" + query, headers=headers)
+        assert status == HTTPStatus.OK
+        assert page["groups"][0]["completed_summary"] == "최종 입구 폭 1500mm 확정 및 검토 도면 제출"
+        assert page["groups"][0]["detail_fields"]["completed_summary"] == "최종 입구 폭 1500mm 확정 및 검토 도면 제출"
+
+        status, detail = _request(server, "/api/domain-detail?" + urlencode({"database": str(path), "view": "tasks", "id": plan}), headers=headers)
+        assert status == HTTPStatus.OK
+        assert detail["fields"]["completed_summary"] == "최종 입구 폭 1500mm 확정 및 검토 도면 제출"
+
+        status, searched = _request(
+            server,
+            "/api/domain?" + urlencode({"database": str(path), "view": "tasks", "search": "1500mm 확정"}),
+            headers=headers,
+        )
+        assert status == HTTPStatus.OK
+        assert [g["id"] for g in searched["groups"]] == [plan]
+
+    assert path.read_bytes() == original

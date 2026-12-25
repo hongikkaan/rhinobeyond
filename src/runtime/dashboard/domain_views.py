@@ -173,7 +173,7 @@ class DomainViews:
             "files": ("project_files", "file_name", ("file_name", "description")),
             "holons": (self.holon_table, self.holon_key, ("name",)),
             "phases": ("generation_phases", "phase_id", ("name", "description")),
-            "tasks": ("generation_plans", "plan_id", ("title", "goal", "grounding")),
+            "tasks": ("generation_plans", "plan_id", ("title", "goal", "grounding", "completed_summary")),
         }[kind]
         where, params = self.search_clause(table, names, search)
         if focus:
@@ -208,7 +208,7 @@ class DomainViews:
             groups = getattr(self, kind)(records)
         if kind == "phases" and not more and not focus:
             where = "(phase_id IS NULL OR phase_id='')"
-            search_where, args = self.search_clause("generation_plans", ("title", "goal", "grounding"), search)
+            search_where, args = self.search_clause("generation_plans", ("title", "goal", "grounding", "completed_summary"), search)
             filter_where, filter_args = self.task_filter(file=file)
             unassigned = self.rows(
                 "generation_plans",
@@ -247,7 +247,7 @@ class DomainViews:
         tasks = []
         if self.has("generation_plans", "plan_id"):
             where, params = self.task_filter(file=file, phase=phase, scene=scene, status=status, execution=execution)
-            search_where, search_params = self.search_clause("generation_plans", ("title", "goal", "grounding"), search)
+            search_where, search_params = self.search_clause("generation_plans", ("title", "goal", "grounding", "completed_summary"), search)
             tasks = self.rows(
                 "generation_plans",
                 "(" + where + ") AND " + search_where,
@@ -785,12 +785,18 @@ class DomainViews:
                 for key in PLAN_STORAGE["version"]
                 if key in card_fields
             }
+            completed_summary = (
+                card_fields.get("completed_summary", "")
+                if self.has("generation_plans", "completed_summary")
+                else ""
+            )
             result.append({
                 "id": row["plan_id"],
                 "name": label(row, "title", "name"),
                 "version_no": row.get("version_no"),
                 "status": version.get("status", row.get("status")),
                 **extra_version,
+                "completed_summary": completed_summary,
                 "plan_artifact_dir": row.get("artifact_dir"),
                 **navigation,
                 **detail,

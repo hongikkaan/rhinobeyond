@@ -9,7 +9,7 @@ const node = (tag, text, className) => {
 let token =
   location.hash.slice(1) || sessionStorage.getItem("dashboard-token") || "";
 if (token) sessionStorage.setItem("dashboard-token", token);
-history.replaceState(null, "", location.pathname);
+history.replaceState(null, "", location.pathname + location.search);
 async function api(path, body) {
   const response = await fetch(path, {
     method: body === undefined ? "GET" : "POST",

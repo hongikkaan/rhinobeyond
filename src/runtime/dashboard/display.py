@@ -77,6 +77,7 @@ VIEWS: dict[str, dict[str, Any]] = {
             item("feedback", "Feedback", format="value", owner="version"),
             item("takeaways", "Takeaways", format="value", owner="version"),
             item("design_rationale", "Design Rationale", format="value", owner="version"),
+            item("completed_summary", "완료한 내용", format="value", owner="plan"),
             item("input_refs", "Input Refs", format="value", owner="version", alias="input_refs_json", alias_format="json"),
             item("output_refs", "Output Refs", format="value", owner="version", alias="output_refs_json", alias_format="json"),
             item("artifact_refs", "Artifact Refs", format="value", owner="version", alias="artifact_refs_json", alias_format="json"),
@@ -88,6 +89,7 @@ VIEWS: dict[str, dict[str, Any]] = {
 PLAN_STORAGE = {
     "plan": {
         "plan_id": "plan_id",
+        "completed_summary": "completed_summary",
         "plan_artifact_dir": "artifact_dir",
         "created_at": "created_at",
         "updated_at": "updated_at",
