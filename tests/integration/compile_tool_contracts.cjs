@@ -1,11 +1,19 @@
 const {createHash} = require('node:crypto');
+const {execFileSync} = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const {parseArgs} = require('node:util');
 
 const ROOT = path.resolve(__dirname, '..', '..');
-const SOURCE = path.join(ROOT, 'TOOL-DECLARATIONS-CURRENT.md');
+const DOCUMENT = path.join(ROOT, 'TOOL-DECLARATIONS-CURRENT.md');
 const TARGET = path.join(ROOT, 'src', 'mcp', 'public_contract_data.json');
+const SHARED_TYPES = path.join(ROOT, 'src/mcp/tool-types.ts');
+const CONNECTION_SCHEMA = path.join(ROOT, 'src/runtime/beyond/connection_id.schema.json');
+// Preserve the published navigation order when a declaration changes owner.
+const TOPICS = [
+  'connect', 'context', 'plan', 'script', 'inspect', 'model', 'intersect', 'research',
+  'diagram', 'analysis', 'scene', 'capture', 'grasshopper', 'drawing', 'asset',
+];
 const TS_IN_VSCODE = path.join('resources', 'app', 'extensions', 'node_modules',
                                'typescript', 'lib', 'typescript.js');
 const {values: options} = parseArgs({
@@ -134,7 +142,8 @@ function reference(node, input, locals) {
   const name = node.typeName.getText();
   const parameters = [...node.typeArguments ?? []].map(arg => convert(arg, input, locals));
   const argumentCount = {Integer: 0, Array: 1, Record: 2, Partial: 1, Omit: 2, Pick: 2};
-  const alias = aliases.get(name);
+  const topic = node.getSourceFile().fileName.split('_')[0];
+  const alias = aliases.get(topic + '/' + name) ?? aliases.get('shared/' + name);
   const expected = argumentCount[name] ?? alias?.typeParameters?.length ?? 0;
   if (parameters.length !== expected) {
     throw Error(`${name} expects ${expected} type arguments.`);
@@ -234,18 +243,43 @@ function root(schema, input) {
   return {...object(properties, required, true), anyOf: variants};
 }
 
-function readDeclaration([, name, description, code]) {
+function toolInput(node) {
+  if (!ts.isTypeReferenceNode(node) || node.typeName.getText() !== 'ConditionalInput') {
+    return root(convert(node, true), true);
+  }
+  if (node.typeArguments?.length !== 1) {
+    throw Error('ConditionalInput expects one union of object inputs.');
+  }
+  const {anyOf: branches, ...signature} = root(convert(node.typeArguments[0], true), true);
+  if (!branches) {
+    throw Error('ConditionalInput expects one union of object inputs.');
+  }
+  // Reject inputs that fail every branch without hiding common fields in Codex.
+  return {...signature, not: {allOf: branches.map(branch => ({not: branch}))}};
+}
+
+function readTypes(name, code) {
   const source = ts.createSourceFile(name, code, ts.ScriptTarget.Latest, true);
   if (source.parseDiagnostics.length) {
     throw Error(name + ': ' + source.parseDiagnostics.map(d => d.messageText).join(', '));
   }
   commentAt.set(name, new Set());
   for (const statement of source.statements) {
-    if (ts.isTypeAliasDeclaration(statement)) {
-      if (aliases.has(statement.name.text)) { throw Error(`Duplicate alias ${statement.name.text}`); }
-      aliases.set(statement.name.text, statement);
+    if (!ts.isTypeAliasDeclaration(statement)) {
+      if (name === 'shared' || !ts.isVariableStatement(statement)) {
+        throw Error(`Unexpected statement in ${name}: ${statement.getText()}`);
+      }
+      continue;
     }
+    const key = name.split('_')[0] + '/' + statement.name.text;
+    if (aliases.has(key)) { throw Error(`Duplicate alias ${statement.name.text}`); }
+    aliases.set(key, statement);
   }
+  return source;
+}
+
+function readDeclaration({name, description, code, constraints}) {
+  const source = readTypes(name, code);
   const variables = source.statements.filter(s => ts.isVariableStatement(s));
   const declaration = variables[0]?.declarationList.declarations[0];
   if (variables.length !== 1 || variables[0].declarationList.declarations.length !== 1 ||
@@ -269,7 +303,7 @@ function readDeclaration([, name, description, code]) {
     throw Error(`Expected JsonResult or CallToolResult for ${name}.`);
   }
   const wrapped = result.typeName.text === 'JsonResult';
-  return {name, description, code, wrapped, input: method.parameters[0].type, output: result.typeArguments[0]};
+  return {name, description, code, wrapped, constraints, input: method.parameters[0].type, output: result.typeArguments[0]};
 }
 
 function checkComments({name, code}) {
@@ -282,101 +316,29 @@ function checkComments({name, code}) {
   }
 }
 
-function variant(schema, type) {
-  if (schema.type === type) { return schema; }
-  for (const choice of schema.anyOf ?? []) {
-    const result = variant(choice, type);
-    if (result) { return result; }
-  }
-}
+function constrainedInput(tool, connectionSchema) {
+  // A TS alias can share object references. A bound applies only at its declared path.
+  const schema = JSON.parse(JSON.stringify(toolInput(tool.input)));
+  const properties = schema.properties;
+  if (properties.connection_id) { Object.assign(properties.connection_id, connectionSchema); }
 
-function tightenMetadata(schema) {
-  // Metadata tests allow 16 conditions, or one per include/exclude side.
-  const list = variant(schema, 'array');
-  const comparison = variant(schema, 'object');
-  list.maxItems = 16;
-  comparison.minProperties = 1;
-  for (const test of [list.items, comparison.properties.include.items, comparison.properties.exclude.items]) {
-    test.properties.key.minLength = 1;
-    Object.assign(test.properties.any_of, {minItems: 1, maxItems: 64});
-  }
-}
-
-function groupMode(side) {
-  const mode = side + '_mode';
-  return {
-    if: {properties: {[side]: {minItems: 2}}, required: [side]},
-    then: {required: [mode]},
-    else: {not: {required: [mode]}},
-  };
-}
-
-function applyConstraints(contracts) {
-  const props = name => contracts[name].input_schema.properties;
-  for (const {input_schema} of Object.values(contracts)) {
-    const connection = input_schema.properties.connection_id;
-    if (connection) { Object.assign(connection, {pattern: '^[0-9a-f]{32}$', minLength: 32, maxLength: 32}); }
-  }
-  for (const name of ['connect_03-start_session', 'connect_05-close_session']) {
-    Object.assign(props(name).request_id, {minLength: 1, maxLength: 128});
-  }
-
-  const inspect = props('inspect_02-get_objects');
-  const filters = variant(inspect.filters, 'object').properties;
-  for (const key of ['layer', 'block', 'material', 'name', 'object_type', 'group']) {
-    const terms = filters[key];
-    terms.minProperties = 1;
-    for (const side of ['include', 'exclude']) {
-      Object.assign(terms.properties[side], {minItems: 1, maxItems: 64});
-      terms.properties[side].items.minLength = 1;
+  // Resolve JSON Pointers against the compiled input properties before adding bounds.
+  for (const [pointer, additions] of Object.entries(tool.constraints)) {
+    if (!pointer.startsWith('/')) { throw Error(`Invalid constraint path in ${tool.name}: ${pointer}`); }
+    const target = pointer.slice(1).split('/').reduce((node, key) => {
+      key = key.replace(/~1/g, '/').replace(/~0/g, '~');
+      return node && Object.hasOwn(node, key) ? node[key] : undefined;
+    }, properties);
+    if (!target || typeof target !== 'object' || Array.isArray(target) ||
+        !additions || typeof additions !== 'object' || Array.isArray(additions)) {
+      throw Error(`Invalid constraint in ${tool.name}: ${pointer}`);
+    }
+    for (const [key, value] of Object.entries(additions)) {
+      if (Object.hasOwn(target, key)) { throw Error(`Repeated constraint in ${tool.name}: ${pointer}/${key}`); }
+      target[key] = value;
     }
   }
-  filters.name_contains.maxLength = 256;
-  filters.group.allOf = ['include', 'exclude'].map(groupMode);
-  for (const filter of [filters.user_text, filters.user_dictionary, props('intersect_02-resolve').user_dictionary]) {
-    tightenMetadata(filter);
-  }
-
-  // Handler-enforced ranges supplement bounds that TypeScript primitives cannot express.
-  const bounds = {
-    'context_04-get_project_info': {files_limit: [1, 500], files_offset: [0]},
-    'script_01-run_project_python': {timeout_seconds: [1, 600]},
-    'script_02-run_rhino': {timeout_seconds: [1, 600]},
-    'script_03-get_execution': {limit: [1, 1000], offset: [0]},
-    'inspect_02-get_objects': {limit: [1, 200], offset: [0, 100000], depth: [1, 8],
-                              face_limit: [1, 128], face_offset: [0, 100000]},
-    'model_02-edit_planar_face': {expected_geometry_crc: [0, 0xFFFFFFFF], face_index: [0, 0x7FFFFFFF]},
-    'capture_02-inspection': {columns: [1, 16], width: [128, 2048], height: [128, 2048]},
-    'capture_03-current_view': {depth: [1, 8], width: [128, 2048], height: [128, 2048], scale_percent: [1, 100]},
-    'capture_04-defined_view': {depth: [1, 8], width: [128, 2048], height: [128, 2048], scale_percent: [1, 100]},
-    'asset_07-prepare': {limit: [1, 200], offset: [0]},
-  };
-  for (const [name, fields] of Object.entries(bounds)) {
-    for (const [key, [minimum, maximum]] of Object.entries(fields)) {
-      Object.assign(props(name)[key], {minimum, ...(maximum !== undefined && {maximum})});
-    }
-  }
-  const step = props('plan_08-list').request.anyOf.find(s => s.properties.target.const === 'step');
-  Object.assign(step.properties.limit, {minimum: 1, maximum: 500});
-  props('capture_05-manipulate_view').factor.exclusiveMinimum = 0;
-
-  for (const [key, maxItems] of Object.entries({group_ids: 64, object_ids: 4096})) {
-    Object.assign(variant(inspect[key], 'array'), {minItems: 1, maxItems, uniqueItems: true});
-  }
-  Object.assign(variant(inspect.fields, 'array'), {minItems: 1, uniqueItems: true});
-  inspect.expected_snapshot.pattern = '^(?:[0-9a-f]{64})?$';
-  const crcs = variant(inspect.expected_geometry_crcs, 'object');
-  crcs.maxProperties = 4096;
-  Object.assign(crcs.additionalProperties, {minimum: 0, maximum: 0xFFFFFFFF});
-  const inspection = props('capture_02-inspection');
-  Object.assign(inspection.views, {minItems: 1, maxItems: 16});
-  const tile = inspection.views.items.properties;
-  Object.assign(tile.object_ids, {maxItems: 512, uniqueItems: true});
-  tile.display_mode.maxLength = 512;
-  tile.label.maxLength = 120;
-  Object.assign(inspection.object_ids, {minItems: 1, maxItems: 4096, uniqueItems: true});
-  Object.assign(props('model_03-edit_planar_faces').edits, {minItems: 1, maxItems: 32});
-  props('drawing_06-generate_plan_section').clipping_ids.minItems = 1;
+  return schema;
 }
 
 function layout(value, depth = 0) {
@@ -396,37 +358,122 @@ function layout(value, depth = 0) {
   return open + '\n' + lines.join(',\n') + '\n' + prefix + close;
 }
 
-function compile() {
-  const markdown = fs.readFileSync(SOURCE, 'utf8').replace(/\r\n?/g, '\n');
-  const sections = [...markdown.matchAll(/^### ([\w-]+)\n\n([\s\S]*?)\n\n```ts\n([\s\S]+?)\n```/gm)];
-  const names = [...markdown.matchAll(/^### ([\w-]+)$/gm)].map(([, name]) => name);
-  if (!names.length || new Set(names).size !== names.length ||
-      !same(names, sections.map(([, name]) => name))) {
-    throw Error('Every tool heading must have one unique name and one TypeScript declaration.');
+function normalized(file) {
+  return fs.readFileSync(file, 'utf8').replace(/\r\n?/g, '\n');
+}
+
+function sourceFiles() {
+  // Include uncommitted migrations and ignore removed tracked files.
+  const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard',
+    '--', ':(glob)src/**/tool-declarations.md'], {cwd: ROOT, encoding: 'utf8'})
+    .split('\0').filter(Boolean).map(file => path.join(ROOT, file)).filter(fs.existsSync);
+  return files.sort();
+}
+
+function addTopic(content, file, topics, owners) {
+  const [header, ...sections] = content.trimEnd().split(/\n(?=### )/);
+  const [, topic, intro] = /^## ([a-z0-9_]+)(?:\n\n([\s\S]+?))?\s*$/.exec(header) ?? [];
+  if (!topic || !sections.length) { throw Error(`Expected a topic and tool declarations in ${file}`); }
+  const group = topics.get(topic) ?? {intro: '', tools: []};
+  if (intro && group.intro) { throw Error(`Repeated introduction for ${topic}`); }
+  if (intro) { group.intro = intro; }
+  topics.set(topic, group);
+  for (const section of sections) {
+    const block = section.trimEnd();
+    const [, name, description, code, constraints] = /^### ([\w-]+)\n\n([\s\S]+?)\n\n```ts\n([\s\S]+?)\n```(?:\n\n\*\*입력 제약\*\*\n\n```json\n([\s\S]+?)\n```)?$/.exec(block) ?? [];
+    if (!name || !name.startsWith(topic + '_')) { throw Error(`Invalid tool declaration in ${file}: ${block.split('\n')[0]}`); }
+    if (owners.has(name)) { throw Error(`Duplicate declaration ${name}: ${owners.get(name)} and ${file}`); }
+    const bounds = constraints ? JSON.parse(constraints) : {};
+    if (!bounds || typeof bounds !== 'object' || Array.isArray(bounds)) {
+      throw Error(`Expected an input constraint map in ${name}.`);
+    }
+    owners.set(name, file);
+    group.tools.push({name, description, code, block, constraints: bounds});
   }
-  const declarations = sections.map(readDeclaration);
+}
+
+function readTopics() {
+  const topics = new Map();
+  const owners = new Map();
+  for (const file of sourceFiles()) {
+    for (const section of normalized(file).split(/\n(?=## )/)) {
+      addTopic(section, file, topics, owners);
+    }
+  }
+
+  const priority = name => TOPICS.includes(name) ? TOPICS.indexOf(name) : TOPICS.length;
+  const ordered = [...topics].sort(([a], [b]) => priority(a) - priority(b) || a.localeCompare(b));
+  for (const [, group] of ordered) { group.tools.sort((a, b) => a.name.localeCompare(b.name)); }
+  return ordered;
+}
+
+function readRegistration() {
+  const executable = process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python';
+  const python = process.env.ALMOND_TEST_PYTHON ?? path.join(ROOT, 'data/development/.venv', executable);
+  const output = execFileSync(python, ['-I', '-B', path.join(__dirname, 'tool_registration.py')], {encoding: 'utf8'});
+  return JSON.parse(output);
+}
+
+function renderDocument(topics, types, registry, connectionSchema) {
+  const management = Object.keys(registry.management).length;
+  const terminal = Object.keys(registry.document).length;
+  const sections = [
+    '# 현행 툴 선언',
+    `이 문서는 기능별 원본에서 생성한다. beyond는 도구 ${terminal + management}개, RhinoTerminal은 연결 관리 도구 ${management}개를 제외한 ${terminal}개를 제공한다. RhinoTerminal은 현재 문서에 연결되어 있어 \`connection_id\`를 받지 않는다. 실제 두 경로의 스키마는 [런타임 선언 스냅샷](tests/integration/tool_catalogs.md)에서 확인한다. [원본 편집·생성 절차](tests/README.md#공개-선언-이관과-생성)를 따른다.`,
+    '`connection_id`는 `connect_02-session` 또는 `connect_03-start_session`에서 받는다. 이 인자를 받는 도구에는 다음 공통 입력 제약이 적용된다.',
+    '```json\n' + JSON.stringify(connectionSchema) + '\n```',
+    '\`Integer\`는 정수다. \`JsonResult<T>\`는 \`CallToolResult<{ result: string }>\`이며, \`result\`를 JSON으로 파싱하면 \`T\`를 얻는다. \`ConditionalInput<T>\`는 검증 분기를 유지하면서 전체 인자를 최상위에 표시한다.',
+    '## 공통 타입', '```ts\n' + types + '\n```',
+  ];
+  for (const [name, group] of topics) {
+    sections.push('## ' + name);
+    if (group.intro) { sections.push(group.intro); }
+    sections.push(...group.tools.map(tool => tool.block));
+  }
+  return sections.join('\n\n') + '\n';
+}
+
+function compile() {
+  const registry = readRegistration();
+  const topics = readTopics();
+  const tools = topics.flatMap(([, group]) => group.tools);
+  const declared = new Set(tools.map(tool => tool.name));
+  const entries = [...Object.entries(registry.document), ...Object.entries(registry.management)];
+  const registered = entries.map(([name]) => name);
+  const names = new Set(registered);
+  if (names.size !== registered.length) { throw Error('Duplicate public tool registration.'); }
+  const missing = registered.filter(name => !declared.has(name));
+  const extra = [...declared].filter(name => !names.has(name));
+  if (missing.length || extra.length) {
+    throw Error(`Declaration/registration mismatch. Missing: ${missing.join(', ')}. Unregistered: ${extra.join(', ')}.`);
+  }
+
+  const operations = Object.fromEntries(entries.map(([name, operation]) => [operation, name]));
+  if (Object.keys(operations).length !== registered.length) { throw Error('Duplicate internal operation name.'); }
+
+  const types = normalized(SHARED_TYPES).trimEnd();
+  readTypes('shared', types);
+  const declarations = tools.map(readDeclaration);
+  const connectionSchema = JSON.parse(normalized(CONNECTION_SCHEMA));
   const contracts = Object.fromEntries(declarations.map(d => [
-    d.name,
-    {description: d.description, input_schema: root(convert(d.input, true), true),
-     payload_schema: root(convert(d.output, false), false), wrapped: d.wrapped},
+    d.name, {description: d.description, input_schema: constrainedInput(d, connectionSchema),
+             payload_schema: root(convert(d.output, false), false), wrapped: d.wrapped},
   ]));
   declarations.forEach(checkComments);
-  applyConstraints(contracts);
-
-  const source_sha256 = createHash('sha256').update(markdown, 'utf8').digest('hex');
-  return layout({source_sha256, tools: contracts}) + '\n';
+  checkComments({name: 'shared', code: types});
+  const document = renderDocument(topics, types, registry, connectionSchema);
+  const source_sha256 = createHash('sha256').update(document, 'utf8').digest('hex');
+  return new Map([[DOCUMENT, document], [TARGET, layout({source_sha256, operations, tools: contracts}) + '\n']]);
 }
 
 try {
-  const result = compile();
-  if (options.check) {
-    if (!fs.existsSync(TARGET) || fs.readFileSync(TARGET, 'utf8').replace(/\r\n/g, '\n') !== result) {
-      throw Error('public_contract_data.json is out of date. Run compile_tool_contracts.cjs without --check.');
+  for (const [target, result] of compile()) {
+    if (!options.check) { fs.writeFileSync(target, result); continue; }
+    if (!fs.existsSync(target) || normalized(target) !== result) {
+      throw Error(`${path.basename(target)} is out of date. Run compile_tool_contracts.cjs without --check.`);
     }
-    console.log('Public tool declarations match the packaged schemas.');
-  } else {
-    fs.writeFileSync(TARGET, result);
   }
+  if (options.check) { console.log('Public tool document and packaged schemas match their sources.'); }
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;

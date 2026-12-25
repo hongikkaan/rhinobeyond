@@ -14,6 +14,7 @@ cannot reuse an old manifest or overwrite a user's previous asset pack.
 """
 from __future__ import annotations
 
+from enum import Enum, auto
 import os
 import shutil
 import sys
@@ -55,6 +56,12 @@ STATE_DB_NAME = "almond_state.sqlite3"
 DRAWING_RECIPE_ENV = "RHINO_MCP_DRAWING_RECIPE_DIR"
 
 
+class LibraryAccess(Enum):
+    FULL = auto()
+    RECOVERY = auto()
+    READ_ONLY = auto()
+
+
 def user_data_dir() -> Path:
     if sys.platform == "win32":
         base = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
@@ -94,9 +101,18 @@ def _bundled_data(name: str):
     return candidate if candidate.is_dir() else None
 
 
-def _copy_missing(source, target: Path) -> None:
+def bundled_library(env_var: str):
+    """Find the checkout or wheel copy independently of library overrides."""
+    name = LIBRARY_DIRS[env_var]
+    checkout = _repo_dir(name)
+    return checkout if checkout is not None else _bundled_data(name)
+
+
+def _copy_missing(source, target: Path, *, skip: frozenset[str] = frozenset()) -> None:
     target.mkdir(parents=True, exist_ok=True)
     for entry in source.iterdir():
+        if entry.name in skip:
+            continue
         dest = target / entry.name
         if entry.is_dir():
             _copy_missing(entry, dest)
@@ -113,13 +129,16 @@ def _copy_missing(source, target: Path) -> None:
                     pending.unlink(missing_ok=True)
 
 
-def _scaffold(name: str, target: Path) -> None:
+def _scaffold(name: str, target: Path, access: LibraryAccess) -> None:
     target.mkdir(parents=True, exist_ok=True)
     bundled = _bundled_data(name)
     if bundled is None:
         return
     if name in {"GeneratedAssetfiles", "Draftingfiles"}:
-        _copy_missing(bundled, target)
+        # fetch-assets stages and validates generated model pairs itself.
+        skip = (frozenset({"models"}) if name == "GeneratedAssetfiles" and access is LibraryAccess.RECOVERY
+                else frozenset())
+        _copy_missing(bundled, target, skip=skip)
         return
     for entry in bundled.iterdir():
         dest = target / entry.name
@@ -133,8 +152,8 @@ def _scaffold(name: str, target: Path) -> None:
                 shutil.copy2(src, dest)
 
 
-def resolve_dir(env_var: str) -> str:
-    """Resolve one of the LIBRARY_DIRS locations to an existing directory."""
+def resolve_dir(env_var: str, *, access: LibraryAccess = LibraryAccess.FULL) -> str:
+    """Resolve a library; full access also scaffolds default user data."""
     name = LIBRARY_DIRS[env_var]
     if env_var == DRAWING_RECIPE_ENV and (recipes := checkout_recipe_dir()):
         return str(recipes)
@@ -147,7 +166,8 @@ def resolve_dir(env_var: str) -> str:
     target = user_data_dir() / name
     if name in {"GeneratedAssetfiles", "Draftingfiles"}:
         target = target / "releases" / __version__
-    _scaffold(name, target)
+    if access is not LibraryAccess.READ_ONLY:
+        _scaffold(name, target, access)
     return str(target)
 
 

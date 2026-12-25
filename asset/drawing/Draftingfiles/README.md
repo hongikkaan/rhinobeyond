@@ -9,6 +9,4 @@ No third-party reference drawing files are bundled. `sources.json` contains rese
 Silhouettes are appropriate for layout and entourage. They do not show inferred construction layers, hidden edges or sections. Front orientation requires review.
 Print individual A3 SVGs at actual size and check the 50 mm calibration line.
 
-MCP tools: `get_asset_drawing`, `generate_asset_drawing_views`, `audit_asset_drawing`, `get_asset_sources`, `search_detail_sources`.
-Custom GLBs require explicit mm/m units; no original model file is overwritten.
-Source references supplied to generation describe the drawing's references and do not retroactively become original Meshy inputs. User-provided history and rights remain unverified unless separately reviewed.
+Call the `asset_00-search_list` tool with `asset_id` to get the stored manifest, package path, and plan SVG resource URI. The `almond://assets/{asset_id}/sources` resource returns recorded model sources.

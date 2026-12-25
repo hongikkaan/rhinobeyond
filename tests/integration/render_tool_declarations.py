@@ -56,7 +56,7 @@ def isolated_environment(directory, checkout=ROOT):
         if variable.startswith(("ALMOND_", "ALMONDRHINO_", "RHINO_MCP_")):
             del env[variable]
     env.update(ALMOND_TEST_ROOT=str(directory), RHINO_MCP_STATE_DB=str(directory / "direct.sqlite3"),
-               PYTHONPATH=os.pathsep.join(str(checkout / path) for path in ("src/mcp", "src/mcp/runtime", "src/beyond")),
+               PYTHONPATH=os.pathsep.join(str(checkout / path) for path in ("src/mcp", "src/runtime", "src/runtime/beyond")),
                FASTMCP_CHECK_FOR_UPDATES="off")
     for variable in paths.LIBRARY_DIRS:
         location = directory / variable
@@ -70,6 +70,8 @@ def stdio_parameters(route, directory, checkout=ROOT, *, model_name="disposable.
     if route == "beyond":
         entry = ["-c", "import os; from pathlib import Path; from codex_host import main; "
                        "main(Path(os.environ['ALMOND_TEST_ROOT']))"]
+    elif route == "beyond_asset_fixture":
+        entry = [str(ROOT / "tests/integration/beyond_asset_stdio_fixture.py")]
     elif route == "terminal":
         model = directory / model_name
         if model.name != model_name or ":" in model_name or model.suffix.lower() != ".3dm":
@@ -77,7 +79,7 @@ def stdio_parameters(route, directory, checkout=ROOT, *, model_name="disposable.
         model.touch(exist_ok=False)
         entry = [str(ROOT / "tests/integration/bound_server_fixture.py"), model.name]
     elif route == "standalone":
-        entry = ["-c", "from almond_mcp.server import mcp; mcp.run()"]
+        entry = ["-m", "almond_mcp"]
     else:
         raise ValueError(f"Unsupported stdio route: {route}")
     return StdioServerParameters(command=sys.executable, args=["-B", "-X", "utf8", "-u", *entry],

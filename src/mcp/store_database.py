@@ -33,7 +33,8 @@ class StoreDatabase:
             connection.close()
 
     def initialize(self, store: "AlmondStore") -> None:
-        from almond_mcp.features.planning.file_schema import check_file_name_collisions, migrate_project_file_keys
+        from almond_mcp.plan.file_schema import check_file_name_collisions, migrate_project_file_keys
+        from almond_mcp.scene.schema import initialize_scene_tables, initialize_semantics
         if self.database_path.exists():
             with closing(sqlite3.connect(self.database_path.as_uri() + "?mode=ro", uri=True)) as preflight:
                 preflight.row_factory = sqlite3.Row
@@ -76,15 +77,6 @@ class StoreDatabase:
                     min_x, max_x,
                     min_y, max_y,
                     min_z, max_z
-                );
-
-                CREATE TABLE IF NOT EXISTS scenes (
-                    scene_id TEXT PRIMARY KEY,
-                    name TEXT NOT NULL,
-                    units TEXT NOT NULL,
-                    revision INTEGER NOT NULL DEFAULT 0,
-                    created_at TEXT NOT NULL,
-                    updated_at TEXT NOT NULL
                 );
 
                 CREATE TABLE IF NOT EXISTS rooms (
@@ -131,15 +123,6 @@ class StoreDatabase:
                     min_x, max_x,
                     min_y, max_y,
                     min_z, max_z
-                );
-
-                CREATE TABLE IF NOT EXISTS scene_revisions (
-                    scene_id TEXT NOT NULL REFERENCES scenes(scene_id) ON DELETE CASCADE,
-                    revision INTEGER NOT NULL,
-                    operation TEXT NOT NULL,
-                    patch_json TEXT NOT NULL,
-                    created_at TEXT NOT NULL,
-                    PRIMARY KEY (scene_id, revision)
                 );
 
                 CREATE TABLE IF NOT EXISTS generation_plans (
@@ -190,6 +173,7 @@ class StoreDatabase:
                 END;
                 """
             )
+            initialize_scene_tables(connection)
             store._initialize_validation_runs(connection)
             asset_columns = {
                 row["name"]
@@ -208,7 +192,6 @@ class StoreDatabase:
             connection.execute(
                 "DELETE FROM instance_rtree WHERE instance_rowid NOT IN (SELECT id FROM instances)"
             )
-            from almond_mcp.features.components.semantic_schema import initialize_semantics
             initialize_semantics(store, connection)
             store._initialize_generation_plans(connection)
             migrate_project_file_keys(connection)

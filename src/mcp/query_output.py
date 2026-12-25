@@ -82,6 +82,18 @@ def select_records(records, field_groups: list[str] | None, core_keys, group_key
     return select_fields(records, field_groups, core_keys, group_keys)
 
 
+def select_result_records(payload: dict, field_groups: list[str] | None, *,
+                          record_keys, core_keys, group_keys: dict) -> dict:
+    """Keep envelope evidence and project only the declared record slots."""
+    if requires_full_evidence(payload):
+        return payload
+    result = dict(payload)
+    for key in record_keys:
+        if key in result:
+            result[key] = select_records(result[key], field_groups, core_keys, group_keys)
+    return result
+
+
 def compact_ack(record: dict, core_keys) -> dict:
     """Keep write handles, revisions and evidence without echoing whole snapshots."""
     if requires_full_evidence(record):

@@ -14,33 +14,30 @@ from fastmcp.tools import FunctionTool, ToolResult
 from jsonschema import Draft202012Validator
 
 from almond_mcp.output_contracts import public_output_schema, public_tool_contract
-from almond_mcp.public_names import PUBLIC_TOOL_NAMES
 from almond_mcp.tool_response import error_payload, mcp_error_result, transform_response
 
 
 PACKAGE = Path(__file__).resolve().parent
 FEATURE_MODULES = (
-    "almond_mcp.features.assets.tools",
-    "almond_mcp.features.capture.tools",
-    "almond_mcp.features.components.tools",
-    "almond_mcp.features.context.tools",
-    "almond_mcp.features.diagrams.tools",
-    "almond_mcp.features.drawings.tools",
-    "almond_mcp.features.egress.tools",
-    "almond_mcp.features.grasshopper.tools",
-    "almond_mcp.features.guidance.tools",
-    "almond_mcp.features.modeling.tools",
-    "almond_mcp.features.planning.tools",
-    "almond_mcp.features.scenes.tools",
-    "almond_mcp.features.structure.tools",
+    "almond_mcp.asset.tools",
+    "almond_mcp.inspect.tools",
+    "almond_mcp.capture.tools",
+    "almond_mcp.diagram.catalogue",
+    "almond_mcp.drawing.recipes",
+    "almond_mcp.drawing.tools",
+    "almond_mcp.analysis.egress.tools",
+    "almond_mcp.grasshopper.lookup",
+    "almond_mcp.grasshopper.execution",
+    "almond_mcp.context.policy",
+    "almond_mcp.research.tools",
+    "almond_mcp.intersect.tools",
+    "almond_mcp.model.tools",
+    "almond_mcp.script.tools",
+    "almond_mcp.plan.tools",
+    "almond_mcp.scene.tools",
+    "almond_mcp.analysis.reports",
+    "almond_mcp.analysis.tools",
 )
-
-
-def _public_name(internal_name: str) -> str:
-    try:
-        return PUBLIC_TOOL_NAMES[internal_name]
-    except KeyError as exc:
-        raise ValueError(f"No public tool name for {internal_name!r}.") from exc
 
 
 @dataclass(frozen=True)
@@ -54,7 +51,10 @@ def declaration_sources(package_root: Path = PACKAGE, *,
     """Return the source paths for the selected executable registration scopes."""
     features = tuple(package_root.joinpath(*module.split(".")[1:]).with_suffix(".py")
                      for module in FEATURE_MODULES)
-    return features if document_entry is None else (*features, document_entry)
+    if document_entry is None:
+        return features
+    return (*features, package_root / "context/project.py", package_root / "plan/workspace.py",
+            package_root / "script/project.py", document_entry)
 
 
 def _tool_decorator(node: ast.expr) -> bool:
@@ -85,7 +85,8 @@ def inspect_declarations(sources: tuple[Path, ...], *,
             if (not isinstance(node, ast.FunctionDef)
                     or not any(_tool_decorator(decorator) for decorator in node.decorator_list)):
                 continue
-            name = _public_name(node.name)
+            decorator = _public_tool_decorator(node)
+            name = ast.literal_eval(decorator.args[1])
             if name in names:
                 raise ValueError(f"Duplicate public tool name: {name}")
             names.add(name)
@@ -146,6 +147,7 @@ class PublicToolBoundary(Middleware):
 
     def __init__(self):
         self.validators = {}
+        self.standalone_rules = {}
 
     async def on_call_tool(self, context, call_next):
         name = context.message.name
@@ -155,6 +157,8 @@ class PublicToolBoundary(Middleware):
         failure = next(validator.iter_errors(context.message.arguments or {}), None)
         if failure:
             body = error_payload(f"{failure.json_path}: {failure.message}", error_code="invalid_arguments")
+            if name.startswith("asset_"):
+                body = public_result(name, body)
             serialized = json.dumps(body, ensure_ascii=False)
             return ToolResult(content=serialized, structured_content={"result": serialized} if wrapped else body,
                               is_error=True)
@@ -162,10 +166,11 @@ class PublicToolBoundary(Middleware):
         # Some compact contracts report a failure through message/error_code
         # and MCP isError. Classify the original body before removing status.
         return transform_response(result, lambda payload: public_result(name, payload),
-                                  mark_errors="status" not in _payload_schema(name).get("properties", {}))
+                                  mark_errors=(name.startswith("asset_") or
+                                               "status" not in _payload_schema(name).get("properties", {})))
 
 
-def _register(mcp, name, handler, annotations, *, executable):
+def _register(mcp, name, handler, annotations, *, executable, standalone=None):
     contract = public_tool_contract(name)
     parameters = _bound_input(contract)
     if executable:
@@ -183,12 +188,14 @@ def _register(mcp, name, handler, annotations, *, executable):
             boundary = PublicToolBoundary()
             mcp.add_middleware(boundary)
         boundary.validators[name] = Draft202012Validator(parameters), contract["wrapped"]
+        if standalone is not None:
+            boundary.standalone_rules[name] = standalone
 
 
-def public_tool(mcp, *, annotations=None, errors=False):
+def public_tool(mcp, name, *, annotations=None, errors=False, standalone=None):
     def register(handler):
-        name = _public_name(handler.__name__)
-        _register(mcp, name, mcp_error_result(handler) if errors else handler, annotations, executable=True)
+        _register(mcp, name, mcp_error_result(handler) if errors else handler, annotations,
+                  executable=True, standalone=standalone)
         return handler
     return register
 

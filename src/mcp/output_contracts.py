@@ -5,13 +5,11 @@ from functools import cache
 from importlib.resources import files
 import json
 
-from almond_mcp.public_names import public_tool_name
-
 
 @cache
-def _contracts() -> dict:
+def packaged_declarations() -> dict:
     resource = files("almond_mcp").joinpath("public_contract_data.json")
-    return json.loads(resource.read_text(encoding="utf-8"))["tools"]
+    return json.loads(resource.read_text(encoding="utf-8"))
 
 
 def _output_schema(payload: dict, wrapped: bool) -> dict:
@@ -35,7 +33,7 @@ def _output_schema(payload: dict, wrapped: bool) -> dict:
 
 def public_tool_contract(name: str) -> dict:
     """Return a tool's published description, schemas and result transport."""
-    contract = _contracts()[name]
+    contract = packaged_declarations()["tools"][name]
     return {
         "description": contract["description"],
         "input_schema": deepcopy(contract["input_schema"]),
@@ -46,5 +44,7 @@ def public_tool_contract(name: str) -> dict:
 
 def public_output_schema(name: str, wrapped: bool = True) -> dict:
     """Return an optionally wrapped result schema for a public or internal name."""
-    contract = _contracts()[public_tool_name(name)]
+    from almond_mcp.public_names import public_tool_name
+
+    contract = packaged_declarations()["tools"][public_tool_name(name)]
     return _output_schema(contract["payload_schema"], wrapped)

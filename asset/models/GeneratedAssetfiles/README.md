@@ -1,12 +1,12 @@
 # Almond generated asset library
 
-Open, redistributable 3D architectural assets for [Almond MCP](../../../README.md):
+Open, redistributable 3D architectural assets for [Almond MCP](https://github.com/hongikkaan/almond-mcp):
 entourage, site furniture, fixtures and unbranded furniture placeholders. **50 assets**, all generated with [Meshy](https://www.meshy.ai) from prompts written for this project and normalised to real-world millimetres with an authored Almond spatial contract. Unlike the IKEA / drawing libraries (3D Warehouse content that each user downloads), these files ship with the repository.
 
 - **License:** models are released under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) - attribute as "Almond generated asset library (github.com/liangjunglj-cpu/almond-mcp)".
   Contracts, manifest, catalogue and tooling are MIT with the rest of the repo.
 - **Units / axes:** millimetres; glTF Y-up in the file (Rhino's importer maps it to Z-up); bottom-centre at the origin; width = X, depth = Y (Rhino).
-- **Materials:** one `ALMOND::<material_id>` material per asset so `import_asset_contract` / `place_asset` restore the canonical Almond PBR values and `almond:*` metadata on import.
+- **Materials:** one `ALMOND::<material_id>` material per asset identifies the recorded Almond PBR material. The sidecar records the associated metadata.
 - **Dimensions are measured**, not nominal: the manifest records the real bounds of the normalised GLB (height is scaled exactly to the catalogue height; plan dimensions are whatever the generator produced, with the nominal target kept in `nominal_dimensions_mm` and the deviation in `plan_dimension_deviation`).
 
 ## Files
@@ -23,34 +23,21 @@ entourage, site furniture, fixtures and unbranded furniture placeholders. **50 a
 
 ## Using the library
 
-```text
-list_assets(category="site_furniture")
-search_assets(query="tree", max_height_mm=8000)
-get_asset(asset_id="gen-street-lamp-1")
-place_asset(asset_id="gen-street-lamp-1", x_mm=0, y_mm=0)
-```
+Search with the `asset_00-search_list` tool. For example, use `{"category":"site_furniture","asset_dimension":"3d"}` to browse or `{"query":"gen-street-lamp-1"}` to find a specific source. Use the `asset_01-get` tool with its exact `asset_id` to read dimensions, file availability and `next_step_guide`.
 
-Version 0.6 bundles all 50 models, contracts and previews in the wheel.
-Run `almond-mcp audit-assets` to check checksums and agreement between embedded, sidecar and manifest passports. Wheel installs use a versioned user-data pack; explicit library directory overrides continue to take precedence.
+A source marked **3DM conversion required** can be downloaded from the Almond library panel. Import it into Rhino, verify the geometry, materials, units and origin, then save and register the reviewed 3DM with the `asset_04-register` tool. Place the registered model from the Rhino panel or with the `asset_02-place` tool in ModelSpace. Use `tools/list` for the inputs supported by your connection.
 
-## Embedded passports and reasoning tools
+The wheel bundles the 50 GLBs, contracts and previews. Run `almond-mcp audit-assets` for offline verification or `almond-mcp fetch-assets --report-only` to list missing or invalid library files. `almond-mcp fetch-assets` restores bundled GLB and sidecar pairs. Wheel installs use versioned user data and respect explicit library directory overrides.
 
-Each GLB contains `asset.extras.almond.passport`; nodes carry stable Almond identity references. The same passport lives in the `.almond.json` contract and the manifest, validated against `passport.schema.json`. It records measured and nominal dimensions separately, source prompts and Meshy task ids, materials, clearances, support plane, usage suggestions, quality caveats and attribution. Suggested rooms are category/label heuristics, not audited facts.
+## Embedded passports
 
-```text
-recommend_assets(query="bench", width_mm=2400, depth_mm=1600)
-get_asset_passport(asset_id="gen-park-bench-1")
-evaluate_asset_fit(asset_id="gen-park-bench-1", width_mm=2400, depth_mm=1600)
-```
+Each GLB contains `asset.extras.almond.passport`; nodes carry stable Almond identity references. The same passport lives in the `.almond.json` contract and the manifest, validated against `passport.schema.json`. It records measured and nominal dimensions separately, source prompts and Meshy task IDs, materials, clearances, support plane, usage suggestions, quality caveats and attribution. Suggested rooms are category and label heuristics.
 
-Read `almond://assets/catalogue` and the per-asset `/passport` and `/preview` resources from an MCP client. Clearances are authored design allowances; rectangular fit does not check actual room obstacles or certify accessibility.
-Existing geometry remains unchanged. These legacy GLBs contain numeric mm, so a generic metre-based glTF viewer needs a 0.001 scale conversion; Almond's existing Rhino placement uses its millimetre contract.
-
-Run `python src/mcp/features/assets/generation/enrich_generated_assets.py` to refresh passports on existing normalised models. The normalisation builder also embeds passports for new models. `almond-mcp audit-assets` verifies the result.
+The standalone and document MCP servers expose `almond://assets/catalogue` and per-asset passport and preview resources. Read these for the recorded footprint and clearances. Compare them with the actual project geometry when evaluating fit. These GLBs use numeric millimetres. A generic metre-based glTF viewer needs a display scale of 0.001.
 
 ## Assets
 
-Contact sheets: [entourage](previews/sheet-1-entourage.png) · [site furniture](previews/sheet-2-site-furniture.png) · [components](previews/sheet-3-components.png) · [fixtures](previews/sheet-4-fixtures.png) · [furniture](previews/sheet-5-furniture.png) · [lighting](previews/sheet-6-lighting.png). Regenerate with `blender -b --python src/mcp/features/assets/generation/render_generated_previews.py -- asset/models/GeneratedAssetfiles/models asset/models/GeneratedAssetfiles/previews`.
+Contact sheets: [entourage](https://github.com/hongikkaan/almond-mcp/blob/main/asset/models/GeneratedAssetfiles/previews/sheet-1-entourage.png) · [site furniture](https://github.com/hongikkaan/almond-mcp/blob/main/asset/models/GeneratedAssetfiles/previews/sheet-2-site-furniture.png) · [components](https://github.com/hongikkaan/almond-mcp/blob/main/asset/models/GeneratedAssetfiles/previews/sheet-3-components.png) · [fixtures](https://github.com/hongikkaan/almond-mcp/blob/main/asset/models/GeneratedAssetfiles/previews/sheet-4-fixtures.png) · [furniture](https://github.com/hongikkaan/almond-mcp/blob/main/asset/models/GeneratedAssetfiles/previews/sheet-5-furniture.png) · [lighting](https://github.com/hongikkaan/almond-mcp/blob/main/asset/models/GeneratedAssetfiles/previews/sheet-6-lighting.png). Regenerate with `blender -b --python src/mcp/asset/generation/render_generated_previews.py -- asset/models/GeneratedAssetfiles/models asset/models/GeneratedAssetfiles/previews`.
 
 | Preview | asset_id | Product | Category | W x D x H (mm) | Material | Triangles |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -113,16 +100,16 @@ The second batch (ids with `batch: 2` in the catalogue) describes design languag
    `meshy_text_to_image` (nano-banana, prompt + `prompt_suffix`) then `meshy_image_to_3d` chained on that task (`meshy-t2`, `smart-topology`, `should_texture=false`, `target_formats=["glb"]`, `auto_size`, `origin_at=bottom`).
    About 8 credits per asset.
 3. Save the GLB as `raw/<asset_id>.glb` and record both task ids in `provenance.json`.
-4. Run `python src/mcp/features/assets/generation/build_generated_assets.py` (optionally `--only <id>`), then `python tests/verify_library_sources.py` to check the generated files against their manifest and provenance.
+4. Run `python src/mcp/asset/generation/build_generated_assets.py` (optionally `--only <id>`), then `python tests/verify_library_sources.py` to check the generated files against their manifest and provenance.
 5. Note the change in `docs/licensing-audit.md` if the recipe or licence position changes.
 
-Quality notes: most meshes are untextured smart-topology output at roughly 4k triangles; the two trees are meshy-7 ultra output decimated to 80k triangles (see `src/mcp/features/assets/generation/decimate_glb.py`) - right for entourage, plans, sections and massing, not for close-up renders. Plan-dimension deviations above 25% are flagged in the build log; the measured values are what the manifest stores.
+Quality notes: most meshes are untextured smart-topology output at roughly 4k triangles; the two trees are meshy-7 ultra output decimated to 80k triangles (see `src/mcp/asset/generation/decimate_glb.py`) - right for entourage, plans, sections and massing, not for close-up renders. Plan-dimension deviations above 25% are flagged in the build log; the measured values are what the manifest stores.
 
 ### Coloured archive previews (rc.8)
 
 The 47 individual thumbnails now use the embedded GLB material base colours, with paint.sl studio lighting and a transparent background. They are material studies, not photographic textures or full PBR renders. Model geometry, materials, embedded passports and derived drawings are unchanged. Existing contact sheets are legacy renders.
 
-Regenerate with `blender --factory-startup -b --python src/mcp/features/assets/generation/render_generated_previews.py -- asset/models/GeneratedAssetfiles/models asset/models/GeneratedAssetfiles/previews --archive`.
+Regenerate with `blender --factory-startup -b --python src/mcp/asset/generation/render_generated_previews.py -- asset/models/GeneratedAssetfiles/models asset/models/GeneratedAssetfiles/previews --archive`.
 `--clay` is an optional neutral study; `--asset <asset_id>` renders a single inspection sample into a separate output folder. The full archive needs all 50 records. `previews/render-record.json` records Blender/version/settings, script checksum (LF-normalized), and each source GLB and rendered PNG checksum.
 This is a post-generation preview derivation, not a change to Meshy history.
 
@@ -131,7 +118,7 @@ This is a post-generation preview derivation, not a change to Meshy history.
 Three approved neutral assets cover forms that are inconvenient to build from primitives: a weathered boulder, driftwood and a loosely folded throw. The public collection contains geometry editions with Almond material colours, not photographic texture atlases.
 
 The batch uses Meshy's nano-banana-pro reference images and Meshy 7.1 standard generation at 4k geometry resolution, with provider remeshing disabled. Dense source GLBs remain in the local, gitignored `raw/organic-2026-09/` directory.
-Blender derives library versions targeting 80k–120k triangles without subdivision. Select **Original** in Rhino to place that full library mesh; **Light** remains an optional 20k placement target.
+Blender derives library versions targeting 80k–120k triangles without subdivision. Use the 3DM preparation and registration workflow above to place a reviewed model in Rhino.
 
 `batches/organic-2026-09.json` preserves the original prompts and requested settings. Per-asset records and retained generated input images live under `batches/organic-2026-09/`. Embedded passports retain task IDs, timestamps, input/output hashes, actual triangle counts and derivation/topology checks.
 Unknown seeds remain null. No external design images were submitted. Heights are authored study sizes; dimensions are not product specifications. Foliage is generic entourage, not a certified botanical reconstruction.

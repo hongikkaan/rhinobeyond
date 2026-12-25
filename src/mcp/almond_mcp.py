@@ -10,7 +10,7 @@ import sys
 
 if __name__ == "__main__":
     from almond_mcp.cli import main
-    main()
+    raise SystemExit(main())
 else:
     _root = Path(__file__).resolve().parent
     _spec = spec_from_file_location(__name__, _root / "__init__.py",

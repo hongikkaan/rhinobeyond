@@ -71,6 +71,18 @@ def error_payload(message: str, *, error_code: str | None = None) -> dict:
     return result
 
 
+class DocumentConnectionRequired(Exception):
+    """This branch needs a bound sender before it may proceed."""
+
+
+def document_required():
+    return error_payload(
+        "Connect the saved Rhino document with RhinoTerminal On, then almond, "
+        "or run almondconnect and select the document in beyond.",
+        error_code="document_connection_required",
+    )
+
+
 def wrapped_json_error(serialized: str):
     """Mark an error while retaining the exact JSON string in both MCP fields."""
     from fastmcp.tools import ToolResult

@@ -18,7 +18,7 @@ os.environ["LOCALAPPDATA"] = str(Path(sys.prefix) / "fresh-data")
 os.environ["FASTMCP_CHECK_FOR_UPDATES"] = "off"
 
 import almond_mcp
-from almond_mcp.features.assets.asset_repository import AssetRepository, create_server
+from almond_mcp.asset.asset_repository import AssetRepository, create_server
 from fastmcp import Client
 from fastmcp.client.transports import StdioTransport
 
@@ -48,20 +48,25 @@ async def main():
         tools = await client.list_tools()
         assert "analysis_02-validate_structure" in {t.name for t in tools}
         assert not any("ikea" in t.name.lower() for t in tools)
-        result = await client.call_tool("asset_10-search_repository", {
-            "query":"gen-office-chair-1", "include_ids":True, "field_groups":["all"]})
+        result = await client.call_tool("asset_00-search_list", {"query": "gen-office-chair-1"})
         payload = result.structured_content
         assert payload["total"] == 1, payload
-        record = json.loads((await client.read_resource(payload["assets"][0]["uri"]))[0].text)
+        row, = payload["assets"]
+        result = await client.call_tool("asset_01-get", {"name": row["name"]})
+        asset = result.structured_content["asset"]
+        assert asset["asset_dimension"] == "3d" and asset["source_only"]
+        record = json.loads((await client.read_resource(f"almond://repository/{asset['asset_id']}"))[0].text)
         assert record["source_only"] and not record["drawing_ready"]
         assert len(record["local_files"]) == 18
         assert record["provenance"]["recorded_generation"]["mesh_task_id"]
         assert all(Path(p).is_file() for p in record["local_files"].values())
-        organic = (await client.call_tool("asset_10-search_repository", {
-            "query":"organic-2026-09", "include_ids":True, "field_groups":["all"]})).structured_content
+        result = await client.call_tool("asset_00-search_list", {"query": "organic-2026-09"})
+        organic = result.structured_content
         assert organic["total"] == 3
-        for asset in organic["assets"]:
-            detail = json.loads((await client.read_resource(asset["uri"]))[0].text)
+        for row in organic["assets"]:
+            result = await client.call_tool("asset_01-get", {"name": row["name"]})
+            asset = result.structured_content["asset"]
+            detail = json.loads((await client.read_resource(f"almond://repository/{asset['asset_id']}"))[0].text)
             assert detail["generation_image"] in detail["local_files"]
             assert detail["metadata"]["triangle_count"] >= 70000
             assert all(Path(p).is_file() for p in detail["local_files"].values())

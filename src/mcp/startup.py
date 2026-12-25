@@ -11,7 +11,7 @@ from fastmcp import FastMCP
 from almond_mcp.feature_context import FeatureContext
 
 if TYPE_CHECKING:
-    from almond_mcp.features.exchange.tools import ExchangeReports
+    from almond_mcp.asset.exchange_runtime import ExchangeReports
 
 
 @dataclass(frozen=True)
@@ -24,18 +24,19 @@ def create_server(
     *,
     state_db: str | Path,
     library_dirs: Mapping[str, str],
-    send: Callable[..., str],
+    send: Callable[..., str] | None,
     execute_source: Callable[..., dict] | None = None,
     exchange_reports: Callable[[], ExchangeReports] | None = None,
 ) -> ServerApplication:
-    from almond_mcp.features.assets.library_index import AssetLibraryIndexer
-    from almond_mcp.features.drawings.library import DrawingRecipeIndexer
-    from almond_mcp.features.exchange.tools import local_exchange_reports
-    from almond_mcp.features.grasshopper.library import LibraryIndexer, _sync_capsule_library
-    from almond_mcp.features.guidance.library import ConstructionLibrary, HistoryLibrary
-    from almond_mcp.features.modeling.library import MaterialLibrary
+    from almond_mcp.asset.category_menu import AssetCategoryMenu
+    from almond_mcp.asset.library_index import AssetLibraryIndexer
+    from almond_mcp.drawing.library import DrawingRecipeIndexer
+    from almond_mcp.asset.exchange_runtime import local_exchange_reports
+    from almond_mcp.grasshopper.library import LibraryIndexer, _sync_capsule_library
+    from almond_mcp.research.library import ConstructionLibrary, HistoryLibrary
+    from almond_mcp.model.library import MaterialLibrary
     from almond_mcp.retrieval_store import AlmondStore
-    from almond_mcp.tool_declarations import FEATURE_MODULES
+    from almond_mcp.tool_declarations import FEATURE_MODULES, PublicToolBoundary
 
     drawing = library_dirs["RHINO_MCP_DRAWING_ASSET_DIR"]
     diagram = library_dirs["RHINO_MCP_DIAGRAM_ASSET_DIR"]
@@ -82,6 +83,12 @@ def create_server(
     _sync_capsule_library(features.retrieval_store, capsules)
 
     mcp = FastMCP("Almond")
+    boundary = PublicToolBoundary()
+    mcp.add_middleware(boundary)
     for module in FEATURE_MODULES:
         import_module(module).register(mcp, features)
+    if send is None:
+        from almond_mcp.standalone import StandaloneTools
+        mcp.add_middleware(StandaloneTools(boundary.standalone_rules))
+    mcp.add_middleware(AssetCategoryMenu(library_dirs))
     return ServerApplication(mcp, features)

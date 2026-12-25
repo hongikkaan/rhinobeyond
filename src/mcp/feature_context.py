@@ -5,18 +5,18 @@ from dataclasses import dataclass
 from typing import Callable, TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from almond_mcp.features.assets.library_index import AssetLibraryIndexer
-    from almond_mcp.features.drawings.library import DrawingRecipeIndexer
-    from almond_mcp.features.exchange.tools import ExchangeReports
-    from almond_mcp.features.grasshopper.library import LibraryIndexer
-    from almond_mcp.features.guidance.library import ConstructionLibrary, HistoryLibrary
-    from almond_mcp.features.modeling.library import MaterialLibrary
+    from almond_mcp.asset.library_index import AssetLibraryIndexer
+    from almond_mcp.drawing.library import DrawingRecipeIndexer
+    from almond_mcp.asset.exchange_runtime import ExchangeReports
+    from almond_mcp.grasshopper.library import LibraryIndexer
+    from almond_mcp.research.library import ConstructionLibrary, HistoryLibrary
+    from almond_mcp.model.library import MaterialLibrary
     from almond_mcp.retrieval_store import AlmondStore
 
 
 @dataclass(frozen=True)
 class FeatureContext:
-    _send_and_receive: Callable[..., str]
+    _send_and_receive: Callable[..., str] | None
     retrieval_store: AlmondStore
     LIBRARY_DIR: str
     DRAWING_LIBRARY_DIR: str

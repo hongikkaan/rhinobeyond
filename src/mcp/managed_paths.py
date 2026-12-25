@@ -3,6 +3,10 @@ import os
 from pathlib import Path
 
 
+# A library may live on a different drive from the connected model.
+ASSET_LIBRARY_PATHS = frozenset({"source_path", "model_path", "package_dir", "manifest_path"})
+
+
 # Caller data, source records and field values can contain arbitrary strings
 # and keys that look like managed paths, IDs or audit timestamps.
 VERBATIM_FIELDS = {
@@ -10,19 +14,19 @@ VERBATIM_FIELDS = {
     "execute_rhino_script": {"result"},
     "get_objects": {"user_text", "user_dictionary"},
     "get_rhino_context": {"name", "layer_tree"},
+    "list_design_scenes": {"name", "description"},
+    "get_design_scene": {"name", "description", "meaning"},
+    "get_ontological_holon": {"meaning"},
     "resolve_object_intersection": {"user_strings", "user_dictionary"},
     "get_logic_by_id": {"metadata"},
     "run_gh_definition": {"outputs"},
     "get_diagram_asset": {"source"},
-    "generate_asset_drawing_views": {"manifest"},
-    "get_asset_drawing": {"manifest"},
-    "get_drawing_asset": {"spatial"},
-    "list_drawing_assets": {"spatial"},
-    "search_drawing_assets": {"spatial"},
-    "prepare_drawing_asset": {"provenance"},
+    "search_drawing_assets": {"manifest", "name", "category"},
+    "get_drawing_asset": {"name", "category", "product", "variant", "description", "tag"},
     "get_drawing_recipe": {"recipe"},
     "list_drawing_recipes": {"recipes"},
     "list_materials": {"textures", "physical", "structural_material", "source", "provenance"},
+    "get_construction_guidance": {"system_id"},
 }
 
 
@@ -64,47 +68,6 @@ def relative_path(value: str, root: str | None = None, *, preserve_cross_drive: 
         if preserve_cross_drive:
             return value
         return "[unavailable: a relative path between different drives does not exist]"
-
-
-def drawing_package_path(value: str, *, library_roots: list[Path]) -> Path:
-    """Read a project package or an existing package in a configured library.
-
-    Generation returns project-relative paths even for AppData, or absolute
-    paths across Windows drives. Only audit's package directory has this
-    exception; source/output paths stay managed.
-    """
-    root_value = os.environ.get("ALMOND_PROJECT_ROOT")
-    candidate = Path(value)
-    if not root_value:
-        if not candidate.is_absolute():
-            raise ValueError("Supply an absolute package directory")
-        return candidate
-    root = Path(root_value).resolve()
-    try:
-        package = project_path(value, base=root)
-    except ValueError:
-        package = None
-    if package is not None:
-        if (package / "drawing.json").is_symlink():
-            raise ValueError("Drawing manifests cannot be filesystem links.")
-        return package
-    # Normalize '..' from the public relative path, then enforce a specific
-    # library root and reject links before reading any package contents.
-    candidate = Path(os.path.abspath(candidate if candidate.is_absolute() else root / candidate))
-    for library in library_roots:
-        library = Path(os.path.abspath(library))
-        if candidate == library or not candidate.is_relative_to(library):
-            continue
-        for part in (candidate, *candidate.parents):
-            if part.is_symlink() or (hasattr(part, "is_junction") and part.is_junction()):
-                raise ValueError("Drawing package paths cannot traverse filesystem links.")
-        if candidate.is_dir() and (candidate / "drawing.json").is_file():
-            # drawing.json must not redirect the initial manifest read either.
-            manifest = candidate / "drawing.json"
-            if manifest.is_symlink():
-                raise ValueError("Drawing manifests cannot be filesystem links.")
-            return candidate
-    raise ValueError("Use a project drawing package or a package returned by the configured drawing library.")
 
 
 def relative_output(value, *, preserve_cross_drive_fields=(), verbatim_fields=()):

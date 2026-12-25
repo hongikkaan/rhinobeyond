@@ -1,6 +1,6 @@
 # Capsule Authoring Guide
 
-This guide explains how to turn a Karamba example GHX into an audited capsule that Almond can run through `run_definition`. Right now every manifest in this folder says `"audited": false` because the example files ship with their own internal sliders and geometry. Your job is to add a small harness of Grasshopper params with reserved NickNames so Almond has fixed sockets to plug into.
+Use this guide to prepare a Karamba GHX for the `grasshopper_04-run_definition` tool. The sidecar records whether the definition has passed its execution audit. See the [Grasshopper feature spec](../../src/mcp/grasshopper/SPEC.md) for lookup and execution behavior.
 
 You need Rhino 8, Grasshopper, and Karamba3D 3.1 or newer installed.
 
