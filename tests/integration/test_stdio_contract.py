@@ -442,3 +442,23 @@ def test_terminal_include_text_response_mode_over_stdio(tmp_path):
             assert rejected.structured_content["error_code"] == "invalid_arguments"
 
     asyncio.run(check())
+
+
+@pytest.mark.parametrize("route", ["beyond_asset_fixture"])
+def test_bound_progress_notification_precedes_result(tmp_path, route, bound_stdio):
+    async def check():
+        async with bound_stdio() as (client, connection):
+            (tmp_path / "wait-for-progress").touch()
+            messages = []
+
+            async def progress(elapsed, total, message):
+                messages.append((elapsed, total, message))
+                (tmp_path / "progress-received").touch()
+
+            result = await client.call_tool("plan_08-list", {**connection, "target": "phase"},
+                                            progress_callback=progress)
+            assert messages and any(elapsed > 0 and total is None and "대기" in text
+                                    for elapsed, total, text in messages)
+            assert not result.is_error, result.structured_content
+
+    asyncio.run(check())

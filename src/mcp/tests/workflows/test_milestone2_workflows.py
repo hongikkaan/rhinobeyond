@@ -397,6 +397,29 @@ def test_drawing_09_and_10_normalize_bridge_runtime_error(tmp_path, monkeypatch,
     }
 
 
+def test_worksession_document_switch_rejected_before_rhinocode(tmp_path, monkeypatch, call_tool):
+    monkeypatch.setenv("ALMOND_PROJECT_ROOT", str(tmp_path))
+    (tmp_path / "switch.txt").write_text("_-Worksession _Current", encoding="utf-8")
+    calls = []
+
+    def run(source, language, timeout):
+        calls.append(source)
+        return {"status": "executed", "completed": True, "result": {}}
+
+    server = FastMCP("Worksession commands")
+    script_tools.register(server, SimpleNamespace(_execute_rhinocode=run))
+    for args in ({"script_path": "switch.txt"}, {"script": "_Worksession"},
+                 {"script": "! -_WORKSESSION\n_current"}, {"script": "_-Worksession _Open file.rws"},
+                 {"script": "_-Worksession _Active file.3dm"}):
+        _, body = call_tool(server, "script_02-run_rhino", language="command", **args)
+        assert body["error_code"] == "invalid_arguments" and body["mutation_state"] == "not_started"
+        assert "context_04-get_project_info tool의 project" in body["message"]
+    assert calls == []
+    for command in ("_-Worksession _Attach file.3dm _Enter", "_Cancel"):
+        call_tool(server, "script_02-run_rhino", language="command", script=command)
+    assert calls == ["_-Worksession _Attach file.3dm _Enter", "_Cancel"]
+
+
 def test_script_02_script_path_and_validation(tmp_path, monkeypatch, call_tool):
     project_root = tmp_path / "project"
     project_root.mkdir()

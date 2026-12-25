@@ -2,8 +2,8 @@
 
 beyond와 RhinoTerminal의 `tools/list`에서 읽은 설명과 입출력 스키마다. 공통 값은 한 번만 표시한다. 각 해시는 도구를 이름순으로 정렬하고 객체 키를 정렬한 뒤, 공백과 유니코드 이스케이프 없이 UTF-8 JSON으로 직렬화한 전체 배열에서 계산한다.
 
-- beyond 도구 83개, 선언 SHA-256 `7bb0e4dff49ee6e1304209cb424d7f91fe83f95e5e760298a92f71ce0f6753d5`
-- RhinoTerminal 도구 78개, 선언 SHA-256 `dff26793234c60f4a117274c581cef9d90fd4abe87aba597b50edc89f3b5b064`
+- beyond 도구 83개, 선언 SHA-256 `484feda5a20487b71db4e2ba3549d5e82f0ef44fe2b86246ef0d1a6a27ffb746`
+- RhinoTerminal 도구 78개, 선언 SHA-256 `b56ed62d38a1ef69b459d4bd0620fc12a8123982679b4adf0a5dbb90db2ffb74`
 
 ### 1. analysis_01-list_design_codes
 
@@ -29022,7 +29022,9 @@ RhinoCode에서 직접 Rhino 명령(`language="command"`) 또는 내부 Python 3
 - `preset:drawing/set_layer_section_style.cs`
 - `preset:drawing/set_layer_state.cs`
 
-RhinoCommon·`doc`/`result`/`result_json` 계약은 `context_01-get_policy` tool(`policy="rhinocode"`)을 참고한다. 관리 출력은 `plan_03-set_working`으로 선택한 현재 버전의 산출물 폴더에 기록한다. 실행 완료가 불확실하면 `script_03-get_execution` tool에 `request_id`를 전달해 실행 기록과 모델 상태를 확인한다. 비모달 명령행 프롬프트에 멈추면 `language="command"`, `script="_Cancel"`을 1회만 전송해 빠져나오고, 모달 대화상자에서 멈추면 GUI/Computer Use로 우회하지 말고 즉시 중단해 원인을 보고한다.
+RhinoCommon·`doc`/`result`/`result_json` 계약은 `context_01-get_policy` tool(`policy="rhinocode"`)을 참고한다. 관리 출력은 `plan_03-set_working`으로 선택한 현재 버전의 산출물 폴더에 기록한다. 실행 완료가 불확실하면 `script_03-get_execution` tool에 `request_id`를 전달해 실행 기록과 모델 상태를 확인한다. 연결이 `recovering`이면 `_Cancel`이나 원래 명령을 보내지 말고 기존 연결과 실행 ID로 결과를 조회한다. `ready` 상태에서 비모달 명령행 입력 대기만 확인된 경우 `language="command"`, `script="_Cancel"`을 한 번만 보낸다. 모달 창이 뜨면 중단하고 보고한다.
+
+직접 명령에서 Worksession 단독 호출과 Current·Active·Open·Pause 옵션은 입력 대기나 문서 교체를 피하기 위해 실행 전에 거부한다. 현재 문서와 참조는 `context_04-get_project_info` tool의 `project` 옵션으로 조회한다.
 ```
 
 <details><summary>beyond 입력 스키마</summary>

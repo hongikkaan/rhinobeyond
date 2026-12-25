@@ -1,5 +1,5 @@
 {
-  "source_sha256": "00bf64765b0a7d12e6d40846c0e863e864a0784901519ecbd48294407212cfd5",
+  "source_sha256": "82c3fa7b65b7c94ec7721a98221c754960c8d615c384005214fa2a1fb2b2eed5",
   "operations": {
     "search_drawing_assets": "asset_00-search_list",
     "get_drawing_asset": "asset_01-get",
@@ -2727,7 +2727,7 @@
       }
     },
     "script_02-run_rhino": {
-      "description": "RhinoCode에서 직접 Rhino 명령(`language=\"command\"`) 또는 내부 Python 3(`language=\"python\"`, 기본값)·Python 2(`language=\"python2\"`)·C# 문장 본문(`language=\"csharp\"`/`\"csharp-script\"`)을 실행한다.\n\n반복 작업(단면 스타일·레이어 상태·페이지 주석·클리핑 평면 등)은 직접 코드를 작성하기 전에 `context_01-get_policy` tool(`policy=\"script_preset\"`)로 내장 프리셋을 먼저 확인하고 `script_path=\"preset:...\"` + `preset_params`로 실행한다. 내장 프리셋 목록:\n- `preset:clipping/create_clipping_plane.cs`\n- `preset:drawing/add_page_annotations.cs`\n- `preset:drawing/set_layer_section_style.cs`\n- `preset:drawing/set_layer_state.cs`\n\nRhinoCommon·`doc`/`result`/`result_json` 계약은 `context_01-get_policy` tool(`policy=\"rhinocode\"`)을 참고한다. 관리 출력은 `plan_03-set_working`으로 선택한 현재 버전의 산출물 폴더에 기록한다. 실행 완료가 불확실하면 `script_03-get_execution` tool에 `request_id`를 전달해 실행 기록과 모델 상태를 확인한다. 비모달 명령행 프롬프트에 멈추면 `language=\"command\"`, `script=\"_Cancel\"`을 1회만 전송해 빠져나오고, 모달 대화상자에서 멈추면 GUI/Computer Use로 우회하지 말고 즉시 중단해 원인을 보고한다.",
+      "description": "RhinoCode에서 직접 Rhino 명령(`language=\"command\"`) 또는 내부 Python 3(`language=\"python\"`, 기본값)·Python 2(`language=\"python2\"`)·C# 문장 본문(`language=\"csharp\"`/`\"csharp-script\"`)을 실행한다.\n\n반복 작업(단면 스타일·레이어 상태·페이지 주석·클리핑 평면 등)은 직접 코드를 작성하기 전에 `context_01-get_policy` tool(`policy=\"script_preset\"`)로 내장 프리셋을 먼저 확인하고 `script_path=\"preset:...\"` + `preset_params`로 실행한다. 내장 프리셋 목록:\n- `preset:clipping/create_clipping_plane.cs`\n- `preset:drawing/add_page_annotations.cs`\n- `preset:drawing/set_layer_section_style.cs`\n- `preset:drawing/set_layer_state.cs`\n\nRhinoCommon·`doc`/`result`/`result_json` 계약은 `context_01-get_policy` tool(`policy=\"rhinocode\"`)을 참고한다. 관리 출력은 `plan_03-set_working`으로 선택한 현재 버전의 산출물 폴더에 기록한다. 실행 완료가 불확실하면 `script_03-get_execution` tool에 `request_id`를 전달해 실행 기록과 모델 상태를 확인한다. 연결이 `recovering`이면 `_Cancel`이나 원래 명령을 보내지 말고 기존 연결과 실행 ID로 결과를 조회한다. `ready` 상태에서 비모달 명령행 입력 대기만 확인된 경우 `language=\"command\"`, `script=\"_Cancel\"`을 한 번만 보낸다. 모달 창이 뜨면 중단하고 보고한다.\n\n직접 명령에서 Worksession 단독 호출과 Current·Active·Open·Pause 옵션은 입력 대기나 문서 교체를 피하기 위해 실행 전에 거부한다. 현재 문서와 참조는 `context_04-get_project_info` tool의 `project` 옵션으로 조회한다.",
       "input_schema": {
         "type": "object",
         "properties": {

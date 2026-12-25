@@ -32,7 +32,8 @@
 | `"..."` | 공백 포함 경로·레이어·블록 이름 인용 |
 
 - **금지 사항**: 매크로나 `rs.Command(...)`에 `!` 접두어나 `Pause`를 넣지 마세요. 한 번에 한 커맨드만 실행하고 `-` 모드에서 모든 프롬프트를 완결합니다.
-- **명령행 멈춤 vs 모달 창 정지**: `_-Layout` 등 비모달 명령행 프롬프트에 멈추면 `script_02-run_rhino` tool(`language="command", script="_Cancel"`)을 **1회만** 전송해 빠져나옵니다. 파일 다이얼로그 등 **모달 창**에 멈추면 즉시 중단하고 사용자에게 확인을 요청하세요.
+- **Worksession**: 옵션 확인을 위해 `_-Worksession _Current`를 실행하지 마세요. 현재 모델과 첨부 파일은 `context_04-get_project_info` tool(`option=["project"]`)로 확인합니다. 문서를 교체하는 명령을 Python·C#에서 감싸 실행하지 마세요.
+- **복구**: `recovering`이면 기존 연결과 실행 ID로 `script_03-get_execution` tool을 조회합니다. 원래 명령이나 `_Cancel`을 추가로 보내지 마세요. `ready`에서 비모달 명령줄 대기가 확인된 경우에만 `script_02-run_rhino` tool(`language="command", script="_Cancel"`)을 한 번 사용합니다. 모달 창은 중단하고 사용자에게 알립니다.
 - **`script_path` 인코딩·파일명**: `utf-8-sig`(Windows는 `cp949`, `mbcs` fallback)로 읽습니다. `python2`에서는 stdlib와 겹치는 파일명(`random.py`, `os.py`) 및 비ASCII 문자를 피하세요.
 
 ---

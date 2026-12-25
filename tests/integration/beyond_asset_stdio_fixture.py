@@ -36,9 +36,14 @@ async def run(root, *, targets=None):
     async with open_stdio(terminal) as (worker_client, _):
         class StdioWorker(offline_rhino.WorkerDouble):
             async def call(self, name, arguments, *, caller_request_id=None):
+                if (root / "wait-for-progress").exists():
+                    async with asyncio.timeout(5):
+                        while not (root / "progress-received").exists():
+                            await asyncio.sleep(0.02)
                 result = await worker_client.call_tool(name, arguments)
                 return types.CallToolResult.model_validate(result.model_dump(mode="json"))
 
+        beyond_host.WAIT_INTERVAL = 0.05
         offline_rhino.WorkerDouble = StdioWorker
         catalog = offline_rhino.CATALOG = await asyncio.to_thread(beyond_host.load_catalog)
         async with offline_rhino.broker_for(root / "host", targets) as broker:

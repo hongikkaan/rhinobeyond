@@ -53,7 +53,7 @@ def test_doctor_checks_local_environment(tmp_path):
     assert not probe.exists()
 
 
-def test_default_server_requires_document(tmp_path):
+def test_default_server_requires_document(tmp_path, standalone_tool_names):
     params = stdio_parameters("standalone", tmp_path)
     # An inherited path alone cannot authorize a request to this model.
     probe = block_network(tmp_path, params.env)
@@ -64,7 +64,7 @@ def test_default_server_requires_document(tmp_path):
 
     async def check():
         async with open_stdio(params) as (client, _):
-            assert len((await client.list_tools()).tools) == 66
+            assert {tool.name for tool in (await client.list_tools()).tools} == standalone_tool_names
             assert len((await client.list_resources()).resources) == 1
             assert len((await client.list_resource_templates()).resource_templates) == 6
             catalogue = await client.read_resource("almond://assets/catalogue")

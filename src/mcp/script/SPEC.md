@@ -28,7 +28,7 @@ timeout은 두 공개 도구 모두 실행 종료가 아닌 대기 한도다.
 공통 runtime의 기본 대기 정책은 요청값을 유지한다. beyond의 external worker는 구성 훅에서 첫 완료 근거 대기를 `min(timeout_seconds, 60)`으로 제한한다. 기본 60초와 더 짧은 요청은 유지하며, 더 긴 실행은 durable `request_id`를 포함한 pending으로 먼저 반환하고 `script_03-get_execution` tool로 같은 요청을 조회한다. 이 상한은 준비·파일 I/O까지 포함하는 실행 시간 제한이 아니다. 문서 전용 Terminal·시작기에는 이 외부 대기 정책을 적용하지 않는다.
 
 통합 실행·스크립팅 참고는 `src/mcp/script/RHINOCODE-INSTRUCTIONS.md`(`policy="rhinocode"`)에, 반복 작업 프리셋은 `src/mcp/script/presets/`(`policy="script_preset"`)에 둔다.
-정책 스냅샷은 이 파일들의 `(mtime_ns, size)`를 추적해 변경 시 자동 갱신하므로 연결 도중 개인 설치본이나 외부 네트워크 내용으로 지침이 오염되지 않는다. `!` 접두어·`Pause`·대화형 선택·모달 대화상자는 금지하며, 비모달 명령행 프롬프트에 멈추면 `language="command"`, `script="_Cancel"`을 1회만 전송해 복구한다.
+정책 스냅샷은 이 파일들의 `(mtime_ns, size)`를 추적해 변경 시 자동 갱신하므로 연결 도중 개인 설치본이나 외부 네트워크 내용으로 지침이 오염되지 않는다. `!` 접두어·`Pause`·대화형 선택·모달 대화상자는 금지하며, 직접 Worksession 명령의 입력 대기·문서 교체 옵션은 실행 전에 거부한다. `recovering`에서는 기존 실행을 조회한다. `ready`에서 비모달 명령행 입력 대기가 확인된 경우에만 `language="command"`, `script="_Cancel"`을 1회만 전송해 복구한다.
 
 ## 문서 identity와 실행 범위
 

@@ -174,6 +174,19 @@ def register(mcp, context):
                 return json.dumps({**error_payload(str(exc), error_code="invalid_arguments"),
                                    "mutation_state": "not_started"})
 
+        if language == "command":
+            # A document-bound script cannot follow a change of active model.
+            # Check direct macros only, after resolving script_path as well.
+            words = source.lstrip("! \t\r\n").casefold().split(maxsplit=2)
+            option = words[1].lstrip("_") if len(words) > 1 else ""
+            if (words and words[0].lstrip("_-.") == "worksession"
+                    and option in {"", "current", "active", "open", "pause"}):
+                return json.dumps({**error_payload(
+                    "Worksession 입력 대기 또는 활성 문서 전환 명령은 연결된 스크립트에서 실행할 수 없습니다. "
+                    "현재 문서와 참조는 context_04-get_project_info tool의 project 옵션으로 조회하세요. "
+                    "전환할 때는 작업을 저장하고 connect_04-disconnect tool로 연결을 해제하세요.",
+                    error_code="invalid_arguments"), "mutation_state": "not_started"}, ensure_ascii=False)
+
         execute = getattr(context, "_execute_rhinocode", None)
         if execute is None:
             return json.dumps({**error_payload(

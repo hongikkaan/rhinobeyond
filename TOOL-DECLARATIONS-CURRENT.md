@@ -871,7 +871,9 @@ RhinoCode에서 직접 Rhino 명령(`language="command"`) 또는 내부 Python 3
 - `preset:drawing/set_layer_section_style.cs`
 - `preset:drawing/set_layer_state.cs`
 
-RhinoCommon·`doc`/`result`/`result_json` 계약은 `context_01-get_policy` tool(`policy="rhinocode"`)을 참고한다. 관리 출력은 `plan_03-set_working`으로 선택한 현재 버전의 산출물 폴더에 기록한다. 실행 완료가 불확실하면 `script_03-get_execution` tool에 `request_id`를 전달해 실행 기록과 모델 상태를 확인한다. 비모달 명령행 프롬프트에 멈추면 `language="command"`, `script="_Cancel"`을 1회만 전송해 빠져나오고, 모달 대화상자에서 멈추면 GUI/Computer Use로 우회하지 말고 즉시 중단해 원인을 보고한다.
+RhinoCommon·`doc`/`result`/`result_json` 계약은 `context_01-get_policy` tool(`policy="rhinocode"`)을 참고한다. 관리 출력은 `plan_03-set_working`으로 선택한 현재 버전의 산출물 폴더에 기록한다. 실행 완료가 불확실하면 `script_03-get_execution` tool에 `request_id`를 전달해 실행 기록과 모델 상태를 확인한다. 연결이 `recovering`이면 `_Cancel`이나 원래 명령을 보내지 말고 기존 연결과 실행 ID로 결과를 조회한다. `ready` 상태에서 비모달 명령행 입력 대기만 확인된 경우 `language="command"`, `script="_Cancel"`을 한 번만 보낸다. 모달 창이 뜨면 중단하고 보고한다.
+
+직접 명령에서 Worksession 단독 호출과 Current·Active·Open·Pause 옵션은 입력 대기나 문서 교체를 피하기 위해 실행 전에 거부한다. 현재 문서와 참조는 `context_04-get_project_info` tool의 `project` 옵션으로 조회한다.
 
 ```ts
 declare const tools: {
