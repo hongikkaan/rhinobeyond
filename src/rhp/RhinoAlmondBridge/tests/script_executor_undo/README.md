@@ -1,6 +1,6 @@
 # Native modeling and Undo regression tests
 
-These tests link production sources; they do not install or register a plugin.
+These tests link production sources; loading the fixture assembly through reflection does not install a plugin.
 `NativeUndoTests` and `ObservationTests` use disposable headless documents.
 The modeling, Component, Sheet and asset suites also save and open disposable
 regular documents in the supplied test directory. Run those suites in a separate
@@ -51,15 +51,34 @@ regular-document fixtures from a working Rhino session.
 | Suite | Main behavior checked |
 | --- | --- |
 | `ModelingTests` | 101-object shared render material, explicit construction layers, material changes preserving object layers, metadata validation, Undo/Redo |
-| `ComponentHierarchyTests` | Exclusive direct ownership, nested aggregate groups, manual TextDot additions, cycles and competing parents, root removal and reconciliation |
+| `ComponentHierarchyTests` | Existing-group registration without stamps, manual group truth, isolated legacy migration, semantic hierarchy, Scene scope, Undo/Redo, presence proof and archive recovery |
 | `DrawingSheetTests` | Real Layout/detail identities, updates, physical scale in mixed model/page units, unregister preservation |
-| `ComponentOperationTests` | Exact overlap evidence, incomplete coverage, nested target resolution, Isolate/Unisolate and ZoomSelected |
+| `ComponentOperationTests` | Exact overlap evidence, incomplete coverage, unavailable mixed-target rejection, nested target resolution, Isolate/Unisolate and ZoomSelected |
+| `DocumentSaveTests` | Bound-path and read-only rejection, noninteractive whole-document save, on-disk geometry and actual modified state |
 | `DrawingAssetGeometryTests` | Prepared 3DM extraction, nested block transforms, source/artifact hashes, units/origin/unsupported-geometry rejection |
 | `DrawingAssetPlacementTests` | Millimeter and meter documents, source revisions, definition reuse, prevalidation and placement Undo |
 
 Read the full reflected inner exception on failure. Each regular-document
 fixture marks only its own disposable document unmodified before closing it.
 Close the isolated test process normally before rebuilding the same assembly.
+For the unavailable-target regression alone, invoke
+`ComponentOperationTests.RunUnavailableCases(string directory)`; it checks both
+intersections and focus with missing-group and unregistered mixed targets.
+`ComponentOperationTests.RunMissingMiddleCases(string directory)` checks live
+descendant ownership, direct membership and observations across a missing middle
+group, including continued rejection of unrelated overlapping semantic groups.
+
+Real Component archive roundtrips additionally require the test-only
+`SemanticRegistryFixturePlugin` (GUID `fcf793c0-6937-4c4f-9d2b-c3c65f4df8e1`).
+Its `ReadDocument`/`WriteDocument` overrides call the same archive helpers as
+production. Rhino's path-based plugin loader remembers registrations, so run
+this optional check only in the coordinated disposable process: snapshot
+registrations first, register only this separate test identity, and restore its
+prior registration after normal shutdown. Never point the everyday Bridge or
+COS registration at a development checkout. A shared-helper roundtrip proves
+serialization behavior; it does not prove that the candidate production RHP
+was registered or loaded. Legacy migration fixtures use a raw `File3dm` archive
+without an already-imported semantic registry.
 
 The suite checks successful Undo/Redo, partial creation/deletion/attribute
 rollback, both exception paths, empty failures with previous Undo and Redo
@@ -96,15 +115,47 @@ callback for nine headless cases. These include a first query on a fresh documen
 selection limits and unavailable-view warnings, disabled/caller-owned Undo,
 invalid arguments and unchanged document state.
 
-For the four real-view checks, explicitly choose the intended document and call
+For the real-view checks, explicitly choose the intended disposable document and call
 `ObservationTests.RunViewport(doc)` from a modeless UI callback. It decodes actual
-640x480 and 64x64 bounded JPEGs, checks metadata and aspect ratio, and compares
+1%, 50% and 100% PNGs, checks percentage sizing, and compares
 geometry CRC, serialized object attributes, layers, views, clipping, selection,
 Modified and Undo state before/after. Arrange any desired page/detail/clipping
 fixture explicitly before calling it; the tests do not change the current view
 to prepare a capture.
 
+`ObservationTests.RunImageTargets(directory)` requires a separate Rhino process
+with an empty, unmodified startup document. It creates its own disposable 3DM,
+Named View and A4 Layout, captures every listed GUID, verifies paper dimensions,
+and checks that the saved camera differs from the active camera without changing
+the document, selection, views or Undo state. PNG evidence goes in the supplied
+ignored test directory; production captures do not write image files.
+
 Use a unique output directory and `-p:AssemblyName=...` for a changed fixture if
 an earlier test assembly is already loaded. Do not overwrite loaded assemblies.
 These linked-source tests and a successful product build are separate from
 loading the candidate RHP and receiving an actual image through the MCP client.
+
+The observation suite also has a CLI-only NoWindow host for its disposable headless
+cases. Build `ObservationFixtureHost.csproj`, then pass its executable one new report
+path under the checkout's ignored `data` directory. It verifies grouped/partial
+selection, bounded UTF-8 summaries, editor baseline/transient rejection and an
+unsupported provider loaded after startup. It never opens a user model or loads the
+candidate RHP. This host cannot prove actual viewport rendering.
+
+`run_editor_context_fixture.start(fixture_dll, new_output_directory, scheme)` runs
+the installed `GroupEdit`, `BlockEditNew` and `BlockCancel` commands through the
+public command API. Invoke it from an IronPython launcher in a separate, empty
+Rhino CLI process started with `/scheme=AlmondObservationBDD` (the default scheme).
+Supply an absolute source-linked fixture DLL and a new ignored output directory;
+the script creates and closes only its own disposable document, then exits its
+dedicated process normally. Each editor entry and cancellation is observed in a
+later modeless callback. The test checks mode/stability and original group label/
+count or block instance/definition identity. It requires the installed supported
+editor versions; it does not install, patch or invoke private editor methods.
+Save rejection belongs to the separate save fixture.
+
+In the separate empty Rhino CLI process, `ObservationTests.RunImageTargets(directory)`
+also checks detached Shaded/default and explicit Wireframe captures, transient label
+pixels, group/block framing, and a controlled active-camera move during a Named View
+capture. Production code must preserve selection, geometry, attributes, layers and
+Undo; only the disposable fixture arranges/restores its own view for these cases.
