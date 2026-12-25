@@ -23,18 +23,24 @@ from mcp.client.stdio import StdioServerParameters, stdio_client
 from mcp.server.lowlevel.server import Server
 from mcp.server.stdio import stdio_server
 from almond_mcp.modeling_guidance import startup_instructions
+from almond_mcp.tool_guidance import guide_payload
+from almond_mcp.output_contracts import public_output_schema
 
 from runtime import (ENGINE, PYTHON, ROOT, VERSION, WORKER_STATE_TOOL, check_contract, catalog_identity,
                      load_catalog, validate_worker_tools)
 from winpipe import PipeControl, read_hosts
 from binding_watch import BindingWatcher
 from execution_recovery import ExecutionRecoveryStore, read_bound_execution
+from session_close import SessionCloser
 
 GUIDANCE = (ROOT / "CONNECTION-INSTRUCTIONS.md").read_text(encoding="utf-8").strip()
 DESCRIPTION = (ROOT / "SERVER-DESCRIPTION.md").read_text(encoding="utf-8").strip()
+UNSAVED_DOCUMENT = ("Save this Rhino document as a local .3dm, then refresh "
+                    "list_connections before connecting.")
 
 
-def json_result(value: dict) -> types.CallToolResult:
+def json_result(value: dict, name: str = "") -> types.CallToolResult:
+    value = guide_payload(name, value) if name else value
     return types.CallToolResult(content=[types.TextContent(type="text", text=json.dumps(value, ensure_ascii=False))],
                                 structured_content=value)
 
@@ -66,35 +72,36 @@ def exposed_tools(catalog: dict) -> tuple[list[types.Tool], dict[str, str]]:
             raise RuntimeError(f"Unsupported routing schema: {name}")
         schema.setdefault("properties", {})["connection_id"] = {
             "type": "string", "minLength": 1,
-            "description": "Exact live connection ID returned by connect."
+            "description": "생략하면 connect/start_session으로 선택한 연결을 사용합니다. 이 호출만 다른 연결에 보내려면 list_connections의 connection_id를 입력합니다."
         }
         if name == "get_rhino_execution":
             schema["properties"]["connection_id"]["description"] = (
-                "Live connection for tracked recovery; omit with exact request_id to read a retained result after client restart.")
-            schema["anyOf"] = [{"required": ["connection_id"]}, {
-                "required": ["request_id"], "properties": {"request_id": {"type": "string", "pattern": "^[0-9a-f]{32}$"}}}]
-        else:
-            schema["required"] = [*schema.get("required", []), "connection_id"]
+                "생략하면 현재 연결을 자동 적용합니다. 다른 연결의 보관된 결과를 찾을 때는 해당 connection_id와 request_id를 입력합니다.")
         tools.append(types.Tool.model_validate(tool))
         mapping[tool["name"]] = name
     management = [
-        ("list_connections", "List available Rhino documents, this client's connections and connection instructions. Run almondconnect in a saved ordinary Rhino to make it available for connection.",
+        ("list_connections", "연결 가능한 Rhino 문서와 현재 연결·시작 요청을 조회합니다.",
          {}, []),
-        ("connect", "Connect one advertised Rhino/document. Call list_connections first for the verified model path and connection instructions. Uses an independent A-J slot and session; models in one folder share the existing database and artifact root.",
-         {"host_id": {"type": "string", "description": "Exact advertised host_id from list_connections for the intended Rhino process."}, "model_path": {"type": "string", "description": "Exact saved model path shown in the listing."}},
+        ("connect", "열려 있는 Rhino 문서에 연결하거나 작업할 문서를 전환합니다.",
+         {"host_id": {"type": "string", "description": "list_connections.targets에서 선택한 Rhino 프로세스의 host_id입니다."}, "model_path": {"type": "string", "description": "같은 연결 대상에 표시된 저장 모델의 정확한 model_path입니다."}},
          ["host_id", "model_path"]),
-        ("start_session", "Explicitly open a saved .3dm in a new visible Rhino, advertise it with almondconnect, and connect its own A-J slot/worker. Does not save or close Rhino. Reuse the same request_id after a startup timeout; a new ID deliberately opens another Rhino.",
-         {"model_path": {"type": "string", "description": "Absolute path of an existing saved local .3dm; opened without saving."},
+        ("start_session", "저장된 모델을 새 Rhino 창에서 열고 연결합니다.",
+         {"model_path": {"type": "string", "description": "새 Rhino에서 열 저장된 로컬 .3dm 파일의 절대 경로입니다."},
           "request_id": {"type": "string", "minLength": 1, "maxLength": 128,
-                         "description": "Unique ID for this deliberate start; keep it unchanged when checking the same attempt."}},
+                         "description": "이 시작 요청의 고유 ID입니다. 시작이 지연되거나 결과가 불확실하면 새 ID를 만들지 말고 같은 값을 재사용해 상태를 확인합니다."}},
          ["model_path", "request_id"]),
-        ("disconnect", "Disconnect this client's connection after its calls complete. Never closes or saves Rhino. An unconfirmed native operation can retain its Rhino-side locks.",
-         {"connection_id": {"type": "string", "description": "This client's live connection_id returned by connect or list_connections; disconnects only that connection."}}, ["connection_id"]),
+        ("disconnect", "선택한 연결을 해제하고 Rhino 창과 문서는 유지합니다.",
+         {"connection_id": {"type": "string", "minLength": 1, "description": "생략하면 선택한 연결을 해제합니다. 다른 연결을 해제하려면 list_connections의 connection_id를 입력합니다."}}, []),
+        ("close_session", "선택한 Rhino 문서를 저장하고 완료를 확인한 뒤 정상 종료합니다.",
+         {"request_id": {"type": "string", "minLength": 1, "maxLength": 128,
+                         "description": "이 종료 요청의 고유 ID입니다. 지연·불확실 상태에서는 같은 ID로 결과를 조회합니다. 저장 확인 전에는 종료하지 않습니다."},
+          "connection_id": {"type": "string", "minLength": 1,
+                            "description": "생략하면 선택한 연결을 종료합니다. 기존 request_id 조회에는 연결이 없어도 됩니다."}}, ["request_id"]),
     ]
     for name, description, properties, required in management:
         if name in mapping:
             raise RuntimeError("Management tool name collides with Almond.")
-        tools.append(types.Tool(name=name, description=description,
+        tools.append(types.Tool(name=name, description=description, output_schema=public_output_schema(name, wrapped=False),
                                 input_schema={"type": "object", "properties": properties,
                                               "required": required, "additionalProperties": False}))
     return tools, mapping
@@ -291,6 +298,7 @@ class Broker:
         self.queue_timeout = queue_timeout
         self.tools, self.mapping = exposed_tools(catalog)
         self.connections: dict[str, Connection] = {}
+        self.selected_connection_id: str | None = None
         self.host_connections: dict[str, str] = {}
         self.background: set[asyncio.Task] = set()
         self.closing = False
@@ -300,6 +308,7 @@ class Broker:
         self.starts: dict[str, StartAttempt] = {}
         self.recovery_bindings: dict[str, dict] = {}
         self.recovery_store = recovery_store_factory(data)
+        self.session_closer = SessionCloser(data)
 
     def binding_changed(self, connection_id: str, error: str | None):
         conn = self.connections.get(connection_id)
@@ -372,10 +381,15 @@ class Broker:
             control = None
             lease = None
             try:
+                closing_request = self.session_closer.pending_for(record)
+                if closing_request:
+                    raise RuntimeError("A close is retained. Read close_session with request_id=" + closing_request)
                 lease = self.lease_factory(self.data, record)
                 control = self.control_factory(record)
                 target = await control.request("describe")
                 model_path = target.get("model_path")
+                if not isinstance(model_path, str) or not model_path.strip():
+                    target = dict(target, state="unavailable", reason=UNSAVED_DOCUMENT)
                 targets.append(dict(target, host_id=record["host_id"],
                                     model_filename=Path(model_path).name if model_path else None))
             except HostInUse as exc:
@@ -391,7 +405,8 @@ class Broker:
                 finally:
                     if lease is not None:
                         lease.close()
-        return {"instructions": GUIDANCE, "targets": targets, "connections": [c.public() for c in self.connections.values()],
+        return {"instructions": GUIDANCE, "selected_connection_id": self.selected_connection_id,
+                "targets": targets, "connections": [c.public() for c in self.connections.values()],
                 "starts": [attempt.public(key) for key, attempt in self.starts.items()]}
 
     async def start_session(self, model_path: str, request_id: str):
@@ -407,6 +422,9 @@ class Broker:
                 conn = self.connections.get(attempt.connection_id)
                 if conn is None:
                     raise RuntimeError("This start's connection has ended. No new Rhino was started; list existing Rhino documents before deliberately creating another session.")
+                if conn.closing or conn.state not in {"ready", "recovering", "unconfirmed"}:
+                    raise RuntimeError(f"Connection is {conn.state}: {conn.reason}.")
+                self.selected_connection_id = conn.connection_id
                 return dict(conn.public(), request_id=request_id)
         else:
             self.contract_check(self.catalog)
@@ -443,10 +461,21 @@ class Broker:
             raise RuntimeError("Almond external host is closing.")
         self.contract_check(self.catalog)
         if host_id in self.host_connections:
-            raise RuntimeError(f"Rhino already has external connection {self.host_connections[host_id]}.")
+            conn = self.connections[self.host_connections[host_id]]
+            if os.path.normcase(conn.binding.get("model_path", "")) != os.path.normcase(model_path):
+                raise RuntimeError("This connection belongs to a different model. Refresh list_connections.")
+            # Selection permits recovery reads; invoke still gates ordinary
+            # calls on ready and never clears an uncertain native operation.
+            if conn.closing or conn.state not in {"ready", "recovering", "unconfirmed"}:
+                raise RuntimeError(f"Connection is {conn.state}: {conn.reason}.")
+            self.selected_connection_id = conn.connection_id
+            return conn.public()
         record = next((r for r in self.host_reader(self.data) if r["host_id"] == host_id), None)
         if record is None:
             raise RuntimeError("Rhino advertisement is stale. Run almondconnect in the intended saved document.")
+        closing_request = self.session_closer.pending_for(record)
+        if closing_request:
+            raise RuntimeError("A close is retained. Read close_session with request_id=" + closing_request)
         connection_id = uuid4().hex
         lease = self.lease_factory(self.data, record)
         try:
@@ -464,7 +493,10 @@ class Broker:
             try:
                 description = await conn.control.request("describe")
                 ensure_open()
-                if os.path.normcase(description.get("model_path", "")) != os.path.normcase(model_path):
+                current_model = description.get("model_path")
+                if not isinstance(current_model, str) or not current_model.strip():
+                    raise RuntimeError(UNSAVED_DOCUMENT)
+                if os.path.normcase(current_model) != os.path.normcase(model_path):
                     raise RuntimeError("Rhino's saved model changed. Refresh the connection list.")
                 conn.binding = await conn.control.request(
                     "attach", model_path=model_path, document_serial=description["document_serial"],
@@ -493,6 +525,7 @@ class Broker:
                                            process_start_ticks=state["process_start_ticks"])
                 ensure_open()
                 conn.state = "ready"
+                self.selected_connection_id = conn.connection_id
                 return conn.public()
             except BaseException:
                 await self._dispose_locked(conn)
@@ -550,66 +583,99 @@ class Broker:
         sys.path.insert(0, str(ENGINE))
         from project import serial_gate
         async with serial_gate(conn.lock, self.queue_timeout):
-            if name == "get_rhino_execution":
-                if conn.closing:
-                    value = await asyncio.to_thread(self._read_execution_files, conn.binding, arguments)
-                    value.update(connection_state=conn.state, requires_reconnect=True)
-                    return json_result(value)
-                return await self.recover_execution(conn, arguments)
-            if invocation.abandoned:
-                raise RuntimeError("Caller stopped while this request was queued. No Rhino request was sent.")
-            if conn.closing or conn.state != "ready":
-                raise RuntimeError(f"Connection is {conn.state}: {conn.reason}. Inspect Rhino before reconnecting.")
-            request_id = uuid4().hex
-            invocation.started = True
-            conn.in_flight = True
-            worker_dispatched = False
-            try:
-                await conn.control.request("begin", session_token=conn.token, request_id=request_id)
-                if invocation.abandoned or conn.closing or conn.state != "ready":
-                    # No worker request was dispatched. Clear only this reservation.
-                    await conn.control.request("end", session_token=conn.token, request_id=request_id)
-                    conn.in_flight = False
-                    raise RuntimeError("Caller stopped before Rhino execution began.")
-                if conn.watch_again:
-                    conn.watch_again = False
-                    try:
-                        await self._binding_status(conn)
-                    except Exception:
-                        # The RHP may have disconnected while begin's reply was
-                        # in transit. No worker call has been dispatched yet.
-                        await conn.control.request("end", session_token=conn.token, request_id=request_id)
-                        conn.in_flight = False
-                        raise
-                worker_dispatched = True
-                result = await asyncio.wait_for(conn.worker.call(name, arguments), self.call_timeout)
-                state = await conn.worker.state()
-                if state.get("pending") or state.get("uncertain"):
-                    if self._cli_only(state) and not conn.closing:
-                        self._retain_cli(conn, request_id, state)
-                        return result
-                    raise RuntimeError("Rhino execution outcome is unconfirmed. Do not repeat the operation automatically.")
-                if invocation.abandoned and self._cli_only(state) and not conn.closing:
-                    self._retain_cli(conn, request_id, state)
-                    return result
+            if name != "get_rhino_execution":
+                closing_request = self.session_closer.pending_for(conn.binding)
+                if closing_request:
+                    raise RuntimeError("A close is retained. Read close_session with request_id=" + closing_request)
+            return await self._invoke_locked(conn, name, arguments, invocation)
+
+    async def _invoke_locked(self, conn, name, arguments, invocation):
+        if name == "get_rhino_execution":
+            if conn.closing:
+                value = await asyncio.to_thread(self._read_execution_files, conn.binding, arguments)
+                value.update(connection_state=conn.state, requires_reconnect=True)
+                return json_result(value)
+            return await self.recover_execution(conn, arguments)
+        if invocation.abandoned:
+            raise RuntimeError("Caller stopped while this request was queued. No Rhino request was sent.")
+        if conn.closing or conn.state != "ready":
+            raise RuntimeError(f"Connection is {conn.state}: {conn.reason}. Inspect Rhino before reconnecting.")
+        request_id = uuid4().hex
+        invocation.started = True
+        conn.in_flight = True
+        worker_dispatched = False
+        try:
+            await conn.control.request("begin", session_token=conn.token, request_id=request_id)
+            if invocation.abandoned or conn.closing or conn.state != "ready":
+                # No worker request was dispatched. Clear only this reservation.
                 await conn.control.request("end", session_token=conn.token, request_id=request_id)
                 conn.in_flight = False
-                return result
-            except BaseException as exc:
-                state = None
-                if worker_dispatched and not conn.closing:
-                    with suppress(Exception):
-                        state = await conn.worker.state()
-                if state is not None and self._cli_only(state):
+                raise RuntimeError("Caller stopped before Rhino execution began.")
+            if conn.watch_again:
+                conn.watch_again = False
+                try:
+                    await self._binding_status(conn)
+                except Exception:
+                    # The RHP may have disconnected while begin's reply was
+                    # in transit. No worker call has been dispatched yet.
+                    await conn.control.request("end", session_token=conn.token, request_id=request_id)
+                    conn.in_flight = False
+                    raise
+            worker_dispatched = True
+            result = await asyncio.wait_for(conn.worker.call(name, arguments), self.call_timeout)
+            state = await conn.worker.state()
+            if state.get("pending") or state.get("uncertain"):
+                if self._cli_only(state) and not conn.closing:
                     self._retain_cli(conn, request_id, state)
-                    raise RuntimeError(conn.reason) from exc
-                await self._fail(conn, str(exc) or "Caller canceled while Rhino might still be executing.")
-                raise
+                    return result
+                raise RuntimeError("Rhino execution outcome is unconfirmed. Do not repeat the operation automatically.")
+            if invocation.abandoned and self._cli_only(state) and not conn.closing:
+                self._retain_cli(conn, request_id, state)
+                return result
+            await conn.control.request("end", session_token=conn.token, request_id=request_id)
+            conn.in_flight = False
+            return result
+        except BaseException as exc:
+            state = None
+            if worker_dispatched and not conn.closing:
+                with suppress(Exception):
+                    state = await conn.worker.state()
+            if state is not None and self._cli_only(state):
+                self._retain_cli(conn, request_id, state)
+                raise RuntimeError(conn.reason) from exc
+            await self._fail(conn, str(exc) or "Caller canceled while Rhino might still be executing.")
+            raise
 
     async def _dispose(self, conn: Connection):
         conn.closing = True
         async with conn.lock:
             return await self._dispose_locked(conn)
+
+    async def _dispose_closed_rhino(self, conn: Connection):
+        """Called only after the close guard and exact process-exit evidence.
+
+        Keep the host lease until worker EOF is complete. A dead process has
+        released its OS/native leases; sending detach to a new PID is forbidden.
+        """
+        if conn.cleanup is not None and conn.cleanup.get("rhino_closed"):
+            return
+        conn.closing, conn.state = True, "closing"
+        if self.watcher is not None:
+            self.watcher.remove(conn.connection_id)
+        if conn.worker is not None:
+            await conn.worker.close()
+        await conn.control.close()
+        if conn.lease is not None:
+            conn.lease.close()
+            conn.lease = None
+        self.connections.pop(conn.connection_id, None)
+        if self.host_connections.get(conn.host_id) == conn.connection_id:
+            self.host_connections.pop(conn.host_id, None)
+        if self.selected_connection_id == conn.connection_id:
+            self.selected_connection_id = None
+        conn.cleanup = dict(connection_id=conn.connection_id, worker_closed=True,
+                            rhino_closed=True, released=True, reason="",
+                            pid=conn.binding.get("pid"), model_path=conn.binding.get("model_path"))
 
     async def _dispose_locked(self, conn: Connection):
         if conn.cleanup is not None:
@@ -642,19 +708,26 @@ class Broker:
                 errors.append("Control shutdown: " + str(exc))
             finally:
                 self.connections.pop(conn.connection_id, None)
+                if self.selected_connection_id == conn.connection_id:
+                    self.selected_connection_id = None
                 if self.host_connections.get(conn.host_id) == conn.connection_id:
                     self.host_connections.pop(conn.host_id, None)
                 if conn.lease is not None:
                     conn.lease.close()
                     conn.lease = None
         conn.cleanup = {"connection_id": conn.connection_id, "worker_closed": worker_closed,
-                        "rhino_closed": False, "released": released, "reason": "; ".join(errors)}
+                        "rhino_closed": False, "released": released, "reason": "; ".join(errors),
+                        "pid": conn.binding.get("pid"), "model_path": conn.binding.get("model_path")}
         return conn.cleanup
 
-    async def disconnect(self, connection_id: str):
+    async def disconnect(self, connection_id: str | None = None):
+        connection_id = self.selected_connection_id if connection_id is None else connection_id
         conn = self.connections.get(connection_id)
         if conn is None:
             raise RuntimeError("Unknown or stale connection_id.")
+        closing_request = self.session_closer.pending_for(conn.binding)
+        if closing_request:
+            raise RuntimeError("A close is retained. Read close_session with request_id=" + closing_request)
         if conn.lock.locked() or (conn.in_flight and conn.state == "ready"):
             raise RuntimeError("A call is still running. Wait for its result before disconnecting.")
         result = await self._dispose(conn)
@@ -668,17 +741,23 @@ class Broker:
         invocation = None
         try:
             if name == "list_connections":
-                return json_result(await self.list_connections())
+                return json_result(await self.list_connections(), name)
             if name == "connect":
-                return json_result(await asyncio.shield(self.spawn(self.connect(**arguments))))
+                return json_result(await asyncio.shield(self.spawn(self.connect(**arguments))), name)
             if name == "start_session":
-                return json_result(await self.start_session(**arguments))
+                return json_result(await self.start_session(**arguments), name)
+            if name == "close_session":
+                return json_result(await asyncio.shield(self.spawn(self.session_closer.run(self, **arguments))), name)
             if name == "disconnect":
-                return json_result(await asyncio.shield(self.spawn(self.disconnect(**arguments))))
+                arguments = dict(arguments)
+                arguments.setdefault("connection_id", self.selected_connection_id)
+                if arguments["connection_id"] is None:
+                    raise RuntimeError("No selected connection. Use list_connections and connect.")
+                return json_result(await asyncio.shield(self.spawn(self.disconnect(**arguments))), name)
             if name not in self.mapping:
                 raise RuntimeError("Unknown Almond tool.")
             arguments = dict(arguments)
-            connection_id = arguments.pop("connection_id", None)
+            connection_id = arguments.pop("connection_id", self.selected_connection_id)
             conn = self.connections.get(connection_id)
             if conn is None:
                 if self.mapping[name] == "get_rhino_execution" and connection_id in self.recovery_bindings:
@@ -688,7 +767,7 @@ class Broker:
                     return json_result(value)
                 if self.mapping[name] == "get_rhino_execution" and arguments.get("request_id"):
                     return json_result(await asyncio.to_thread(self.recovery_store.recover, arguments))
-                raise RuntimeError("Unknown or stale connection_id. No Rhino request was sent.")
+                raise RuntimeError("No selected live connection, or unknown/stale connection_id. Use list_connections and connect. No Rhino request was sent.")
             invocation = Invocation()
             return await asyncio.shield(self.spawn(self.invoke(conn, self.mapping[name], arguments, invocation)))
         except asyncio.CancelledError:
@@ -731,7 +810,7 @@ class SessionAdapter:
 
     async def call(self, name, arguments):
         if self.broker is None:
-            if name not in {"list_connections", "connect", "start_session", "get_rhino_execution"}:
+            if name not in {"list_connections", "connect", "start_session", "close_session", "get_rhino_execution"}:
                 return error_result("Unknown or stale connection_id. No Rhino request was sent.")
             self.broker = self.broker_factory(self.catalog, data=self.data)
         return await self.broker.call(name, arguments)

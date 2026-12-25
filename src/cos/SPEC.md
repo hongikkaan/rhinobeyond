@@ -12,6 +12,7 @@ CoS는 `cos_host.py`, Codex·외부 로컬 MCP 클라이언트는 `codex_host.py
 
 Rhino 연결 명령은 `almondconnect`·`almonddisconnect`다. 기존 `AlmondCOS`와 `AlmondCOSDisconnect` 명령/별칭은 등록하지 않는다. 플러그인 GUID는 유지하고, 이전 AlmondCOS의 이름과 파일 경로는 AlmondRhino로 이전한다.
 연결 준비 및 상태 안내는 Codex와 CoS 모두에 적용된다. connect는 discovery host를 재사용하고 disconnect는 기존 native drain·worker 종료 확인을 거쳐 연결만 해제한다. Rhino 문서는 유지한다.
+`close_session`은 연결된 문서의 변경 여부를 조회하고 공식 RhinoCode `_Save`로 기존 파일명에 저장한다. 저장 완료·동일 문서의 저장 상태를 확인한 뒤 `_-Exit`로 정상 종료한다. 요청 ID별 OS 잠금·보관 결과·대상별 진행 기록으로 재호출과 호스트 재시작의 중복 저장·종료를 막는다. 종료 직전 guard와 실제 프로세스 종료·worker 종료·lease 해제를 구분해 입증한다. 상세 절차는 [연결 계약](../mcp/runtime/CONNECTION-SPEC.md)에 둔다.
 
 ## 구성
 
@@ -19,8 +20,9 @@ Rhino 연결 명령은 `almondconnect`·`almonddisconnect`다. 기존 `AlmondCOS
 |---|---|
 | `external_host.py`, `external_worker.py` | 공용 외부 stdio adapter와 Rhino 연결마다 분리된 worker |
 | `cos_host.py`, `codex_host.py` | CoS 경유·Codex 직접 연결의 명시적인 진입점과 MCP 서버 식별 |
-| `SERVER-DESCRIPTION.md` | 건축설계 용도·연결 관리 도구 4개·연결 및 해제 방법을 담은 공통 소개 |
+| `SERVER-DESCRIPTION.md` | 건축설계·모델링·도면·연결 관리 역할을 담은 공통 소개 |
 | `session_start.py` | 명시적 요청으로 새 Rhino를 열고 해당 프로세스의 외부 연결 광고 확인 |
+| `session_close.py`, `session_close_guard.py.txt` | 저장 확인·문서 변경 방지·정상 종료·보관 결과 조회. 일반 실행 receipt와 종료 프로세스 근거를 구분 |
 | `detached_process.py` | 새 프로세스를 suspended 상태로 생성하고 모든 Windows Job 밖임을 확인한 뒤 실행 |
 | `runtime.py`, `build_catalog.py` | 시작 시 현재 공통 schema 추출, lockfile 버전·source fingerprint·worker schema 검사 |
 | `data/tool_catalog.json` | configure/build에서 만드는 Git 추적 제외 개발용 export; 런타임은 읽지 않고 현재 소스에서 schema를 생성함 |
@@ -37,6 +39,8 @@ RHP는 [공용 Engine](../rhp/SPEC.md#구성과-빌드)을 참조한다. Bridge�
 새 클라이언트의 catalog 생성은 MCP server와 `features/*/tools.py`의 `register` 내부 도구 AST에서 schema만 읽고 DB를 소유하는 MCP server를 import하지 않는다. 같은 이름의 중복 도구는 거절한다. fingerprint는 runtime의 검토된 소스와 MCP package 전체 Python 파일 목록·내용을 포함하여 feature 파일의 추가·삭제·이동도 감지한다. 패키지 버전은 `uv.lock`과 대조한다. 추출 중 소스 변경, 시작한 클라이언트와 worker의 snapshot 불일치, 실제 worker schema 불일치를 검사하며 불일치하면 모델링 요청을 보내지 않는다.
 관측 이미지의 직접 `ToolResult`와 고정 조회의 정확한 `str | ToolResult` 반환형만 별도로 허용한다. ToolResult 입력형·중첩형·임의 annotation 실행은 허용하지 않는다. context·선택·객체·교차 조회는 기존 `{result: string}` output schema literal을 허용하고 JSON text/structuredContent와 명시적 오류 상태를 함께 보존한다. PNG는 별도 캡처 도구의 MCP image content로 전달하며 schema 생성 때문에 이 계약을 바꾸지 않는다.
 공통 도구 변경 후 수동 catalog 재생성 없이 관련 Codex/CoS MCP를 정상 종료·재시작하면 새 구현과 schema를 읽는다. Terminal은 almond 세션을 새로 시작한다. 이미 시작한 프로세스를 자동 교체하거나 restart 도구를 제공하지 않는다. RHP/DLL 변경은 빌드와 Rhino의 정상 종료·새 시작이 별도로 필요하다.
+
+연결별 PID·token·문서 binding·worker·잠금은 각 Connection에 유지한다. connect/start_session 성공 시 해당 연결을 선택하고 일반 호출·disconnect는 이를 재사용한다. 이미 연결된 host_id/model_path의 connect는 선택만 바꾸며, 다른 연결은 유지한다. connection_id는 호출별 선택 재지정 옵션이다. 호출을 접수할 때 대상 Connection을 고정하므로 이후 선택 변경이 진행 중 호출의 대상을 바꾸지 않는다. 선택한 연결이 종료되면 선택을 비우며 다른 연결로 자동 전환하지 않는다. 시작 request_id와 실행 결과 request_id는 작업별 식별자이므로 계속 명시한다.
 
 connection ID와 token·프로세스 identity·저장 문서를 함께 확인한다. 변경된 binding, 미확인 native 결과, 실행 중 작업의 해제·취소에 대한 기존 소유권 규칙을 유지한다.
 다른 연결의 DB 접근은 기존 공유 lease·gate를 통과한다.
@@ -67,6 +71,6 @@ AlmondRhino 전용 C# 변경은 이 모듈의 runtime-manifest.json만 갱신한
 외부 host는 `SERVER-DESCRIPTION.md`를 초기화 응답의 `serverInfo.description`과 `instructions` 앞부분에 제공한다. 소개 템플릿의 `{server_name}`은 Codex 경로에서 `beyond`, CoS 경로에서 `CoS`로 치환한다.
 CoS 앱 등록용 생성 설정 이름은 `CoS`다. 등록된 `src/cos` 진입점과 플러그인 GUID는 유지한다.
 ChatGPT의 `Chat On Steroids Plugins` 공통 소개는 클라이언트가 관리하므로, 서버 소개를 수정한 것만으로 해당 화면에 표시되었다고 판단하지 않는다.
-이어서 MCP package의 시작 안내를 제공한다. `project_info`도 원본 도구 설명을 유지하므로 project/document의 단일 live 조회, project의 파일 목록과 연결 상태, locations의 DB·Plan 산출물 경로가 정확히 안내된다. 기본 지침은 `get_modeling_guide`에서 조회한다.
-`get_modeling_guide`는 기존 worker 도구 전달 경로를 사용한다. 연결 후 connection_id가 필요하며 control·binding·receipt 예외를 추가하지 않는다. BASIC과 선택적 내장 스크립팅 자료의 JSON text content를 그대로 전달한다. 툴별 원문 조회 인자는 없으며 개별 설명 전문은 tools/list·외부 catalog에서 제공한다. BASIC·도구 소스·설명 Markdown도 session source fingerprint에 포함한다.
+이어서 MCP package의 시작 안내를 제공한다. `project_info`도 원본 도구 설명을 유지하므로 project/document의 단일 live 조회, project의 파일 목록과 연결 상태, locations의 DB·Plan 산출물 경로가 정확히 안내된다. 기본 지침은 `get_policy`에서 조회한다.
+`get_policy`는 기존 worker 도구 전달 경로를 사용한다. 선택한 연결을 사용하며 control·binding·receipt 예외를 추가하지 않는다. BASIC과 선택적 내장 스크립팅 자료의 JSON text content를 그대로 전달한다. 툴별 원문 조회 인자는 없으며 개별 설명 전문은 tools/list·외부 catalog에서 제공한다. BASIC·도구 소스·설명 Markdown도 session source fingerprint에 포함한다.
 안내 조회 계약과 갱신 절차는 [MCP SPEC](../mcp/SPEC.md#모델링-안내-전달)을 따른다.
