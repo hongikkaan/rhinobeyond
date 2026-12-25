@@ -1,286 +1,49 @@
-# Scene, Component, planning and construction layers
+# ontological_component registration and document alignment
 
-Scene은 공간 맥락, Component는 명시적으로 등록한 Rhino group이며 Phase·Plan·Step은 수동 계획 기록이다. Room과 asset instance는 기존 충돌·containment·하중 경로에 남는다.
+An ontological_component is an explicitly registered meaning unit bound to a persistent Rhino group GUID. Ordinary groups and reusable block definitions remain ordinary modeling structure. Names, layers, group indices and copied object metadata are not registration identities. Existing callable tool names remain compatible.
 
-## Native Component hierarchy
+## Document truth and metadata
 
-### Identity and structure
+The current stable Rhino group, its actual top-level members and its current name are geometry truth. Group members can include block occurrences and annotations; shared block-definition geometry is not a document-level member. Alignment never creates geometry or groups, changes membership or group order, renames groups, changes selection or view, or writes management attributes on objects.
 
-- A Component is an explicitly registered Rhino group identified by its
-  persistent group GUID. Names, material layers and group indices are not IDs.
-- Each editable top-level object has at most one direct owner, recorded in the
-  almond:component_id attribute. Nested block occurrences remain top-level
-  atomic objects; shared definition members and BlockEdit clones are excluded.
-- child_component_ids gives direct children and parent_component_id is derived.
-  One child has at most one parent; cycles, duplicate parent links and
-  cross-document references are prohibited. Reparent by detaching the old
-  parent first.
-- A parent Rhino group physically contains direct members plus all descendant
-  members. objects/object_ids describe direct ownership; effective_objects
-  and effective_object_ids contain the set-deduplicated subtree. The ancestor
-  group never replaces child ownership stamps.
-- Each Component has at least one Scene and a nonempty subtree. A parent can
-  own zero objects if it has a child. Parent Scene context includes descendant
-  geometry without modifying any child's own Scene list.
+A document-private registry in Rhino RuntimeData records the meaning handle, group GUID, required Scene context and explicit semantic child links. Actual members and direct ownership are derived from current groups and that explicit tree. An ordinary subgroup is not automatically a semantic child. Cross-document parents, multiple parents, cycles and unrelated direct ownership overlap are rejected. A parent group must already contain its declared children's actual members; registration does not normalize an architectural group to fit a ledger.
 
-Rhino 8.34 tests showed that Group.UserStrings cannot provide correct
-Undo/Redo. Instead, each Component registration lives in the
-almond:component_record attribute of an **existing member**. The JSON value
-is a map keyed by persistent group GUID; each entry has exactly five fields:
-component_id, rhino_group_id, name, scene_ids, child_component_ids.
-One existing member can host direct-owner and several ancestor records.
-Edits preserve unrelated map entries and never create an artificial anchor
-object. The old singleton record remains readable and is migrated on edit.
-The allowed record fields are listed in modeling_policy.json.
+The registry is serialized through the Bridge plugin's WriteDocument/ReadDocument hooks. Registry changes use a custom Undo event for private plugin data. Registration updates, Scene-context changes and unregister remain undoable without member stamps. No-op inspection/alignment creates no native Undo record and does not modify the document.
 
-### Upsert, inspect and explicit sync
+Rhino group-table creation, deletion and rename are not native Undo-tracked. Upsert therefore rejects an existing group name mismatch before mutation; use the group's current name. This intentionally narrows the former rename behavior instead of claiming that a semantic Undo also restores a native group name. Manual Rhino name changes are observed by query/alignment. When an explicitly created group's registration is undone, native object Undo restores the original object attributes and membership, while the group table retains an empty entry and the semantic identity becomes inactive. Redo restores membership and registration over that same GUID. A later creation request whose name collides with any live group, including that empty entry, is rejected before mutation instead of accepting Rhino's automatic numeric suffix. Review the ordinary group or explicitly choose a different name; automatic membership repair or replay is never implied. The custom Undo callback never mutates Rhino groups or geometry. A group deleted through the raw group-table API remains missing until Rhino actually restores it, for example through explicit Undelete. Undo of an actual object deletion restores live members normally. See McNeel's [group Undo explanation](https://discourse.mcneel.com/t/c-undo-doc-group-delete-after-command/42542/2) and [custom Undo restrictions](https://developer.rhino3d.com/samples/rhinocommon/custom-undo/).
 
-Native upsert receives the complete list of DIRECT object_ids and the optional
-child_component_ids. Omitting children preserves them, while an explicit empty
-list detaches all children if the resulting subtree is nonempty.
-expected_object_ids refers to cached DIRECT owners, not the whole physical
-group. expected_child_component_ids, expected_parent_component_id and
-expected_effective_object_ids are supported stale-state guards.
+Legacy almond:component_record values are read once for migration. Invalid or conflicting legacy entries are isolated. Valid DB bindings can seed absent document identities, including after a document was saved before its first alignment. Neither migration nor seeding recreates a missing group. Existing document records and explicit unregister/Undo tombstones always win over DB seeds. Existing legacy stamps and unrelated user attributes are preserved byte-for-byte.
 
-Read-only inspect (get_design_component with live=True) returns a complete
-group/owner snapshot. User-added TextDots or other unowned group members appear
-in pending_objects and set requires_sync=true; TextDots carry bounded text and
-world-millimetre positions. effective_object_ids also exposes these IDs for
-the existing get_rhino_probe outline annotation path. Inspection does not
-stamp or claim ownership.
+Archive writes serialize private state only; they never initiate legacy object observation during Save. The archive preserves whether first stable migration is still pending. Only a normal Open reads a document registry; import, insert, template/new, references and unknown read modes preserve the current registry. Each migrated/seeded identity must fit the 4 MiB archive budget before private state changes; an oversized item becomes an isolated problem and cannot break the next Save. Legacy conflicts remain explicit problems even when a DB binding can recover the missing identity.
 
-Native sync is an explicitly requested reconciliation. It adopts only
-previously unowned objects whose deepest registered group is unambiguous and
-normalizes ancestor physical group memberships inside one owned Undo record.
-Incomparable group memberships, detached stamped objects, foreign ownership
-and copied records fail without automatically reassigning or silently
-discarding data. A consistent sync performs no native mutation. Upsert/sync
-respond with the primary component and affected_components full snapshots;
-read-only inspect also returns related ancestor/descendant and supplied prior
-relationship peer snapshots to support ledger reconciliation after Undo.
+## Agent tool behavior
 
-Snapshots distinguish direct and effective members, pending objects,
-parent/children, and requires_sync. Native result validation and response
-size bounding finish inside the owned Undo record. SQLite validates the
-entire returned set before committing. Native Undo and a SQLite transaction
-are separate mechanisms: failed DB commit, socket timeout or lost response
-must never trigger automatic replay.
+- `upsert_design_component` retains its callable name and inputs. An existing supplied group must match its current name and actual direct/declared-child member set. Without a group GUID, one exact matching ordinary group is adopted; several matches require an explicit GUID. Only an explicitly requested new meaning group may be created. Upsert is not a geometry replacement, rename or membership-repair tool.
+- `get_design_component` reads a cached snapshot or an explicitly requested live observation. `recursive=false` is the public default; IDs are hidden by default. Detailed geometry and reference fields are opt-in through the query projection.
+- `list_design_components` supports Scene scope and defaults to top-level registrations. A Component directly associated with a Scene remains visible there when its parent is associated only with another Scene. Recursive Scene queries expand those canonical roots while preserving every descendant's own Scene context.
+- `sync_design_component` keeps the existing single `component_id` form and also accepts `component_ids` or one `scene_id`. Omitting a target aligns the bound document. The ID is consequently no longer a required schema field. Do not combine target forms. One tool call observes a bounded scope once and returns checked/changed/unavailable counts, item-specific problems and necessary revisions, not full native snapshots. Explicit parent scopes include registered descendants. Scene scope also discovers native registrations missing from the DB and includes their descendants; an explicit ID scope never broadens this way. Scopes above 64 registrations or the native 2 MiB response bound require narrowing.
+- `remove_design_component` unregisters meaning while preserving the ordinary group, all geometry and object attributes. A child must be detached first; existing Plan/Step references must be reconciled before explicit unregister. Children of an unregistered root remain registered roots.
 
-### Unregister and uncertain completion
+All Component bridge calls require `component_registry=2` as well as the existing design_components capability. Old RHPs fail before new registration work, so a new Python worker cannot silently reintroduce object stamps through an old native implementation.
 
-Unregistering a Component still attached to a parent is rejected; detach it
-explicitly first. A ROOT Component may unregister with children, including
-a root that has no directly owned objects. Its group remains an ordinary
-group; its own direct owner stamps and one group-keyed record are cleared,
-while descendants, their group records, geometry and ownership are retained.
-Children become roots.
+## Stable observation and DB agreement
 
-The native top-level acknowledgement contains component_id, model_path,
-rhino_group_id, detached_child_component_ids and full affected_components
-child snapshots. If a database commit is lost after native success, read-only
-inspect can prove removal using former expected_object_ids (DIRECT),
-expected_child_component_ids and expected_effective_object_ids from the
-ledger. It confirms the original group still exists with the same complete
-effective membership, all former direct objects are unowned, the former
-Component record is absent, and each former child remains registered as a
-root with intact ownership. Missing or modified groups are not success proof.
+Group/block editing isolation, an unknown editing target, active native command or Undo transition, unavailable document state and unsupported editing providers cannot authorize alignment. `EditingContext.Observe(doc).stable` must be true. InCommand=0 alone does not prove ordinary model editing.
 
-Plan/Step/Sheet references must be removed before unregistering; the Python
-store checks them before native mutation. A parent-only Component with exactly
-one child cannot detach the child while remaining a nonempty Component.
-When removing that container is intended, unregister the root parent instead.
+Batch native observation returns complete snapshots plus isolated problems. Missing or incomplete identities cannot erase cached state. Each successful snapshot is validated for document and group identity, Scene context, hierarchy, complete membership, finite bounds and exclusive direct ownership before the transaction commits. One invalid registration does not prevent unrelated valid groups from being observed. Missing groups have availability=missing_group with no active cached members; their meaning identity and references remain so Rhino Undo can restore the binding. This differs from explicit semantic unregister, which keeps an inactive registry identity and is itself undoable.
 
-## Room and structural target limits
+Alignment also observes the presence of cached object GUIDs in the selected scope. Only explicit complete proof that an object is absent removes its cached row and direct Scene link. A living object detached from a semantic group retains its direct Scene references and receives current name/type/bounds without an inferred owner. Another model's rows and an invalid registration's retained ownership cannot be deleted by this proof. Contradictory, incomplete or out-of-scope presence evidence rejects the transaction.
 
-**Current Room contract.** `retrieval_store.upsert_room` accepts only six finite
-`bounds_mm` values; the `rooms` table has no curve/Brep identity. An assigned
-`instance` uses `room.min_z` as its default floor elevation. The
-`validate_scene_layout` query runs R-tree instance-AABB collision preflight and
-compares each assigned instance AABB with the Room AABB, reporting
-`passed_scope=legacy_asset_instances`,
-`registered_object_collisions_checked=false` and `live_verified=false`.
-An enclosing box or a curved Room reference stored only in metadata does not
-support exact curved-boundary containment.
+If Scene discovery finds a native child whose parent is not cached and is outside that Scene, alignment rejects before all DB writes with `component_scope_incomplete`, `missing_parent_component_ids` and a concrete next action. Align the listed parent IDs or their Scene first, then retry the child Scene; Scene discovery never silently expands into ancestors in another Scene. Likewise, a newly discovered cached descendant whose former object GUIDs were outside the presence request returns `required_component_ids` for one explicit expanded alignment. These recovery cases preserve every cached row until complete scoped proof is available.
 
-**Current structural analysis contract.** `validate_structure(guids, ...)`
-and `visualize_structure(guids, ...)` take explicit Rhino GUIDs, not Component
-IDs. `StructureModelExport.Handle` runs `ModelConditioner.Condition`: Points
-become support anchors, Curves become member axes, slender Extrusions and
-prismatic Breps can heuristically become members, and Mesh/surface/plate-like
-geometry becomes shells; other solids can be skipped with warnings. The
-native frame solver requires line members and rejects shells. The Karamba
-fallback is not automatically equivalent EN 1990 / Eurocode verification.
-Passing all architectural Component geometry directly as structural members
-would overstate both coverage and analysis validity.
+SQLite is a cache and reference ledger. Geometry changes and native Undo are separate from a DB transaction. A native mutation followed by a lost response or failed DB commit remains uncertain; do not replay it. Read current registry/groups and align explicitly. A consistent repeated alignment leaves revisions unchanged.
 
-Generated-asset gravity loads are **loads**, not automatically members.
-Preserve `AssetPlacementExport.Handle` (including old/new asset-ID tags),
-`retrieval_store.scene_instances`, `asset_loads.placements_from_scene`,
-`LoadTable.lookup`, `asset_loads.apply`, `structure_study.asset_catalogue`,
-`server._structural_loads_path`, `_asset_load_spec`,
-`get_generated_asset_passport`, `structural-loads.json`, and generated manifest
-`category`, `spatial.support_plane`, `nominal_dimensions_mm`, and stable asset
-IDs. This existing path assigns estimated G/Q product/occupancy loads to
-frame members while reporting skipped ground-only, wall-mounted and
-structural elements. `test_asset_load_tools.py` and `test_asset_loads.py`
-cover these consumers. Asset conversion must not drop those identities/loads.
+Scene context is stored independently in components.scene_ids_json. Migration preserves each existing Component's linked Scene context before canonicalizing scene_components. Scene references contain only a requested ancestor when that same Scene already includes it; descendants retain their own original context without inheriting another Scene from the parent. Parent detach, semantic Undo and Scene changes recompute canonical links. Plan and Step Component references similarly discard requested descendants only when a requested ancestor is present. A child-only target remains a child-only target.
 
-## Phase, Plan and Step
+## Verification
 
-Phase is an organizational parent. A Plan can reference Scenes and Components;
-a Step can explicitly reference Components. This does not impose a permanent
-rule that Scene belongs only at Phase or Component only at Plan. Explicit
-component references need not be restricted to the Plan's contextual Scenes.
+Store/public-tool BDD uses disposable SQLite and the existing external native callback seam. Native fixtures use actual disposable Rhino documents to compare geometry, ordinary groups, group order, attributes, Modified and Undo state, plus registration/unregister Undo/Redo and group-delete/Undo behavior.
 
-```mermaid
-erDiagram
-    PHASE o|--o{ PLAN : organizes
-    PLAN ||--|{ STEP : orders
-    PLAN }o--o{ SCENE : contextualizes
-    PLAN }o--o{ COMPONENT : targets
-    STEP }o--o{ COMPONENT : targets
-    PLAN ||--|{ PLAN_REVISION : archives_state
-```
+The test-only SemanticRegistryFixturePlugin has its own GUID and forwards to the same production archive helpers. It can verify real 3dm plugin-hook roundtrips in a separate empty Rhino UI process without replacing the everyday Bridge registration. That verifies shared serialization behavior, not that the everyday production RHP was registered or loaded. Build, output placement, registration, actual load and modeling verification remain separate evidence.
 
-The legacy `scene_id` remains compatible with the first entry of `scene_ids`.
-The existing scope templates remain; a minimal Component scope supports
-inspection, design, modeling and validation without requiring a furniture loop.
-There is no new automatic scheduler or arbitrary DAG editor.
-
-Omitted reference arguments preserve prior values; an explicit empty list clears
-them. A Step's explicit empty component selection must not silently expand to
-the Plan or every object in a Scene. Target resolution is registration context,
-not authorization to edit all returned geometry.
-
-Each committed Plan mutation creates an immutable full Plan-state snapshot.
-Revision numbers identify these saved states, not design attempts. Existing
-Plans receive a clearly labeled migration baseline; earlier history is not
-invented. `expected_revision` permits stale-client rejection. These snapshots
-archive plan metadata, dependencies, statuses and handles, not Rhino geometry.
-
-```mermaid
-stateDiagram-v2
-    [*] --> pending
-    pending --> running: prerequisites completed
-    running --> completed: evidence recorded
-    running --> failed: execution failed
-    pending --> blocked: blocked explicitly
-    blocked --> running: prerequisites completed
-    failed --> running: explicit retry after inspection
-```
-
-A completed prerequisite cannot regress while a dependent remains running or
-completed. The caller must explicitly invalidate dependent work first. Updates,
-dependency checks, revision checks and archival snapshots share one transaction.
-
-## Drawing Sheets
-
-A Sheet is one named record bound to one real Rhino Layout and a registered
-detail viewport. Its drawing remains authored geometry in a world-XY region of
-model space. `model_bounds_mm` records six bounds, `paper_mm` records physical
-paper width/height and `scale_denominator` records the paper ratio (100 means
-1:100). The native path uses a parallel Top detail with a 10 mm inset and checks
-that the region fits at the requested scale, including when model and page units
-differ. A section/elevation/axonometric `drawing_type` is a label for the authored
-region; registration itself does not project 3D geometry.
-
-Scene, Component and Plan references support `list_drawing_sheets` at Plan
-wrapup. Listing is read-only; `remove_drawing_sheet` releases registration while
-preserving the Layout, detail and model geometry. Uncertain native completion
-requires `sync_drawing_sheet` to inspect the existing Layout, not a second create.
-Layout view changes do not reliably participate in Rhino Undo; responses expose
-`layout_undo_supported=false`, and failed updates attempt explicit compensation.
-
-## Prepared drawing assets
-
-The canonical new asset is a reviewed, prepared 3DM. Cleanup, orientation and
-visual review stay with the external Almond Asset Converter. Registration verifies
-millimeters, Z-up coordinates and a bottom-center origin; it does not rotate the
-source, claim that a front direction is visually correct, or alter the user's file.
-The native extractor reads a copied File3dm, resolves nested block transforms,
-meshes supported geometry, and acknowledges source/artifact hashes and measured
-bounds. Unsupported geometry or an incomplete extraction prevents publication.
-
-`register_drawing_asset` stages the copied model, plan/front/right DXF and SVG,
-and `dimensions.json` under one stable asset ID. It uses the existing GLB drafting
-projection code with verified native triangles, preserving the custom GLB path.
-An OS lock serializes library writes; all files are checked before an atomic
-manifest replacement. Explicit replacement retains old version folders and a
-manifest backup. Failures before publication leave the old entry intact. An index
-refresh failure after publication is reported as `registration_applied=true`;
-reconnect instead of repeating registration.
-
-`get_asset_drawing`, drawing resources, audit and `place_drawing_asset` resolve the
-same entry. Placement verifies the 3DM hash, accounts for document units, and
-caches block definitions by source revision and units. It preserves old placed
-instances when a new source revision is registered. A missing acknowledgement is
-not permission to repeat placement.
-
-The public generated/Meshy list/search/recommend/fit/place tools are retired.
-Existing generated manifests, resource readers, load consumers and GLB package
-derivation remain compatible. Diagram assets, construction and Eurocode analysis
-remain available. The native docked Asset Panel reads its installed archive
-snapshot; newly registered local assets are immediately visible to the registering
-MCP process and its repository UI, not automatically to that bundled panel.
-Other running MCP processes must reconnect to reload their cached library.
-
-## Construction layers and material assignment
-
-MCP owns catalog loading, material choices, construction-layer specifications and
-metadata policy. `modeling_setup.py` supplies resolved recipes to the shared C#
-implementation in `src/mcp/almond_mcp/rhino/`. The Bridge compiles those files to
-execute Rhino API operations on its UI thread; it does not independently read the
-material or construction manifests. Native document access, Undo recovery,
-panels and geometry services remain in RHP. `DocumentLayers.Ensure` is the common
-native layer-path adapter used by drawing styles, asset placement and setup.
-
-`setup_modeling(operation="materials")` registers the library under its readable
-names. Omit `overwrite` for one Yes/No choice in Rhino; true updates matching
-materials, false leaves them as they are. Existing `ALMOND::<id>` names are accepted
-for migration, but new materials use the manifest's `name`.
-
-`setup_modeling(operation="layers")` creates/reuses
-`M/category/system.name/element.role`, sets material and matching display/print
-colors, and leaves all objects in their existing layers. The system default is
-the first `render_material_ids` entry. Current role defaults use galvanized steel
-for connection/reinforcement/decking and birch plywood for Wood subfloor/sheathing;
-these are setup choices, not mappings present in the construction manifest.
-M and category containers are gray. Existing matching materials are reused.
-
-`assign_material` preserves the object's layer and unspecified metadata.
-Registration, assignment, layer setup and archive placement share one PBR
-implementation. Archive recipes with hash-suffixed names reuse only exact names
-and remain separate from legacy `ALMOND::<id>` materials.
-Direct batch scripts may call `ModelingMaterials.CreateAttributes`
-with a resolved recipe JSON string; passing only a library ID is no longer supported.
-No operation guesses a layer from a material name or watches material-table events
-to move unrelated objects. Catalog reads and plugin startup create no modeling state.
-
-MCP checks `modeling_materials=2` before these mutations; older Bridges with automatic
-material routing are rejected. RHP source changes require a rebuilt Bridge and a
-new Rhino process. Rebuilding a file does not change a running process's assembly.
-
-`modeling_policy.json` defines supported keys. Public modeling metadata is
-Component ID, floor and construction-detail label; names remain optional/free.
-The Component's group-GUID-keyed internal record map on existing objects carries
-name, Scene references and direct children. Necessary stable material
-IDs, asset provenance and licensing fields are retained where real consumers
-need them. New assignments stop duplicating material name/category, UE slot and
-PBR channels onto object user strings: native materials hold the visual values.
-Existing unrelated user strings are preserved. Legacy key names remain documented
-for reading existing files, not as a list of required new stamps.
-
-The existing construction catalog contains preliminary construction systems,
-not verified detail drawings. A human-readable construction label and a typed
-stable source reference are stored separately. A system ID is not relabeled
-as a certified detail ID. Floor values are supplied, not inferred from names or
-layer strings. Metadata updates do not erase unrelated user keys.
-
-## Skill tool integration
-
-All five existing helper capabilities already have fixed MCP routing:
-`outline`, `resolve-block`, `sections`, `vertical-probe` and `joint-pairs` through
-`get_rhino_probe`. Their implementation moves into Bridge's `Probes` source
-directory, with tests and documentation updated; no duplicate tool wrappers or
-arbitrary script execution endpoint is added. Usage guidance remains in the
-skill and points to public MCP inputs and outputs.
+A physical group GUID cannot have two semantic registrations. The former implicit zero-direct-member parent over a single child created an identical-member wrapper group; that automatic duplicate creation is now rejected. Supply a separate actual parent group whose current structure supports the intended meaning, rather than inventing a wrapper from a cached child list.

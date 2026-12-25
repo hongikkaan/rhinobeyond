@@ -17,10 +17,9 @@ if str(PACKAGE_ROOT) not in sys.path:
 
 def load_server():
     import os
-    os.environ["RHINO_MCP_STATE_DB"] = tempfile.mktemp(suffix=".sqlite3")
     spec = importlib.util.spec_from_file_location(
         f"almond_server_materials_{uuid.uuid4().hex}",
-        PACKAGE_ROOT / "almond_mcp" / "server.py",
+        PACKAGE_ROOT / "server.py",
     )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -124,7 +123,7 @@ def test_assignment_checks_capability_and_returns_actual_guids_and_metadata(serv
 
     monkeypatch.setattr(server, "_send_and_receive", send)
     result = call(server.assign_material, guids=[guid.upper(), guid], material_id="steel-painted-sage", floor="2F",
-                  construction_system="steel-wide-flange-floor")
+                  construction_system="steel-wide-flange-floor", attach_metadata=True)
     assert result["status"] == "success"
     assert result["requested_count"] == result["applied_count"] == 1
     assert result["applied_guids"] == [guid]
@@ -194,7 +193,7 @@ def test_metadata_only_assignment_does_not_claim_native_material_change(server, 
                            "applied_guids": [guid], "changed_guids": [], "layer_path": None}})
 
     monkeypatch.setattr(server, "_send_and_receive", send)
-    result = call(server.assign_material, guids=[guid], material_id="steel-painted-sage", floor="1F", apply_render_material=False)
+    result = call(server.assign_material, guids=[guid], material_id="steel-painted-sage", floor="1F", apply_render_material=False, attach_metadata=True)
     assert result["render_material_applied"] is False
     assert result["material_metadata_attached"] is False
     assert result["layer_path"] is None and result["changed_count"] == 0
@@ -213,6 +212,24 @@ def test_assignment_timeout_is_unknown_and_never_retried(server, monkeypatch):
     monkeypatch.setattr(server, "_send_and_receive", send)
     result = call(server.assign_material, guids=[str(uuid.uuid4())], material_id="steel-painted-sage")
     assert result["mutation_state"] == "unknown" and len(requests) == 2
+
+
+def test_given_routine_material_assignment_then_no_management_userstrings_by_default(server, monkeypatch):
+    guid = str(uuid.uuid4())
+    def send(payload, **kwargs):
+        request = json.loads(payload)
+        if request["type"] == "get_rhino_context":
+            return json.dumps({"status": "success", "capabilities": {"modeling_materials": 2}})
+        assert "true, false)" in request["script"]
+        return json.dumps({"status": "success", "result": {
+            "material_id": "steel-painted-sage", "applied_guids": [guid],
+            "metadata_attached": False, "layer_path": None}})
+    monkeypatch.setattr(server, "_send_and_receive", send)
+    result = call(server.assign_material, guids=[guid], material_id="steel-painted-sage")
+    assert result["status"] == "success"
+    assert result["render_material_applied"] is True
+    assert result["metadata_attached"] is False
+    assert result["material_metadata_attached"] is False
 
 
 def test_construction_setup_resolves_layers_and_role_materials(server):
@@ -256,3 +273,8 @@ def test_material_setup_preserves_overwrite_choice(server, monkeypatch, overwrit
     monkeypatch.setattr(server, "_send_and_receive", send)
     result = call(server.setup_modeling, operation="materials", overwrite=overwrite)
     assert result["result"]["updated_materials"] == 27 and len(requests) == 2
+
+
+@pytest.fixture(autouse=True)
+def isolated_server_database(tmp_path, monkeypatch):
+    monkeypatch.setenv("RHINO_MCP_STATE_DB", str(tmp_path / "DB"))
