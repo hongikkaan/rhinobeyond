@@ -2,26 +2,28 @@
   "format": 1,
   "component": "cos",
   "sources": {
+    "global.json": "84aa96f48aa20d14456121b5ac5f18967f29f7da504c6f886218c701687f47fa",
     "src/cos/rhp/AlmondRhino.csproj": "637433b1537574c18236d4a8fe1c8a27bd091af6be82aece5b7022f85b3ff64a",
     "src/cos/rhp/ControlPipe.cs": "f30b66d3fe84adee585acd716d69f24b5019ae9836202989012cd8ac78df2ad5",
     "src/cos/rhp/Plugin.cs": "c8f1fe314ce85ef7eac1dba955d2364fcb3f47c73ea5a738601a421af0a7c158",
     "src/cos/rhp/RhinoHost.cs": "fd0b925348521b327cc560f4900cf13512b6fd03d012bc9395ad152029f613e6",
     "src/rhp/Engine/Almond.Engine.csproj": "c841bbcfa8455a5269be91ae8a1a96f5c232c445ffc8892daddbac5879e1b5cb",
     "src/rhp/Engine/AssemblyInfo.cs": "d79686f397969ef3681e1037b226a9527c476c377a6c1042ca1bf4f0ef7ce2f6",
-    "src/rhp/Engine/BoundBridge.cs": "527ba4b38e090a50b571d72fbe32fb8afb6e294db574779d49c7d73b35dbd137",
+    "src/rhp/Engine/BoundBridge.cs": "a5d2d5b5b235a3271ecbbbd365498694571ba65397fc932aa05ab319130544a9",
+    "src/rhp/Engine/ExternalExecutionFence.cs": "60935f76c6fbef0407d8adad9b7ef1cd0905fbd56dc611d24a7518444d4d1661",
     "src/rhp/Engine/NativeLibraryRoots.cs": "7ca31fc4252cd636d0e281504a262313aa5fb6364439211cf75c695ff0a580fa",
     "src/rhp/Engine/NuGet.Config": "2142cfb2dfa2c7feefbe40fabcc68b0dfecadafa99a1db9b70239d977cf2a7ef",
     "src/rhp/Engine/RhinoBridgeTarget.cs": "9bc2d5ccdc082f4672bd3e8bf13e5a9f92dad9e0ca50a248dcc01518024819d4",
-    "src/rhp/Engine/SessionFiles.cs": "e8f82f5dc505253c5f19ad95a9eb3cb95c9e91a37cda1af4db030834283de229",
+    "src/rhp/Engine/SessionFiles.cs": "397b07070f989043f2955fedd81af1c4b8e5906c22bdc45c08e6893578926877",
     "src/rhp/Engine/SharedStorageLease.cs": "7fb13a108d0518dbccf84b5fa0d23219f9b12b86b5f8a6641437c14b7e8b5749",
     "src/rhp/Engine/WindowsPeerIdentity.cs": "27276b76eec4a5c9c32d7560406a6f067ac16810d045be30a18eef856019d16e"
   },
   "files": {
-    "src/rhp/AlmondRhino/plugin-runtime/Almond.Engine.dll": "60950af0d9b2614410043a904276d9cd4391a8d919d4d84c2ea648b066550e04",
-    "src/rhp/AlmondRhino/plugin-runtime/Almond.Engine.pdb": "ada6cd04c2dfadeb3096a233e2435eb46cd76f8b9ff722cd731f159737fbf229",
+    "src/rhp/AlmondRhino/plugin-runtime/Almond.Engine.dll": "7887749f62a065f0285cf8625923b38de2ef404bd73eba1ef9fe0b59b97a0809",
+    "src/rhp/AlmondRhino/plugin-runtime/Almond.Engine.pdb": "e08090b5067e86657854ee3e85bfd01884a3a531f01f3e1246178cb6daff0b37",
     "src/rhp/AlmondRhino/plugin-runtime/AlmondRhino.deps.json": "8b7bdae6f2f9bd2cc3dfffda5de3945674b656d3adf9f88d065013f7b92f2260",
-    "src/rhp/AlmondRhino/plugin-runtime/AlmondRhino.pdb": "3e9d00a2d39207eeaa3699dc3bf1c0c2f5549349883967dbd09185e1e7081e08",
-    "src/rhp/AlmondRhino/plugin-runtime/AlmondRhino.rhp": "1452a4283348d8b08c21b459f354fa2c5cd8e0a12c0f8c6a5a717b46f1f14c03",
+    "src/rhp/AlmondRhino/plugin-runtime/AlmondRhino.pdb": "ccfb52ced6cfa1931e801eb198c3fe43b7020e031b7510c545ea254812f0b33f",
+    "src/rhp/AlmondRhino/plugin-runtime/AlmondRhino.rhp": "eac24090f42efcf762e4495e58f288a294c6c1159b0fe3c908e9940f87ad2ef1",
     "src/rhp/AlmondRhino/plugin-runtime/AlmondRhino.runtimeconfig.json": "2fa0b19e9ba0d01bf6fc57c18cbd4b03f808c229ac05316e321b62824c1aea9c"
   }
 }
