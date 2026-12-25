@@ -10,8 +10,8 @@ description: RhinoBeyond MCP로 대상 모델링 파일(.3dm)과 참조 자료�
 ## 먼저 이번 지시의 범위를 확인한다
 
 - **`ACTION: PLAN_ONLY` 또는 구상·Plan 작성만 요청** — [Defining Goal](references/defining-goal.md)을 먼저 읽는다. 현황 조사와 Plan 작성·보완 후 반환하고 멈춘다. 아래의 즉시 Attach·뷰 저장·모델 수정·실행 바인딩·출력·저장·종료·제출 규칙은 실행 단계에 적용한다. 같은 대화의 이전 권한이나 전달된 원문의 실행 요청을 이번 구상에 적용하지 않는다.
-- **`ACTION: EXECUTE`** — 검토한 Plan·회차와 지시 범위를 재조회해 일치하면 실행한다. 전제가 달라지거나 새 설계 판단으로 범위가 바뀌면 변경 전에 총괄에 돌려보낸다.
-- **`ACTION: CHORES_ONLY`** — 대상과 해법이 확정된 단순 수정만 실행한다. 설계 판단이 필요하면 변경 전에 `STATUS: NEEDS_PLAN`과 이유를 총괄에 반환한다. **`ACTION: PLAN_COMPLETE_ONLY`**는 승인된 완료 정리만 수행한다.
+- **`ACTION: EXECUTE`** — 검토한 Plan·회차와 지시 범위를 재조회해 일치하면 실행한다. 한 턴에 최종 PDF까지 무리하게 끝낼 필요 없이, 무가구 평면 골격·2.5D 스터디 완료 시점이나 대안·정합 분기점에서는 `script_04-save_document` tool 저장 및 `connect_05-close_session` tool 창 종료 후 `SAVE: OK` + `STATUS: CHECKPOINT`로 중간 검토를 요청해 같은 대화 세션에서 이어갈 수 있다.
+- **`ACTION: CHORES_ONLY`** — 대상과 해법이 확정된 단순 수정만 실행한다. 설계 판단이 필요하면 변경 전에 `STATUS: NEEDS_PLAN`과 이유를 총괄에 반환한다. **`ACTION: PLAN_COMPLETE_ONLY`**는 승인된 완료 정리만 수행한다. 모든 비대화형 CLI 파견(`ACTION:*`)은 응답 직전 `connect_05-close_session` tool로 해당 Rhino 창을 닫는다.
 - **직접 대화** — 조회는 읽기만 한다. 직접 위임받은 실행은 합의된 범위에서 진행한다. `DISPATCH_MODE: thin`에서 단계가 불분명하면 실행 전에 총괄에 확인한다.
 
 ## 1. 필수 설계 철학 (공간 · 구축 · 도면)
@@ -45,7 +45,7 @@ description: RhinoBeyond MCP로 대상 모델링 파일(.3dm)과 참조 자료�
 6. **모집단 먼저 확정**: 필터·수정·검수 전 대상 층·구간·객체 전체를 먼저 잡는다. 단일 필터 0건이나 `intersect_*`의 `unassessed_pairs > 0`/`incomplete`를 통과로 판정하지 않는다.
 7. **사전 판독(`judge_*`) + 실제 픽셀·모델 검증**: `status="executed"`나 `judge_*` 확률값만으로 자동 합격·불합격을 단정하지 않는다. 다면 PDF·버전 회귀·마크업 누락·배지 GUID 추적·보고 전 위생 대조는 컨텍스트 격리 사전 레이더인 `judge_02-inspect_pdf` ~ `judge_05-audit_claims` tool로 먼저 추려내고, `review_queue`에 오른 300dpi 크롭·`output_path`·`[Resource offloaded to ...]` PNG와 핵심 시트는 `capture_05-zoom_image` tool 및 이미지 읽기 도구(`read_file` / `view_image` / `vision_analyze`, **한 턴 고해상도 PNG 3장 미만**)로 직접 열어 픽셀을 확정한다. PDF를 같은 경로에 재출력하면 이전 검수·영수증(`receipt_path`)은 즉시 무효다. 손글씨 피드백은 크롭 포함 **2회** 판독 불가 시 추측 없이 중단·재요청하고, 겹친 단면 선은 Detail 활성화 또는 `drawing_08-resolve_plan_section_sources` tool로 역추적한다.
 8. **주 에이전트 선판단 & 모순 점검**: 현황 해석·초안·가치판단은 주 에이전트가 세운다(초기 판단 외주 금지). 사용자 지시가 현재 시트·모델 상태나 기존 의도와 모순되면 실행 전 확인한다.
-9. **저장과 실행 안전**: 실행 결과 보고·제출 전 `script_04-save_document` tool로 저장한다(요청 없는 백업 `.3dm` 금지). 작업·검증이 끝난 `.3dm` 창(특히 `connect_03-start_session` tool로 연 다중·배치 작업)은 메모리 압박·크래시를 막기 위해 여러 창을 열어 두지 말고 다음 파일로 넘어가기 전 저장 후 `connect_05-close_session` tool로 닫는다(예외: 사용자가 교차 확인용으로 열어 둔 공용 참조 문서 `Clipping_Sections.3dm` 등이나 GUI 유지를 명시한 단일 활성 문서). 명령줄 프롬프트에만 걸리면 `script_02-run_rhino` tool로 `_Cancel` 1회를 시도하며, OS/모달 창 막힘 시 GUI/Computer Use 우회 없이 중단 보고한다.
+9. **저장과 창 닫기 안전**: 실행·체크포인트·제출 전 `script_04-save_document` tool로 저장한다(요청 없는 백업 `.3dm` 금지). 오케스트레이터 등 **비대화형 CLI 파견(`ACTION: PLAN_ONLY | EXECUTE | CHORES_ONLY | PLAN_COMPLETE_ONLY`)** 및 다중 파일 배치 작업에서는 최대 10대 병렬 실행 시 메모리 압박을 막기 위해 매 단계 응답 직전(변경 시 저장 확인 후, 읽기 전용 조사 시 조사 완료 후) 반드시 `connect_05-close_session` tool로 해당 Rhino 창을 닫는다. 반면 **사용자와의 직접 대화형 세션**에서는 단일 활성 문서를 닫지 않고 유지한다(여러 `.3dm`을 순회할 때만 이전 창을 저장 후 닫음). 명령줄 프롬프트에만 걸리면 `script_02-run_rhino` tool로 `_Cancel` 1회를 시도하며, OS/모달 창 막힘 시 GUI/Computer Use 우회 없이 중단 보고한다. 실행 대기와 모달 창은 [문서 연결과 복구](references/connection.md)의 상태별 절차를 따른다.
 
 ## 3. 요청별 분기 포인터
 
