@@ -112,6 +112,7 @@ async function checkJourney(page, { url, plan, phase, launch }) {
   await page.locator(".task-group > .task-card .plan-id").first().click();
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), plan);
   const directory = page.locator(".task-group > .task-card .artifact-link").filter({ hasText: ".almond/produced" }).first();
+  await page.locator(".task-group > .task-card summary").filter({ hasText: "Input Refs" }).click();
   await directory.click();
   await page.getByRole("status").filter({ hasText: "produced" }).first().waitFor();
   const copied = await page.evaluate(() => navigator.clipboard.readText());
@@ -134,11 +135,16 @@ async function checkJourney(page, { url, plan, phase, launch }) {
   await card.getByText("새 입구 확장", { exact: true }).waitFor();
   await card.getByText("배정 파일 · Lobby.3dm", { exact: true }).waitFor();
   await card.getByText("Scene·Holon 맥락 · Courtyard.3dm", { exact: true }).waitFor();
+  for (const label of ["Input Refs", "Output Refs", "Plan 상세"]) {
+    const summary = card.locator("summary").filter({ hasText: label });
+    assert.equal(await summary.evaluate(el => el.parentElement.open), false);
+    await summary.click();
+  }
   await card.getByText("named view: Entrance", { exact: true }).waitFor();
   await card.getByText("layout: A-101", { exact: true }).waitFor();
   assert.equal(await card.getByText("현재 버전 추가 항목", { exact: true }).count(), 0);
 
-  const planDetails = card.getByRole("region", { name: "Plan 상세" });
+  const planDetails = card.locator("details").filter({ hasText: "Plan 상세" });
   await planDetails.getByText(plan, { exact: true }).waitFor();
   const review = planDetails.getByRole("link", { name: "https://example.com/entrance" });
   await review.waitFor();
@@ -148,9 +154,13 @@ async function checkJourney(page, { url, plan, phase, launch }) {
 
   const comparison = page.locator(".adjacent-tasks");
   const comparisonPicker = comparison.locator(".comparison-grid select");
-  if (!(await comparisonPicker.first().isVisible())) {
-    await comparison.getByText("연결된 Plan 비교", { exact: true }).click();
-  }
+  const checkComparison = async () => {
+    assert.equal(await comparison.evaluate(el => el.open), false);
+    await comparison.locator(":scope > summary").click();
+    assert.deepEqual(await comparisonPicker.evaluateAll(items => items.map(item => item.value)), Array(6).fill(""));
+    assert.equal(await comparison.locator(".task-card").count(), 0);
+  };
+  await checkComparison();
   assert.equal(await comparisonPicker.count(), 6);
   const boxes = await comparisonPicker.evaluateAll(items => items.map(item => item.getBoundingClientRect().toJSON()));
   for (const i of [0, 2, 4]) {
@@ -198,6 +208,7 @@ async function checkJourney(page, { url, plan, phase, launch }) {
   assert.equal(await phasePicker.inputValue(), phase);
   assert.equal(await taskPicker.inputValue(), plan);
 
+  await checkComparison();
   await card.getByRole("button", { name: "이전 버전" }).click();
   await card.getByText("기존 입구 검토", { exact: true }).waitFor();
   await card.getByText("기존 입구 유지", { exact: true }).waitFor();
@@ -290,6 +301,7 @@ async function checkDisplay(page, { url, plan }) {
   assert.equal(await status.evaluate((badge) => getComputedStyle(badge).backgroundColor), "rgb(228, 238, 245)");
   await field(card, "Goal (설계 방향)").getByText("입구의 동선과 개구부를 검토한다.", { exact: true }).waitFor();
   await field(card, "Feedback").getByText("새 입구 검토", { exact: true }).waitFor();
+  await card.locator("summary").filter({ hasText: "Plan 상세" }).click();
   await field(card, "plan_evidence").getByText("Live plan only", { exact: true }).waitFor();
   await versionEvidence.getByRole("listitem").getByText("Live version only", { exact: true }).waitFor();
   const versionPicker = card.getByRole("combobox", { name: "조회할 버전" });

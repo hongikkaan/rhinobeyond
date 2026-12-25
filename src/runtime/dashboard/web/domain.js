@@ -107,7 +107,6 @@ window.DomainExplorer = class {
       views: {},
       filters: {},
       expanded: [],
-      comparisons: {},
     };
   }
   get view() {
@@ -227,13 +226,13 @@ window.DomainExplorer = class {
       );
     return box;
   }
-  field(name, value, { className = "record-field", emptyLabel = "", format = "value", key } = {}) {
-    const field = this.node("section", undefined, className);
+  field(name, value, { className = "record-field", emptyLabel = "", format = "value", key, collapsible = false } = {}) {
+    const field = this.node(collapsible ? "details" : "section", undefined, className);
     const contents = value === "" && emptyLabel
       ? this.node("div", emptyLabel, "stored-value missing-value")
       : this.storedValue(value, format, key);
     field.append(
-      this.node("h3", name),
+      this.node(collapsible ? "summary" : "h3", name),
       contents,
     );
     return field;
@@ -1092,40 +1091,22 @@ window.DomainExplorer = class {
     );
     if (!relations.length) return frame;
     const side = this.node("details", undefined, "adjacent-tasks");
-    const toggle = this.node("summary", this.copy("comparison"));
-    side.open =
-      this.state.comparisonOpen?.[group.id] ??
-      window.matchMedia("(min-width: 901px)").matches;
-    toggle.addEventListener("click", () => {
-      (this.state.comparisonOpen ||= {})[group.id] = !side.open;
-      this.save();
-    });
-    side.append(toggle);
+    side.append(this.node("summary", this.copy("comparison")));
     const grid = this.node("div", undefined, "comparison-grid");
     grid.setAttribute("role", "group");
     grid.setAttribute("aria-label", this.copy("comparison_choice"));
-    const comparisons = (this.state.comparisons ||= {});
-    const saved = comparisons[group.id];
-    const key = relation => relation.type + ":" + relation.id;
-    // Older dashboards stored both dependency directions as related.
-    let active = relations.find(r => key(r) === saved) ||
-      relations.find(r => ["depends_on", "dependent"].includes(r.type) && saved === "related:" + r.id) ||
-      relations[0];
     const pickers = [];
     for (const type of ["parent", "child", "previous", "next", "depends_on", "dependent"]) {
       const options = relations.filter(r => r.type === type);
       const label = this.node("label", this.label("plan_relations", type));
       const select = this.node("select");
       const placeholder = new Option(options.length ? "선택 · " + options.length : "없음", "");
-      placeholder.disabled = true;
+      placeholder.selected = true;
       select.add(placeholder);
       for (const relation of options) select.add(new Option(relation.name, relation.id));
       select.disabled = !options.length;
       select.addEventListener("change", () => {
-        active = options.find(r => r.id === select.value);
-        comparisons[group.id] = key(active);
-        this.save();
-        show();
+        show(options.find(r => r.id === select.value));
       });
       pickers.push({ type, select });
       label.append(select);
@@ -1145,13 +1126,13 @@ window.DomainExplorer = class {
     const version = this.version,
       request = this.request;
     let selection = 0;
-    const show = async () => {
+    const show = async (relation) => {
       const own = ++selection;
-      const relation = active;
       for (const { type, select } of pickers) {
-        select.value = type === active.type ? active.id : "";
-        select.title = type === active.type ? active.name : "";
+        select.value = type === relation?.type ? relation.id : "";
+        select.title = type === relation?.type ? relation.name : "";
       }
+      if (!relation) return content.replaceChildren();
       content.replaceChildren(
         this.node("p", "연결된 작업을 읽고 있습니다…", "hint"),
       );
@@ -1183,8 +1164,6 @@ window.DomainExplorer = class {
           content.replaceChildren(this.node("p", error.message, "hint"));
       }
     };
-    // One bounded neighbour per visible Task; never recursively expand the graph.
-    queueMicrotask(show);
     return frame;
   }
   versionName(number) {
@@ -1288,7 +1267,10 @@ window.DomainExplorer = class {
         const key = Object.hasOwn(group, spec.key) ? spec.key : spec.alias;
         const val = this.value(group, spec);
         if (val === undefined) continue;
-        body.append(this.field(spec.label, val, { key, emptyLabel: "비어 있음", format: this.fieldFormat(spec, key) }));
+        body.append(this.field(spec.label, val, {
+          key, emptyLabel: "비어 있음", format: this.fieldFormat(spec, key),
+          collapsible: spec.key === "input_refs" || spec.key === "output_refs",
+        }));
       }
       if (body.childElementCount) card.append(body);
     }
@@ -1298,9 +1280,8 @@ window.DomainExplorer = class {
         Object.entries(group.detail_fields).filter(([k]) => !bodyKeys.has(k)),
       );
       if (Object.keys(extra).length) {
-        const details = this.node("section");
-        details.setAttribute("aria-label", this.copy("plan_detail"));
-        details.append(this.node("h3", this.copy("plan_detail")));
+        const details = this.node("details", undefined, "record-field");
+        details.append(this.node("summary", this.copy("plan_detail")));
         this.appendFields(details, extra, { emptyLabel: "비어 있음" }, this.layout("tasks", "detail"));
         card.append(details);
       }

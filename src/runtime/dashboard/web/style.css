@@ -123,20 +123,6 @@ nav button[aria-pressed="true"] {
 nav button[aria-pressed="true"] .tab-number {
   color: #cfddc8;
 }
-.sidebar-note {
-  margin-top: auto;
-  font-size: 9px;
-  letter-spacing: 1.5px;
-  color: #abc0ab;
-  padding: 24px 8px 0;
-  border-top: 1px solid #4c6350;
-}
-.sidebar-note p {
-  font-size: 11px;
-  letter-spacing: 0;
-  line-height: 1.9;
-  color: #9db19d;
-}
 main {
   margin-left: 225px;
 }
@@ -670,6 +656,8 @@ h1 {
   justify-content: flex-end;
   margin-top: 12px;
 }
+.record-field > summary { cursor: pointer; }
+.record-field > summary,
 .record-field h3 {
   font-size: 15px;
   color: var(--green);
@@ -1092,7 +1080,6 @@ pre {
     letter-spacing: 1px;
   }
   .nav-label,
-  .sidebar-note,
   nav button .tab-number {
     display: none;
   }
