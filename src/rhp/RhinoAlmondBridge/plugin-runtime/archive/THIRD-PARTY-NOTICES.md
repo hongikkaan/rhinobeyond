@@ -27,7 +27,7 @@ missing and verifies checksums after download.
 The models in `asset/models/GeneratedAssetfiles/models/` (people, trees, vehicles, site
 furniture, columns, balustrades, sanitary fixtures, generic
 furniture) were generated with [Meshy](https://www.meshy.ai) from prompts
-written for this project and normalised by `src/mcp/features/assets/generation/build_generated_assets.py`.
+written for this project and normalised by `src/mcp/asset/generation/build_generated_assets.py`.
 Output generated on a paid Meshy plan belongs to the generating account, and
 these files are released under the
 [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/)
@@ -102,7 +102,7 @@ IN THE SOFTWARE.
 ## Terminal dependencies — distributed with the RHP
 
 xterm.js, addon-fit, Porta.Pty and Vanara retain their original MIT notices in
-`src/rhp/RhinoTerminal/licenses/`, copied into `licenses/` beside the RHP.
+`src/runtime/RhinoTerminal/licenses/`, copied into `licenses/` beside the RHP.
 
 ## Python dependencies — installed, not vendored
 
@@ -128,6 +128,6 @@ into explicit vector contours.
 The local Object Archive vendors `@google/model-viewer` 4.3.1 from the official
 npm registry (https://www.npmjs.com/package/@google/model-viewer), under Apache
 License 2.0. Its original licence and package integrity record are included in
-`src/rhp/Asset_Panel/web/vendor/`. The distribution bundle retains embedded
+`src/bridge/Asset_Panel/web/vendor/`. The distribution bundle retains embedded
 third-party notices. Full component licence texts and their retrieval records
 are also included in `THIRD-PARTY-LICENSES.txt` and `version.json` there.

@@ -1,0 +1,35 @@
+{
+  "format": 1,
+  "component": "beyond",
+  "sources": {
+    "global.json": "84aa96f48aa20d14456121b5ac5f18967f29f7da504c6f886218c701687f47fa",
+    "src/bridge/AlmondRhino/AlmondRhino.csproj": "1c1a9eb4c714236f1b8f195af9a70657711f2ab8cdda890294828432ec7ab902",
+    "src/bridge/AlmondRhino/ControlPipe.cs": "f30b66d3fe84adee585acd716d69f24b5019ae9836202989012cd8ac78df2ad5",
+    "src/bridge/AlmondRhino/NuGet.Config": "964302159308872b9729e1828a1ba897f30634f7bd751cde11ea8e6fed8cfb97",
+    "src/bridge/AlmondRhino/Plugin.cs": "7729655b2ae81f6d71af62efdd1e324cac20224b9fad48c1cdfe8e4467d8166f",
+    "src/bridge/AlmondRhino/RhinoHost.cs": "9be87d5cc1d0c006fb30c33e3a3fa4c1dff6617836afe760effa1a9c1007c727",
+    "src/bridge/AlmondRhino/build.ps1": "dbe96dba00dcf365d89e2cfa936b0da1a3a6919cbf9a752efc348dd7d50cbf05",
+    "src/bridge/Engine/Almond.Engine.csproj": "c841bbcfa8455a5269be91ae8a1a96f5c232c445ffc8892daddbac5879e1b5cb",
+    "src/bridge/Engine/BoundBridge.cs": "b17a5090bd9543aa7dea593d2832285870fc190e7cb210ba5aa791ca6b101008",
+    "src/bridge/Engine/BridgeDispatchContext.cs": "c56a956b442c2765d6164e4a21041e1e7273b00fdf3bca5c1004fca26c177d34",
+    "src/bridge/Engine/ExternalExecutionFence.cs": "55fe753e5b756b2d4765e061a43b2b0b812e7a21fa51f5f3f8e9f22b811a01aa",
+    "src/bridge/Engine/NativeBinding.cs": "1a81829eaebdaa0efaf89abf35eae590b9d228c8fe932b5d0c24879d40dae918",
+    "src/bridge/Engine/NativeLibraryRoots.cs": "efe40a72597260438479dfdd6cf45a4b8e0d3ddb9a83ca68d9d240c5fe26ce65",
+    "src/bridge/Engine/NativeUndoRecord.cs": "675849eeca59cf7b6d609f575b9fbfc1ef6ff12e9bdb799c8b0751966aa039dc",
+    "src/bridge/Engine/NuGet.Config": "2142cfb2dfa2c7feefbe40fabcc68b0dfecadafa99a1db9b70239d977cf2a7ef",
+    "src/bridge/Engine/RhinoBridgeTarget.cs": "b89cd19b709446c84fa54e0fd394cba40c027bfeec6dc56bbaa98fc69262187d",
+    "src/bridge/Engine/RuntimeEnvironment.cs": "832753fc92d81ce871edbd5cd81725626f685fe1ca37fb9e51efe834b70ea05d",
+    "src/bridge/Engine/SessionFiles.cs": "2d5451d1730618e9d704bb97f975fd20481e49f60098e8c7f64e3f191289039b",
+    "src/bridge/Engine/SharedStorageLease.cs": "7fb13a108d0518dbccf84b5fa0d23219f9b12b86b5f8a6641437c14b7e8b5749",
+    "src/bridge/Engine/WindowsPeerIdentity.cs": "27276b76eec4a5c9c32d7560406a6f067ac16810d045be30a18eef856019d16e",
+    "src/bridge/tools/build_runtime.ps1": "f8f1742ae285d919270bdf23e945b9548a9287a6a4a6d3a4204bfa011860698c"
+  },
+  "files": {
+    "src/rhp/AlmondRhino/plugin-runtime/Almond.Engine.dll": "6d40001ce512b014257fccec506da60bff06cbb141213fc44915f408cc9b1cc8",
+    "src/rhp/AlmondRhino/plugin-runtime/Almond.Engine.pdb": "ece519e2d3d47f26d58788366ae711c74171473cb76d4dc6b3fb705eef523ad3",
+    "src/rhp/AlmondRhino/plugin-runtime/AlmondRhino.deps.json": "8b7bdae6f2f9bd2cc3dfffda5de3945674b656d3adf9f88d065013f7b92f2260",
+    "src/rhp/AlmondRhino/plugin-runtime/AlmondRhino.pdb": "9bd23e98022ad9cb7955bb48069a97e81840defaf33caa701ff915b32aff9c5e",
+    "src/rhp/AlmondRhino/plugin-runtime/AlmondRhino.rhp": "f7d40fae7772e4bf682444324c4e9a0420d731c16bae983720a78d0f4dcc98e9",
+    "src/rhp/AlmondRhino/plugin-runtime/AlmondRhino.runtimeconfig.json": "2fa0b19e9ba0d01bf6fc57c18cbd4b03f808c229ac05316e321b62824c1aea9c"
+  }
+}

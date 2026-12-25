@@ -1,4 +1,4 @@
-"""Check native archive consumption independently of Rhino."""
+"""Check distribution geometry and archive serving independently of Rhino."""
 import asyncio
 from hashlib import sha256
 from http.client import HTTPConnection
@@ -10,15 +10,9 @@ from urllib.parse import urlsplit
 
 import pytest
 
+from almond_mcp.asset.asset_passport import read_embedded_passport
+from almond_mcp.asset.drafting import load_triangles
 from render_tool_declarations import ROOT
-
-
-pytestmark = pytest.mark.archive_host
-
-
-def run_archive(*arguments):
-    return subprocess.run([os.environ["ALMOND_ARCHIVE_TEST_HOST"], *arguments],
-                          capture_output=True, text=True, encoding="utf-8", timeout=30)
 
 
 def test_generated_model_decodes(tmp_path):
@@ -27,18 +21,20 @@ def test_generated_model_decodes(tmp_path):
     asset_id = "gen-office-chair-1"
     asset = next(asset for asset in manifest["assets"] if asset["asset_id"] == asset_id)
     original = library / asset["file"]
-    result = run_archive("--mesh", original, asset_id)
-    assert result.returncode == 0, result.stderr
-    model = json.loads(result.stdout)
-    assert model["Passport"]["asset_id"] == asset_id
-    assert model["TriangleCount"] > 0
+    passport = read_embedded_passport(original)
+    assert passport["asset_id"] == asset_id
+    assert passport["coordinate_convention"]["glb_numeric_units"] == "mm"
+    assert len(load_triangles(original, "mm")) > 0
 
     damaged = tmp_path / "damaged.glb"
     damaged.write_bytes(original.read_bytes()[:-1])
-    invalid = run_archive("--mesh", damaged, asset_id)
-    assert invalid.returncode == 1 and not invalid.stdout
+    with pytest.raises(ValueError):
+        read_embedded_passport(damaged)
+    with pytest.raises(ValueError):
+        load_triangles(damaged, "mm")
 
 
+@pytest.mark.archive_host
 @pytest.mark.parametrize("filename", ["drawing.svg", "Chair..v2.svg"])
 def test_overlay_detects_tamper(tmp_path, filename):
     release = tmp_path / "release"
