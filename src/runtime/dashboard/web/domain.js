@@ -384,9 +384,7 @@ window.DomainExplorer = class {
       select.disabled = !!this.current.focus || !!this.current.parent;
     }
     this.$("focus-bar").hidden = !this.current.focus && !this.current.parent;
-    this.$("focus-label").textContent = this.current.parent
-      ? "선택한 Task의 Step · 전체 목록에서 저장된 필터로 돌아갑니다."
-      : "선택한 항목 · 전체 목록에서 저장된 검색·필터로 돌아갑니다.";
+    this.$("focus-label").textContent = "선택한 항목 · 전체 목록에서 저장된 검색·필터로 돌아갑니다.";
   }
   updateFilterPanel() {
     this.$("task-filters").open = this.state.filterPanelOpen ?? this.wideFilters.matches;
@@ -468,8 +466,8 @@ window.DomainExplorer = class {
           }),
         );
         if (task && !candidates.some((item) => item.id === task))
-          select.add(new Option("선택한 Task", task));
-        if (!task) select.add(new Option("조건에 맞는 Task 없음", ""));
+          select.add(new Option("선택한 Plan", task));
+        if (!task) select.add(new Option("조건에 맞는 Plan 없음", ""));
         select.value = task;
         select.disabled = !task;
         this.$("task-count").textContent = this.current.focus
@@ -511,12 +509,7 @@ window.DomainExplorer = class {
       this.render(data);
       this.$("domain-note").textContent = [
         ...new Set([...this.optionNotes, ...taskNotes, ...(data.notes || [])]),
-      ]
-        .filter(
-          (note) =>
-            !note.startsWith("현재 DB에는 Step별 목표가 저장되지 않습니다."),
-        )
-        .join("\n");
+      ].join("\n");
       this.$("domain-page-info").textContent = data.groups.length
         ? `${data.offset + 1}번부터 ${data.groups.length}개 항목 · ${data.has_more ? "다음 자료 있음" : "마지막 페이지"}`
         : "조건에 맞는 항목이 없습니다.";
@@ -539,8 +532,8 @@ window.DomainExplorer = class {
     });
     return b;
   }
-  detailButton(title, kind, id, parent = "", loop = null) {
-    const b = this.button(title, () => this.detail(kind, id, parent, loop));
+  detailButton(title, kind, id, parent = "", version = null) {
+    const b = this.button(title, () => this.detail(kind, id, parent, version));
     b.dataset.detail = kind;
     return b;
   }
@@ -565,12 +558,12 @@ window.DomainExplorer = class {
     const box = this.node("div", undefined, "plan-outline");
     const records = new Map((outline?.items || []).map((item) => [item.id, item]));
     if (!records.size) {
-      box.append(this.node("span", "표시할 Task 없음", "missing-value"));
+      box.append(this.node("span", "표시할 Plan 없음", "missing-value"));
       return box;
     }
     if (showCount) {
       const matches = [...records.values()].filter((item) => item.matches).length;
-      box.append(this.node("p", `${matches}개 Task`, "plan-context"));
+      box.append(this.node("p", `${matches}개 Plan`, "plan-context"));
     }
 
     const parentOf = new Map(), children = new Map();
@@ -670,7 +663,6 @@ window.DomainExplorer = class {
     }
     for (const group of data.groups) {
       if (renderer === "task") { host.append(this.taskGroup(group)); }
-      if (renderer === "step") { host.append(this.step(group, group.parent, true)); }
     }
   }
   taskGroup(group) {
@@ -765,26 +757,27 @@ window.DomainExplorer = class {
     queueMicrotask(show);
     return frame;
   }
-  loopName(number) {
-    return number === 0 ? this.copy("loop_before") : this.copy("loop_number").replace("{value}", number);
+  versionName(number) {
+    const padded = String(number).padStart(2, "0");
+    return this.copy("version_number").replace("{value}", padded);
   }
-  loopPicker(group, card, adjacent, location) {
-    const numbers = group.loop_numbers || [];
+  versionPicker(group, card, adjacent, location) {
+    const numbers = group.version_numbers || [];
     if (!numbers.length)
-      return this.node("span", group.loop_no === 0 ? this.copy("loop_unstarted") : this.copy("loop_missing"), "task-loop");
-    const controls = this.node("div", undefined, "task-loop");
+      return this.node("span", this.copy("version_missing"), "task-version");
+    const controls = this.node("div", undefined, "task-version");
     const select = this.node("select");
-    select.setAttribute("aria-label", this.copy("loop_choice"));
+    select.setAttribute("aria-label", this.copy("version_choice"));
     for (const n of numbers) {
-      const title = this.loopName(n);
-      select.add(new Option(title + (n === group.current_loop && n > 0 ? " · " + this.copy("loop_live") : ""), String(n)));
+      const title = this.versionName(n);
+      select.add(new Option(title + (n === group.current_version ? " · " + this.copy("version_live") : ""), String(n)));
     }
-    select.value = String(group.loop_no);
+    select.value = String(group.version_no);
     let serial = 0;
-    const previous = this.button("←", () => change(select.selectedIndex - 1, "previous"), "loop-arrow");
-    const next = this.button("→", () => change(select.selectedIndex + 1, "next"), "loop-arrow");
-    previous.setAttribute("aria-label", this.copy("previous_loop"));
-    next.setAttribute("aria-label", this.copy("next_loop"));
+    const previous = this.button("←", () => change(select.selectedIndex - 1, "previous"), "version-arrow");
+    const next = this.button("→", () => change(select.selectedIndex + 1, "next"), "version-arrow");
+    previous.setAttribute("aria-label", this.copy("previous_version"));
+    next.setAttribute("aria-label", this.copy("next_version"));
     const sync = () => {
       previous.disabled = select.selectedIndex <= 0;
       next.disabled = select.selectedIndex >= numbers.length - 1;
@@ -799,23 +792,23 @@ window.DomainExplorer = class {
       const active = () => card.isConnected && own === serial && version === this.version && request === this.request;
       card.setAttribute("aria-busy", "true");
       try {
-        const data = await this.api(this.path("domain", { view: "tasks", focus: group.id, loop_no: numbers[index], limit: 1 }));
+        const data = await this.api(this.path("domain", { view: "tasks", focus: group.id, version_no: numbers[index], limit: 1 }));
         if (!active()) return;
         const selected = data.groups[0];
-        if (!selected || selected.id !== group.id || selected.loop_no !== numbers[index])
-          throw new Error("선택한 Task 또는 회차 기록이 없습니다.");
+        if (!selected || selected.id !== group.id || selected.version_no !== numbers[index])
+          throw new Error("선택한 Plan 또는 버전 기록이 없습니다.");
         const replacement = this.task(selected, adjacent, location);
         if (data.notes?.length) replacement.append(this.node("p", data.notes.join("\n"), "hint"));
         const hadFocus = controls.contains(document.activeElement);
         card.replaceWith(replacement);
         if (hadFocus) {
-          const arrows = replacement.querySelectorAll(".loop-arrow");
+          const arrows = replacement.querySelectorAll(".version-arrow");
           const button = trigger === "previous" ? arrows[0] : trigger === "next" ? arrows[1] : null;
-          (button && !button.disabled ? button : replacement.querySelector(".task-loop select"))?.focus();
+          (button && !button.disabled ? button : replacement.querySelector(".task-version select"))?.focus();
         }
       } catch (error) {
         if (!active()) return;
-        select.value = String(group.loop_no);
+        select.value = String(group.version_no);
         sync();
         card.removeAttribute("aria-busy");
         this.notify(error.message, true);
@@ -829,15 +822,15 @@ window.DomainExplorer = class {
   task(group, adjacent = false, location = "") {
     const card = this.node("article", undefined, "task-card");
     card.dataset.taskId = group.id;
-    const selectedLoop = group.loop_numbers?.includes(group.loop_no) ? group.loop_no : null;
-    card.dataset.loop = group.loop_no ?? "";
+    const selectedVersion = group.version_numbers?.includes(group.version_no) ? group.version_no : null;
+    card.dataset.version = group.version_no ?? "";
     const header = this.node("div", undefined, "task-heading"),
       identity = this.node("div", undefined, "task-identity"),
       meta = this.node("div", undefined, "task-meta"),
       h = this.node("h2");
     h.textContent = group.name;
     const top = this.node("div", undefined, "task-meta-top");
-    top.append(this.loopPicker(group, card, adjacent, location));
+    top.append(this.versionPicker(group, card, adjacent, location));
     this.appendSlot(top, "tasks", "badges", group);
     meta.append(top);
     this.appendSlot(meta, "tasks", "meta", group);
@@ -853,12 +846,33 @@ window.DomainExplorer = class {
     }
     context.append(this.refs(group.scenes, "scenes"));
     if (group.scenes?.length) card.append(context);
+
+    const bodySpecs = this.layout("tasks", "body");
+    const bodyKeys = new Set();
+    if (bodySpecs.length) {
+      const body = this.node("div", undefined, "version-body");
+      for (const spec of bodySpecs) {
+        bodyKeys.add(spec.key);
+        if (spec.alias) bodyKeys.add(spec.alias);
+        const key = Object.hasOwn(group, spec.key) ? spec.key : spec.alias;
+        const val = this.value(group, spec);
+        if (val === undefined) continue;
+        body.append(this.field(spec.label, val, { emptyLabel: "비어 있음", format: this.fieldFormat(spec, key) }));
+      }
+      if (body.childElementCount) card.append(body);
+    }
+
     if (group.detail_fields) {
-      const details = this.node("section");
-      details.setAttribute("aria-label", this.copy("plan_detail"));
-      details.append(this.node("h3", this.copy("plan_detail")));
-      this.appendFields(details, group.detail_fields, { emptyLabel: "비어 있음" }, this.layout("tasks", "detail"));
-      card.append(details);
+      const extra = Object.fromEntries(
+        Object.entries(group.detail_fields).filter(([k]) => !bodyKeys.has(k)),
+      );
+      if (Object.keys(extra).length) {
+        const details = this.node("section");
+        details.setAttribute("aria-label", this.copy("plan_detail"));
+        details.append(this.node("h3", this.copy("plan_detail")));
+        this.appendFields(details, extra, { emptyLabel: "비어 있음" }, this.layout("tasks", "detail"));
+        card.append(details);
+      }
     }
     if (!adjacent && group.relations?.length) {
       const related = this.node("div", undefined, "task-relations");
@@ -875,60 +889,10 @@ window.DomainExplorer = class {
       }
       card.append(related);
     }
-    const steps = this.node("div", undefined, "steps-list");
-    for (const s of group.steps || [])
-      steps.append(
-        this.step(
-          { ...s, loop_no: group.loop_no },
-          group.id,
-          false,
-          location || "task:" + group.id,
-          selectedLoop,
-        ),
-      );
-    if (!group.steps?.length)
-      steps.append(this.node("p", "기록된 Step 없음", "missing-value"));
-    card.append(steps);
+    const footer = this.node("div", undefined, "task-footer");
+    footer.append(this.detailButton(this.copy("plan_detail_button"), "tasks", group.id, "", selectedVersion));
+    card.append(footer);
     return card;
-  }
-
-  step(step, parent, standalone = false, location = "steps", selectedLoop = null) {
-    const panel = this.node(
-      "details",
-      undefined,
-      "step-record" + (standalone ? " standalone-step" : ""),
-    );
-    panel.dataset.stepId = step.id;
-    const identity = [location, parent, step.loop_no, step.id].join(":"),
-      summary = this.node("summary");
-    this.appendSlot(summary, "steps", "summary", step);
-    panel.append(summary);
-    const body = this.node("div", undefined, "step-body");
-    const header = this.node("div", undefined, "step-heading"),
-      meta = this.node("div", undefined, "step-meta");
-    this.appendSlot(header, "steps", "identity", step);
-    this.appendSlot(meta, "steps", "meta", step);
-    header.append(meta);
-    body.append(header);
-    for (const spec of this.layout("steps", "body")) {
-      const key = Object.hasOwn(step, spec.key) ? spec.key : spec.alias;
-      body.append(this.field(spec.label, this.value(step, spec), { format: this.fieldFormat(spec, key) }));
-    }
-    const footer = this.node("div", undefined, "step-footer");
-    footer.append(
-      this.detailButton(this.copy("step_detail"), "steps", step.id, parent, selectedLoop),
-    );
-    body.append(footer);
-    panel.append(body);
-    panel.open = this.state.expanded.includes(identity);
-    panel.addEventListener("toggle", () => {
-      const expanded = new Set(this.state.expanded);
-      if (panel.open) expanded.add(identity);
-      else expanded.delete(identity);
-      this.state.expanded = [...expanded].slice(-2000);
-      this.save();
-    });
-    return panel;
   }
   tableCell(group, spec) {
     const value = this.value(group, spec);
@@ -975,7 +939,7 @@ window.DomainExplorer = class {
     wrap.append(table);
     this.$("domain-results").append(wrap);
   }
-  async detail(kind, id, parent = "", loop = null) {
+  async detail(kind, id, parent = "", versionNo = null) {
     const version = this.version,
       request = ++this.detailRequest,
       dialog = this.$("detail");
@@ -986,7 +950,7 @@ window.DomainExplorer = class {
     if (!dialog.open) dialog.showModal();
     try {
       const data = await this.api(
-        this.path("domain-detail", { view: kind, id, parent, ...(loop == null ? {} : { loop_no: loop }) }),
+        this.path("domain-detail", { view: kind, id, parent, ...(versionNo == null ? {} : { version_no: versionNo }) }),
       );
       if (
         version !== this.version ||
@@ -996,21 +960,10 @@ window.DomainExplorer = class {
         return;
       this.$("detail-title").textContent = data.title;
       this.$("detail-fields").replaceChildren();
-      if (loop != null)
+      if (versionNo != null)
         this.$("detail-fields").append(this.node("p",
-          this.loopName(loop) + (data.history === "partial" ? " · " + this.copy("partial") : ""), "hint"));
+          this.versionName(versionNo) + (data.history === "partial" ? " · " + this.copy("partial") : ""), "hint"));
       if (data.notes?.length) this.$("detail-fields").append(this.node("p", data.notes.join("\n"), "hint"));
-      if (data.task) {
-        // The Step popup uses the same parent metadata labels as the Task card.
-        const meta = this.layout("tasks", "meta").map((spec) => this.slotText(data.task, spec)).filter(Boolean);
-        this.$("detail-fields").append(this.node("p", [`Task · ${data.task.name}`, ...meta].join(" | "), "hint"));
-        const context = this.node("details", undefined, "detail-context");
-        context.append(
-          this.node("summary", this.copy("task_context")),
-          this.storedValue(data.context),
-        );
-        this.$("detail-fields").append(context);
-      }
       this.appendFields(this.$("detail-fields"), data.fields,
         { className: "detail-field record-field" }, [...this.layout(kind, "detail"), ...this.layout(kind, "body")]);
     } catch (error) {

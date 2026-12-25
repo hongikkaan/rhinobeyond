@@ -139,14 +139,14 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     result = database.domain_page(get("view"), search=get("search"), focus=get("focus"),
                                                   parent=get("parent"), file=get("file"), phase=get("phase"), scene=get("scene"),
                                                   status=get("status"), execution=get("execution"),
-                                                  loop_no=int(get("loop_no")) if "loop_no" in params else None,
+                                                  version_no=int(get("version_no")) if "version_no" in params else None,
                                                   offset=int(get("offset", "0")), limit=int(get("limit", "20")))
                 elif request.path == "/api/domain-options":
                     result = database.domain_options(file=get("file"), phase=get("phase"), scene=get("scene"),
                                                      status=get("status"), execution=get("execution"), search=get("search"))
                 elif request.path == "/api/domain-detail":
                     result = database.domain_detail(get("view"), get("id"), get("parent"),
-                                                    int(get("loop_no")) if "loop_no" in params else None)
+                                                    int(get("version_no")) if "version_no" in params else None)
                 elif request.path.endswith("/rows"):
                     filters = json.loads(get("filters", "{}"))
                     if not isinstance(filters, dict):

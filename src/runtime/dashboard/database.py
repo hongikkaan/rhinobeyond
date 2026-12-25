@@ -84,10 +84,10 @@ class Database:
         with self.connect() as db:
             return DomainViews(db).page(kind, **options)
 
-    def domain_detail(self, kind, key, parent="", loop_no=None):
+    def domain_detail(self, kind, key, parent="", version_no=None):
         from .domain_views import DomainViews
         with self.connect() as db:
-            return DomainViews(db).detail(kind, key, parent, loop_no)
+            return DomainViews(db).detail(kind, key, parent, version_no)
 
     def domain_options(self, **options):
         from .domain_views import DomainViews
