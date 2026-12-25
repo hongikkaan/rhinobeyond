@@ -39,6 +39,9 @@ async function checkJourney(page, { url, plan, phase, launch }) {
   await lobby.locator(".status-badge").click();
   await page.getByText("로비 메모").waitFor();
   const fields = lobby.locator(".status-fields");
+  const note = fields.locator("dt:has-text('작업 메모') + dd");
+  assert.equal(await note.locator("strong").innerText(), "로비 메모");
+  await note.getByRole("button", { name: plan, exact: true }).waitFor();
   assert.equal(await fields.locator("dt:has-text('최근 제출 PDF') + dd").innerText(), "로비_01.pdf");
   const folder = fields.locator("dt:has-text('제출 폴더') + dd button");
   assert.equal(await folder.innerText(), ".almond/produced/");
@@ -52,6 +55,7 @@ async function checkJourney(page, { url, plan, phase, launch }) {
   assert.ok(await page.getByText("로비 메모").isVisible());
   await page.getByRole("button", { name: "전체 2", exact: true }).click();
   const rounds = rows.locator(".progress-round");
+  await rounds.first().locator(".progress-wrapper strong", { hasText: "입구 검토 지시" }).waitFor();
   assert.equal(await rounds.count(), 2);
   assert.equal(await rounds.first().innerText(), "Wrapper\n입구 검토 지시\n도면 전달\nCLI\n폭 확인\n높이 미확인");
   assert.equal(await rounds.last().innerText(), "Wrapper\n높이 재검토 지시");
@@ -282,9 +286,11 @@ async function checkDisplay(page, { url, plan }) {
     const record = results.getByRole("button", { name: title, exact: true });
     const row = results.locator("tbody tr").filter({ has: page.getByRole("button", { name: title, exact: true }) });
     await row.locator(`[data-label="${label}"]`).getByText(literal, { exact: true }).waitFor();
+    assert.equal(await row.locator(`[data-label="${label}"] strong`).innerText(), "검토");
     if (view === "files") await row.getByText("Assignment evidence", { exact: true }).waitFor();
     await record.click();
     await field(dialog, label + " detail").getByText(literal, { exact: true }).waitFor();
+    assert.equal(await field(dialog, label + " detail").locator("strong").innerText(), "검토");
     assert.equal(await page.locator("[data-display-probe]").count(), 0);
     assert.equal(await dialog.getByText("Keep private", { exact: true }).count(), 0);
     await page.keyboard.press("Escape");
@@ -301,14 +307,32 @@ async function checkDisplay(page, { url, plan }) {
   assert.equal(await status.evaluate((badge) => getComputedStyle(badge).backgroundColor), "rgb(228, 238, 245)");
   await field(card, "Goal (설계 방향)").getByText("입구의 동선과 개구부를 검토한다.", { exact: true }).waitFor();
   await field(card, "Feedback").getByText("새 입구 검토", { exact: true }).waitFor();
+  const grounding = field(card, "Grounding (현황)");
+  await grounding.getByRole("heading", { name: "진입 동선" }).waitFor();
+  assert.equal(await grounding.locator("strong").innerText(), "기존 입구");
+  assert.equal(await grounding.locator("p").first().innerText(), "기존 입구 폭 1200mm\n1F~2F YM5~YM7");
+  assert.equal(await grounding.locator("ol ul code").innerText(), "A-101");
+  assert.equal(await grounding.locator("blockquote").innerText(), "보행 축 유지");
+  await grounding.getByRole("columnheader", { name: "위치" }).waitFor();
+  assert.equal(await grounding.getByRole("cell", { name: "1.2m" }).count(), 1);
+  const link = grounding.getByRole("link", { name: "도면 검토" });
+  assert.equal(await link.getAttribute("href"), "https://example.com/review");
+  assert.equal(await link.getAttribute("rel"), "noopener noreferrer");
+  const rationale = field(card, "Design Rationale");
+  assert.equal(await rationale.locator("a, img").count(), 0);
+  assert.equal(await rationale.locator("pre code").textContent(), "**원문**\n");
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  if (process.env.DASHBOARD_SCREENSHOTS) {
+    await grounding.screenshot({ path: path.join(repo, "data", "markdown-" + page.viewportSize().width + ".png") });
+  }
   await card.locator("summary").filter({ hasText: "Plan 상세" }).click();
   await field(card, "plan_evidence").getByText("Live plan only", { exact: true }).waitFor();
-  await versionEvidence.getByRole("listitem").getByText("Live version only", { exact: true }).waitFor();
+  await versionEvidence.locator("li strong", { hasText: "Live version only" }).waitFor();
   const versionPicker = card.getByRole("combobox", { name: "조회할 버전" });
   assert.equal(await versionPicker.locator("option:checked").textContent(), "Ver 2 · 현재");
   await versionPicker.selectOption("1");
   await field(card, "Feedback").getByText("기존 입구 검토", { exact: true }).waitFor();
-  await versionEvidence.getByRole("listitem").getByText("Saved version only", { exact: true }).waitFor();
+  await versionEvidence.locator("li strong", { hasText: "Saved version only" }).waitFor();
   assert.equal(await card.getByText("Live plan only", { exact: true }).count(), 0);
   assert.deepEqual(errors, []);
 }

@@ -705,7 +705,52 @@ h1 {
 .stored-value dd {
   margin: 3px 0 8px 12px;
 }
-.stored-value a {
+.markdown {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  line-height: 1.75;
+  overflow: auto;
+}
+.stored-value .markdown { max-height: 340px; }
+.markdown :is(p, ul, ol, blockquote, table, pre) { margin: 0.65em 0; }
+.markdown :is(h1, h2, h3, h4, h5, h6) {
+  color: var(--green);
+  font-size: 1.08em;
+  font-weight: 700;
+  line-height: 1.5;
+  margin: 1.1em 0 0.45em;
+  letter-spacing: normal;
+}
+.markdown h1 { font-size: 1.35em; }
+.markdown h2 { font-size: 1.2em; }
+.markdown :is(ol, ul) { padding-left: 1.8em; }
+.markdown li + li { margin-top: 0.3em; }
+.markdown li::marker { color: var(--green); font-weight: 600; }
+.markdown em { font-synthesis: style; }
+.markdown blockquote {
+  border-left: 3px solid #aec5a7;
+  padding: 0.35em 0.9em;
+  background: #f5f8f2;
+}
+.markdown hr { border: none; border-top: 1px solid var(--line); }
+.markdown code {
+  font-family: Consolas, "Malgun Gothic", monospace;
+  padding: 0.1em 0.3em;
+  background: var(--pale);
+  border-radius: 4px;
+}
+.markdown pre { padding: 0.7em; background: var(--pale); border-radius: 5px; max-height: none; }
+.markdown pre code { padding: 0; }
+.markdown table :is(th, td) {
+  padding: 0.35em 0.65em;
+  min-width: 4em;
+  white-space: normal;
+  border: 1px solid var(--line);
+}
+.markdown > :first-child, .markdown blockquote > :first-child { margin-top: 0; }
+.markdown > :last-child, .markdown blockquote > :last-child { margin-bottom: 0; }
+.markdown a {
   color: var(--green);
   overflow-wrap: anywhere;
 }
@@ -809,7 +854,7 @@ td:first-child {
     min-width: 15rem;
   }
 }
-tbody tr:last-child td {
+.table-scroll > table > tbody > tr:last-child > td {
   border-bottom: 0;
 }
 tbody tr:hover {
@@ -1230,56 +1275,52 @@ pre {
     border: 0;
     background: transparent;
   }
-  table,
-  tbody,
-  tbody tr {
+  .table-scroll > table,
+  .table-scroll > table > tbody,
+  .table-scroll > table > tbody > tr {
     display: block;
     width: 100%;
   }
-  thead {
+  .table-scroll > table > thead {
     position: absolute;
     width: 1px;
     height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
   }
-  tbody tr {
+  .table-scroll > table > tbody > tr {
     border: 1px solid var(--line);
     border-radius: 8px;
     background: white;
     margin-bottom: 12px;
   }
-  td,
-  td:first-child {
+  .table-scroll > table > tbody > tr > td {
     min-width: 0;
     max-width: none;
     width: 100%;
     padding: 10px 12px;
-  }
-  td {
     display: grid;
     grid-template-columns: minmax(74px, 20%) minmax(0, 1fr);
     gap: 10px;
   }
-  td::before {
+  .table-scroll > table > tbody > tr > td::before {
     content: attr(data-label);
     font-size: 10px;
     color: var(--muted);
   }
-  td:first-child {
+  .table-scroll > table > tbody > tr > td:first-child {
     display: block;
     background: var(--pale);
     border-radius: 8px 8px 0 0;
     font-weight: 600;
   }
-  td:first-child::before {
+  .table-scroll > table > tbody > tr > td:first-child::before {
     display: none;
   }
-  tbody tr:last-child td {
+  .table-scroll > table > tbody > tr:last-child > td {
     border-bottom: 1px solid #e5ecdf;
   }
-  td:last-child,
-  tbody tr:last-child td:last-child {
+  .table-scroll > table > tbody > tr > td:last-child {
     border-bottom: 0;
   }
   .pagination,

@@ -128,6 +128,13 @@ window.DomainExplorer = class {
       ? JSON.stringify(value, null, 2)
       : String(value);
   }
+  markdown(text, renderText) {
+    // A server started before the Markdown assets were added can still serve this file.
+    if (window.markdownit && window.renderMarkdown) return window.renderMarkdown(text, renderText);
+    const plain = this.node("pre");
+    plain.append(renderText ? renderText(text) : text);
+    return plain;
+  }
   storedValue(original, format = "value", fieldKey = "") {
     const box = this.node("div", undefined, "stored-value");
     let value = original;
@@ -177,12 +184,12 @@ window.DomainExplorer = class {
       } else {
         const text = String(entry),
           trimmed = text.trim(),
-          artifactPath = trimmed.replace(/^(?:file|파일)\s*:\s*/i, "").trim().replace(/^"(.+)"$/, "$1"),
-          pre = this.node("pre");
+          artifactPath = trimmed.replace(/^(?:file|파일)\s*:\s*/i, "").trim().replace(/^"(.+)"$/, "$1");
         const isLocalArtifactPath =
           artifactPath.length > 0 &&
           !/^https?:\/\//i.test(artifactPath) &&
           !/[\r\n]/.test(artifactPath) &&
+          !/^(?:[-+*]|\d+[.)]|#{1,6}|>)\s|^(?:\*\*|`)/.test(trimmed) &&
           (/^[A-Za-z]:[\\/]/.test(artifactPath) ||
             /^\.almond[\\/]/.test(artifactPath) ||
             /^produced[\\/]/.test(artifactPath) ||
@@ -192,27 +199,10 @@ window.DomainExplorer = class {
             /\.(pdf|png|jpe?g|webp|svg|md|txt|csv|json|3dm|dwg|dxf)$/i.test(artifactPath));
         if (isLocalArtifactPath) {
           parent.append(this.artifactButton(artifactPath, trimmed));
+        } else if (/(?:^|_)(?:id|ids|name|names|at)(?:_json)?$/.test(fieldKey) && !/[\r\n]/.test(text)) {
+          parent.append(this.node("pre", text));
         } else {
-          let end = 0;
-          const links = /^https?:\/\/\S+$/.test(text)
-            ? [{ 0: text, index: 0 }]
-            : text.matchAll(/https?:\/\/[^\s<>"]+/g);
-          for (const match of links) {
-            pre.append(document.createTextNode(text.slice(end, match.index)));
-            try {
-              new URL(match[0]);
-              const link = this.node("a", match[0]);
-              link.href = match[0];
-              link.target = "_blank";
-              link.rel = "noopener noreferrer";
-              pre.append(link);
-            } catch {
-              pre.append(document.createTextNode(match[0]));
-            }
-            end = match.index + match[0].length;
-          }
-          pre.append(document.createTextNode(text.slice(end)));
-          parent.append(pre);
+          parent.append(this.markdown(text));
         }
       }
     }
@@ -448,8 +438,9 @@ window.DomainExplorer = class {
       note: "작업 메모", last_pdf_path: "최근 제출 PDF", plan_title: "Plan 이름",
       version_no: "회차", status: "상태", project_slug: "프로젝트", updated_at: "갱신 시각",
     }));
+    const richText = (text, file) => this.markdown(text, part => linkText(part, file));
     const fields = (entry, file = "", depth = 0) => {
-      if (typeof entry === "string" && entry) return linkText(entry, file);
+      if (typeof entry === "string" && entry) return richText(entry, file);
       if (!entry || typeof entry !== "object" || depth > 12 || !Object.keys(entry).length)
         return this.node("span", this.plain(entry));
       const box = this.node("dl", undefined, "status-fields");
@@ -483,7 +474,7 @@ window.DomainExplorer = class {
           if (!lines.length) continue;
           const box = this.node("div", undefined, "progress-" + role);
           box.append(this.node("strong", label));
-          for (const line of lines) box.append(linkText(line, file));
+          for (const line of lines) box.append(richText(line, file));
           pair.append(box);
         }
         if (pair.childElementCount) history.append(pair);
@@ -1320,8 +1311,9 @@ window.DomainExplorer = class {
         return this.node("span", this.plain(value?.join(" · ")));
       case "json":
       case "value":
-        return this.storedValue(value, spec.format);
+        return this.storedValue(value, spec.format, spec.key);
       default:
+        if (typeof value === "string" && value) return this.markdown(value);
         return this.node("span", this.plain(value));
     }
   }

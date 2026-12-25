@@ -134,9 +134,9 @@ if __name__ == "__main__":
                  "plan_title": "안뜰 작업", "status": "AGY_RUNNING", "note": "안뜰 메모"},
         "hall": {"rhino_file": "C:/modeling/Lobby.3dm", "plan_id": plan,
                  "last_pdf_path": ".almond/produced/로비_01.pdf",
-                 "status": "SUBMITTED", "version_no": 2, "note": "로비 메모",
+                 "status": "SUBMITTED", "version_no": 2, "note": f"**로비 메모**\n{plan}",
                  "progress": [
-                     {"wrapper": ["입구 검토 지시", "도면 전달"], "cli": ["폭 확인", "높이 미확인"]},
+                     {"wrapper": ["**입구 검토 지시**", "도면 전달"], "cli": ["폭 확인", "높이 미확인"]},
                      {"wrapper": ["높이 재검토 지시"], "cli": []},
                  ]},
     }}), encoding="utf8")

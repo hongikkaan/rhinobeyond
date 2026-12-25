@@ -274,6 +274,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
         if request.path == "/":
             return self._index()
         assets = {"/app.js": ("app.js", "text/javascript; charset=utf-8"),
+                  "/vendor/markdown-it.min.js": ("vendor/markdown-it.min.js", "text/javascript; charset=utf-8"),
+                  "/markdown.js": ("markdown.js", "text/javascript; charset=utf-8"),
                   "/domain.js": ("domain.js", "text/javascript; charset=utf-8"),
                   "/style.css": ("style.css", "text/css; charset=utf-8")}
         if request.path == "/favicon.ico":

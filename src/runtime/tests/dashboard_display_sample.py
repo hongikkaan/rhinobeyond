@@ -16,6 +16,20 @@ LIST_FIXTURES = (
     ("phases", "generation_phases", "Phase evidence", "기본 설계"),
 )
 LITERAL = '<b data-display-probe>literal</b>'
+GROUNDING = """## 진입 동선
+
+**기존 입구** 폭 1200mm
+1F~2F YM5~YM7
+
+1. 북측 개구부 검토
+   - `A-101` 확인
+2. [도면 검토](https://example.com/review)
+
+> 보행 축 유지
+
+| 위치 | 폭 |
+| --- | --- |
+| 북측 | 1.2m |"""
 
 
 def _display_sample(path, plan, scene):
@@ -29,7 +43,7 @@ def _display_sample(path, plan, scene):
             name_key = "file_name" if view == "files" else "name"
             db.execute(f"ALTER TABLE {table} ADD COLUMN evidence TEXT")
             db.execute(f"ALTER TABLE {table} ADD COLUMN private_marker TEXT DEFAULT 'Keep private'")
-            db.execute(f"UPDATE {table} SET evidence=? WHERE {name_key}=?", (LITERAL, name))
+            db.execute(f"UPDATE {table} SET evidence=? WHERE {name_key}=?", (f"**검토**\n\n{LITERAL}", name))
             VIEWS[view]["columns"].append(item("evidence", label, stored=True))
             VIEWS[view]["detail"].append(item("evidence", label + " detail"))
         db.execute("ALTER TABLE generation_plans ADD COLUMN plan_evidence TEXT")
@@ -37,12 +51,13 @@ def _display_sample(path, plan, scene):
         db.execute("ALTER TABLE plan_versions ADD COLUMN version_evidence TEXT")
         db.execute("ALTER TABLE plan_versions ADD COLUMN private_marker TEXT DEFAULT 'Keep private'")
         db.execute(
-            "UPDATE plan_versions SET version_evidence=? WHERE plan_id=? AND version_no=2",
-            (json.dumps(["Live version only"]), plan),
+            "UPDATE plan_versions SET grounding=?, design_rationale=?, version_evidence=? WHERE plan_id=? AND version_no=2",
+            (GROUNDING, '[차단](javascript:void(0)) ![사진](https://example.com/photo.jpg)\n\n'
+             '```\n**원문**\n```', json.dumps(["**Live version only**"]), plan),
         )
         db.execute(
             """UPDATE plan_revisions
-               SET snapshot_json=json_set(snapshot_json, '$.version_evidence', json('["Saved version only"]'),
+               SET snapshot_json=json_set(snapshot_json, '$.version_evidence', json('["**Saved version only**"]'),
                                         '$.private_marker', 'Keep private')
                WHERE plan_id=? AND version_no=1""",
             (plan,),
