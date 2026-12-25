@@ -1,6 +1,7 @@
 """One bound Almond process, launched only by the shared external MCP host.
 
-The filename, environment keys and attachment=cos are native compatibility IDs.
+The stored attachment=cos value is a compatibility tag shared by both external routes;
+it does not identify the CoS application.
 """
 from __future__ import annotations
 
@@ -13,7 +14,7 @@ from runtime import ENGINE, WORKER_STATE_TOOL, catalog_identity, check_contract,
 from winpipe import process_identity
 
 
-def validate_cos_binding(entry, args, binding, locations):
+def validate_external_binding(entry, args, binding, locations):
     """Validate after acquiring this generation's MCP lease, before Almond import."""
     current, _ = entry.read_binding(args.session, args.token)
     if (current != binding or current.get("attachment") != "cos"
@@ -21,7 +22,7 @@ def validate_cos_binding(entry, args, binding, locations):
         raise RuntimeError("External binding changed while the worker was acquiring its lease.")
 
 
-async def configure_cos(mcp, args, binding, locations, runtime, catalog):
+async def configure_external_worker(mcp, args, binding, locations, runtime, catalog):
     """Use engine extension hooks and the public runtime's completion receipt."""
     if binding.get("attachment") != "cos" or binding.get("storage_protocol") != 2:
         raise RuntimeError("This entry point requires a protocol-2 external binding (attachment=cos).")
@@ -42,19 +43,19 @@ def main() -> int:
     parser.add_argument("--port", type=int, required=True)
     parser.add_argument("--connection-id", required=True)
     args = parser.parse_args()
-    token = os.environ.pop("ALMONDCOS_SESSION_TOKEN")
+    token = os.environ.pop("ALMONDRHINO_SESSION_TOKEN")
     catalog = load_catalog()
-    if os.environ.pop("ALMONDCOS_CATALOG_ID", None) != catalog_identity(catalog):
+    if os.environ.pop("ALMONDRHINO_CATALOG_ID", None) != catalog_identity(catalog):
         raise RuntimeError("Worker source/schema differs from its client snapshot. Start a new client session before connecting.")
     check_contract(catalog)
     sys.path.insert(0, str(ENGINE))
     import mcp_server as entry
 
     def validate(original_args, binding, locations):
-        validate_cos_binding(entry, original_args, binding, locations)
+        validate_external_binding(entry, original_args, binding, locations)
 
     async def configure(mcp, original_args, binding, locations, runtime):
-        await configure_cos(mcp, original_args, binding, locations, runtime, catalog)
+        await configure_external_worker(mcp, original_args, binding, locations, runtime, catalog)
 
     return entry.main(["--session", args.session, "--token", token, "--port", str(args.port),
                        "--expected-version", catalog["packages"]["almond-mcp"]],
