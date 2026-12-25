@@ -49,7 +49,8 @@ New-Item -ItemType Directory -Path $web -Force | Out-Null
 $vendor=Join-Path $terminal 'licenses'
 New-Item -ItemType Directory -Path $vendor -Force | Out-Null
 foreach($p in @(@{name='xterm';version='5.5.0';files=@{'lib/xterm.js'='xterm.js';'css/xterm.css'='xterm.css'}},
-                @{name='addon-fit';version='0.10.0';files=@{'lib/addon-fit.js'='addon-fit.js'}})) {
+                @{name='addon-fit';version='0.10.0';files=@{'lib/addon-fit.js'='addon-fit.js'}},
+                @{name='addon-image';version='0.8.0';files=@{'lib/addon-image.js'='addon-image.js'}})) {
     if((Test-Path -LiteralPath (Join-Path $web ($p.name+'.js'))) -and
        (Test-Path -LiteralPath (Join-Path $vendor ($p.name+'-LICENSE.txt')))) {continue}
     $meta=Invoke-RestMethod ("https://registry.npmjs.org/@xterm/"+$p.name+'/'+$p.version)

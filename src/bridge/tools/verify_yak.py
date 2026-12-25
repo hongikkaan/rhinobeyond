@@ -14,7 +14,7 @@ RUNTIME = {"RhinoAlmondBridge.rhp", "Almond.Engine.dll", "Microsoft.CodeAnalysis
            "Microsoft.CodeAnalysis.dll", "Newtonsoft.Json.dll", "Porta.Pty.dll",
            "Vanara.Core.dll", "Vanara.PInvoke.Kernel32.dll", "Vanara.PInvoke.Shared.dll"}
 RUNTIME_METADATA = {"RhinoAlmondBridge.deps.json", "RhinoAlmondBridge.runtimeconfig.json"}
-TERMINAL_LICENSES = {f"licenses/{name}-LICENSE.txt" for name in ("Porta.Pty", "Vanara", "addon-fit", "xterm")}
+TERMINAL_LICENSES = {f"licenses/{name}-LICENSE.txt" for name in ("Porta.Pty", "Vanara", "addon-fit", "addon-image", "xterm")}
 
 
 def verify(path, rhino_sdk_version=None):

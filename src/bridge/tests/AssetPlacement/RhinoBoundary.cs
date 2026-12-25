@@ -1,6 +1,21 @@
+using Rhino.Display;
 using Rhino.DocObjects;
 using Rhino.FileIO;
 using Rhino.Geometry;
+
+namespace Rhino.Display
+{
+    [Flags]
+    internal enum ViewTypeFilter { Model = 1, Page = 2 }
+
+    internal class RhinoView(Viewport mainViewport)
+    {
+        internal Viewport MainViewport { get; } = mainViewport;
+        internal Viewport ActiveViewport { get; } = new(Guid.NewGuid());
+    }
+
+    internal sealed class RhinoPageView(Viewport mainViewport) : RhinoView(mainViewport);
+}
 
 namespace Rhino
 {
@@ -35,7 +50,7 @@ namespace Rhino
             File.Settings.PageUnitSystem = pageUnits;
             Layer = File.AllLayers.AddLayer("Assets", System.Drawing.Color.Black);
             InstanceDefinitions = new(File);
-            Objects = new(File, InstanceDefinitions);
+            Objects = new(File, InstanceDefinitions, Views);
         }
 
         internal bool Import(string _)
@@ -60,23 +75,31 @@ namespace Rhino
     internal static class RhinoApp
     {
         internal static bool RunScript(string _, bool __) => throw new InvalidOperationException("Used global import.");
+        internal static void WriteLine(string _) { }
     }
 
     internal sealed class ViewTable
     {
-        internal Page Target { get; } = new(new(Guid.NewGuid()));
-        internal Page OtherPage { get; } = new(new(Guid.NewGuid()));
-        internal Page[] GetPageViews() => [Target, OtherPage];
+        internal RhinoView Model { get; } = new(new(Guid.NewGuid()));
+        internal RhinoPageView Target { get; } = new(new(Guid.NewGuid()));
+        internal RhinoPageView OtherPage { get; } = new(new(Guid.NewGuid()));
+        internal RhinoView ActiveView { get; set; }
+        internal ViewTable() => ActiveView = Model;
+        internal RhinoPageView[] GetPageViews() => [Target, OtherPage];
+        internal RhinoView[] GetStandardRhinoViews() => [Model];
+        internal RhinoView[] GetViewList(ViewTypeFilter filter)
+        {
+            var views = new List<RhinoView>();
+            if (filter.HasFlag(ViewTypeFilter.Model)) views.Add(Model);
+            if (filter.HasFlag(ViewTypeFilter.Page)) { views.Add(Target); views.Add(OtherPage); }
+            return views.ToArray();
+        }
         internal void Redraw() { }
     }
 
-    internal record Page(Viewport MainViewport)
-    {
-        internal Viewport ActiveViewport { get; } = new(Guid.NewGuid());
-    }
     internal record Viewport(Guid Id);
 
-    internal sealed class ObjectTable(File3dm file, DefinitionTable definitions) : IEnumerable<RhinoObject>
+    internal sealed class ObjectTable(File3dm file, DefinitionTable definitions, ViewTable views) : IEnumerable<RhinoObject>
     {
         internal bool DropDestination { get; set; }
         public IEnumerator<RhinoObject> GetEnumerator() => GetObjectList(null).GetEnumerator();
@@ -90,6 +113,12 @@ namespace Rhino
                 attr = attr.Duplicate();
                 attr.Space = ActiveSpace.ModelSpace;
                 attr.ViewportId = Guid.Empty;
+            }
+            else if (views.ActiveView is RhinoPageView activePage)
+            {
+                attr = attr.Duplicate();
+                attr.Space = ActiveSpace.PageSpace;
+                attr.ViewportId = activePage.MainViewport.Id;
             }
             return file.Objects.AddInstanceObject(definitions[index].FileIndex, transform, attr);
         }
@@ -199,6 +228,10 @@ namespace RhinoAlmondBridge
     internal static class DocumentLayers
     {
         internal static int Ensure(Rhino.RhinoDoc doc, string _) => doc.Layer;
+    }
+    internal static class RenderDialogGuard
+    {
+        internal static void SuppressMissingSupportPrompts() { }
     }
 }
 

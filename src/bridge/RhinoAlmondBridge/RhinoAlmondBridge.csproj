@@ -50,6 +50,7 @@
     <EmbeddedResource Include="../../runtime/RhinoTerminal/src/web/xterm.js" LogicalName="RhinoTerminal.xterm.js" />
     <EmbeddedResource Include="../../runtime/RhinoTerminal/src/web/xterm.css" LogicalName="RhinoTerminal.xterm.css" />
     <EmbeddedResource Include="../../runtime/RhinoTerminal/src/web/addon-fit.js" LogicalName="RhinoTerminal.addon-fit.js" />
+    <EmbeddedResource Include="../../runtime/RhinoTerminal/src/web/addon-image.js" LogicalName="RhinoTerminal.addon-image.js" />
   </ItemGroup>
 
   <ItemGroup>

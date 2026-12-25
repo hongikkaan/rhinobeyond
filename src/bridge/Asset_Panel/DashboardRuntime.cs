@@ -81,10 +81,7 @@ internal sealed class DashboardRuntime : IDisposable
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(shutdown.Token);
             deadline.CancelAfter(TimeSpan.FromSeconds(20));
             string url = await own.ReadAddressAsync(deadline.Token).ConfigureAwait(false);
-            if (!Uri.TryCreate(url, UriKind.Absolute, out var parsed) || parsed.Scheme != "http" ||
-                parsed.Host != "127.0.0.1" || parsed.Port < 1 || parsed.Port > 65535 ||
-                parsed.AbsolutePath != "/" || parsed.Query.Length != 0 || parsed.UserInfo.Length != 0 ||
-                !Regex.IsMatch(parsed.Fragment, "^#[A-Za-z0-9_-]{32,128}$"))
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var parsed) || !IsValidDashboardUri(parsed))
                 throw new InvalidDataException("Dashboard가 유효한 로컬 주소를 반환하지 않았습니다.");
             lock (gate)
             {
@@ -103,6 +100,23 @@ internal sealed class DashboardRuntime : IDisposable
             }
             throw;
         }
+    }
+
+    internal static bool IsValidDashboardUri(Uri? parsed) =>
+        parsed != null && parsed.Scheme == "http" &&
+        parsed.Host == "127.0.0.1" && parsed.Port >= 1 && parsed.Port <= 65535 &&
+        parsed.AbsolutePath == "/" && parsed.UserInfo.Length == 0 &&
+        (parsed.Query.Length == 0 || Regex.IsMatch(parsed.Query, @"^\?file=[^&=]+$")) &&
+        Regex.IsMatch(parsed.Fragment, "^#[A-Za-z0-9_-]{32,128}$");
+
+    internal static Uri WithDocumentFile(Uri baseAddress, string? fileName)
+    {
+        string basePart = baseAddress.GetLeftPart(UriPartial.Path);
+        string query = string.IsNullOrWhiteSpace(fileName) ? string.Empty : "?file=" + Uri.EscapeDataString(fileName);
+        if (!Uri.TryCreate(basePart + query + baseAddress.Fragment, UriKind.Absolute, out var result) ||
+            !IsValidDashboardUri(result))
+            throw new InvalidDataException("Dashboard가 유효한 로컬 주소를 생성하지 못했습니다.");
+        return result;
     }
 
     internal bool AllowsNavigation(Uri target)

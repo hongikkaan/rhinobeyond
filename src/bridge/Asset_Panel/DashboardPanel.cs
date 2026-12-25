@@ -130,12 +130,14 @@ public sealed class AlmondDashboardPanel : Panel, Rhino.UI.IPanel
         {
             var url = await own.StartAsync();
             if (disposed || version != request || !ReferenceEquals(documents?.Runtime, own)) return;
+            var targetUrl = DashboardRuntime.WithDocumentFile(url, documents?.Context?.DocumentFileName);
             // Showing the same panel must not reset its filters or expanded Steps.
-            if (loadedAddress != url || web.Url == null || !own.AllowsNavigation(web.Url))
+            if (!string.Equals(loadedAddress?.AbsoluteUri, targetUrl.AbsoluteUri, StringComparison.Ordinal) ||
+                web.Url == null || !own.AllowsNavigation(web.Url))
             {
                 ShowStatus(Starting);
-                loadedAddress = url;
-                web.Url = url;
+                loadedAddress = targetUrl;
+                web.Url = targetUrl;
             }
         }
         catch (Exception ex)

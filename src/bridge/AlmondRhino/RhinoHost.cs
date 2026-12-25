@@ -130,13 +130,15 @@ internal sealed class RhinoHost : IDisposable
     string State => binding == null ? "available" : busy ? "unconfirmed_or_running" : invalid ? "cleanup_pending" : "connected";
 
     internal string StatusText() => binding == null
-        ? "Almond 연결 준비됨. Codex의 beyond에서 connect_01-list_up tool → connect_02-session tool로 저장된 현재 문서를 선택하세요."
-        : "Almond " + binding["label"] + " · " + Path.GetFileName((string)binding["model_path"]!) +
+        ? "RhinoBeyond 연결 준비됨. connect_01-list_up tool → connect_02-session tool로 저장된 현재 문서를 선택하세요."
+        : "RhinoBeyond " + binding["label"] + " · " + Path.GetFileName((string)binding["model_path"]!) +
           (busy ? " · 요청 처리 중 또는 결과 확인 필요" : invalid ? " · 연결 정리 대기" : " · 연결됨");
 
     object Describe()
     {
         CheckDocument();
+        // Background Rhino windows can skip RhinoApp.Idle; clear exited/invalid sessions on demand.
+        if (invalid && !busy) Release();
         var doc = RhinoDoc.ActiveDoc;
         bool saved = doc != null && !string.IsNullOrWhiteSpace(doc.Path) && File.Exists(doc.Path);
         return new { host_id = hostId, pid, process_start_ticks = startTicks,
@@ -149,7 +151,7 @@ internal sealed class RhinoHost : IDisposable
     void Own(JsonElement request)
     {
         if (binding == null || Text(request, "session_token") != (string)binding["token"]!)
-            throw new InvalidOperationException("다른 연결이거나 종료된 Almond 연결입니다.");
+            throw new InvalidOperationException("다른 연결이거나 종료된 RhinoBeyond 연결입니다.");
     }
 
     object Handle(JsonElement request)
@@ -386,7 +388,7 @@ internal sealed class RhinoHost : IDisposable
         if (notifyDisconnect)
         {
             notifyDisconnect = false;
-            RhinoApp.WriteLine("Almond 연결 해제를 완료했습니다. Rhino와 작업 파일은 유지됩니다.");
+            RhinoApp.WriteLine("RhinoBeyond 연결 해제를 완료했습니다. Rhino와 작업 파일은 유지됩니다.");
         }
         return true;
     }
@@ -402,14 +404,14 @@ internal sealed class RhinoHost : IDisposable
 
     internal string DisconnectFromRhino()
     {
-        if (binding == null) return "Almond 연결이 없습니다.";
+        if (binding == null) return "RhinoBeyond 연결이 없습니다.";
         notifyDisconnect = false;
         Invalidate("Rhino에서 MCP 연결 해제 요청");
-        if (Release()) return "Almond 연결을 해제했습니다. Rhino와 작업 파일은 유지됩니다.";
+        if (Release()) return "RhinoBeyond 연결을 해제했습니다. Rhino와 작업 파일은 유지됩니다.";
         notifyDisconnect = true;
         return busy
-            ? "Almond 연결 해제를 요청했습니다. 처리 중인 작업의 완료를 확인한 뒤 자동으로 정리합니다. 완료 여부가 불확실하면 잠금을 유지합니다."
-            : "Almond 연결 해제를 요청했습니다. 연결한 클라이언트가 worker와 점유를 자동으로 정리합니다. 완료 안내를 기다리세요.";
+            ? "RhinoBeyond 연결 해제를 요청했습니다. 처리 중인 작업의 완료를 확인한 뒤 자동으로 정리합니다. 완료 여부가 불확실하면 잠금을 유지합니다."
+            : "RhinoBeyond 연결 해제를 요청했습니다. 연결한 클라이언트가 worker와 점유를 자동으로 정리합니다. 완료 안내를 기다리세요.";
     }
 
     public void Dispose()

@@ -101,7 +101,7 @@ IN THE SOFTWARE.
 
 ## Terminal dependencies — distributed with the RHP
 
-xterm.js, addon-fit, Porta.Pty and Vanara retain their original MIT notices in
+xterm.js, addon-fit, addon-image, Porta.Pty and Vanara retain their original MIT notices in
 `src/runtime/RhinoTerminal/licenses/`, copied into `licenses/` beside the RHP.
 
 ## Python dependencies — installed, not vendored
@@ -121,7 +121,9 @@ dependencies with their own notices; they are not relicensed as Almond code.
 
 Dense mesh drafting also uses Pillow (MIT-CMU) and ContourPy (BSD-3-Clause),
 installed with their own licence notices, to convert bounded projection masks
-into explicit vector contours.
+into explicit vector contours. Local PDF sheet zoom inspection uses
+pypdfium2 (Apache-2.0 / BSD-3-Clause), installed as a PyPI dependency with its
+own licence notices.
 
 ## Browser model viewer
 
@@ -131,3 +133,9 @@ License 2.0. Its original licence and package integrity record are included in
 `src/bridge/Asset_Panel/web/vendor/`. The distribution bundle retains embedded
 third-party notices. Full component licence texts and their retrieval records
 are also included in `THIRD-PARTY-LICENSES.txt` and `version.json` there.
+
+## RhinoCode scripting reference
+
+Reference sections in `src/mcp/script/RHINOCODE-INSTRUCTIONS.md` include
+condensed material adapted from `awesome-copilot/skills/rhino3d-scripts`
+(MIT License, Copyright GitHub, Inc.).

@@ -4,9 +4,9 @@ function Get-RuntimeRegistration([string]$Repo) {
     $definitions = @(
         @{ Name = 'RhinoAlmondBridge'; Guid = 'c337dbb8-394a-4593-9c2b-a3d7cfc91893'; Mode = 1
            Commands = @{}; Retired = @('AlmondMCPStart', 'AlmondMCPStop', 'AlmondMCPStatus') },
-        @{ Name = 'AlmondRhino'; Guid = '39eb74f6-8283-4e43-bf26-f0106d891b75'; Mode = 2
-           Commands = @{ almondconnect = '2;almondconnect'; almonddisconnect = '2;almonddisconnect' }
-           Retired = @('AlmondCOS', 'AlmondCOSDisconnect') }
+        @{ Name = 'AlmondRhino'; Guid = '39eb74f6-8283-4e43-bf26-f0106d891b75'; Mode = 1
+           Commands = @{ almonddisconnect = '2;almonddisconnect' }
+           Retired = @('almondconnect', 'AlmondCOS', 'AlmondCOSDisconnect') }
     )
     foreach ($entry in $definitions) {
         $entry.File = Join-Path $Repo "src/rhp/$($entry.Name)/plugin-runtime/$($entry.Name).rhp"

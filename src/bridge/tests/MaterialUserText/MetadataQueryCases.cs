@@ -65,8 +65,10 @@ internal static class MetadataQueryCases
         CheckText("""{"include":[{"key":"construction_reference"}]}""", ids[1], ids[2], ids[3], ids[4], ids[5]);
         CheckText("""{"include":[{"key":"construction_reference"},{"key":"construction_detail"}],"include_mode":"all"}""", ids[2], ids[3]);
         CheckText("""{"include":[{"key":"construction_reference"},{"key":"unknown"}],"include_mode":"any"}""", ids[1], ids[2], ids[3], ids[4], ids[5]);
+        CheckText("""{"include":[{"key":"construction_reference"}],"include_mode":"all"}""", ids[1], ids[2], ids[3], ids[4], ids[5]);
         CheckText("""{"exclude":[{"key":"construction_reference"},{"key":"construction_detail"}],"exclude_mode":"all"}""", ids[0], ids[1], ids[4], ids[5]);
         CheckText("""{"exclude":[{"key":"construction_reference"},{"key":"construction_detail"}],"exclude_mode":"any"}""", ids[0]);
+        CheckText("""{"exclude":[{"key":"construction_reference"}],"exclude_mode":"any"}""", ids[0]);
         CheckText("""[{"key":"construction_reference","value_state":"missing"}]""", ids[0]);
         CheckText("""[{"key":"construction_reference","value_state":"blank"}]""", ids[1], ids[2], ids[4]);
         CheckText("""{"include":[{"key":"construction_reference","value_state":"populated"}]}""", ids[3], ids[5]);
@@ -82,7 +84,9 @@ internal static class MetadataQueryCases
         CheckDictionary("""{"include":[{"source":"attributes","key":"storey","any_of":[2]}]}""", ids[1], ids[2], ids[3]);
         CheckDictionary("""[{"source":"attributes","key":"storey","any_of":["2"]}]""");
         CheckDictionary("""{"include":[{"source":"attributes","key":"Floor"},{"source":"geometry","key":"Marker"}],"include_mode":"all"}""", ids[2], ids[3]);
+        CheckDictionary("""{"include":[{"source":"attributes","key":"Floor"}],"include_mode":"all"}""", ids[1], ids[2], ids[3]);
         CheckDictionary("""{"exclude":[{"source":"attributes","key":"Floor"},{"source":"geometry","key":"Floor"}],"exclude_mode":"any"}""", ids[4], ids[5]);
+        CheckDictionary("""{"exclude":[{"source":"attributes","key":"Floor"}],"exclude_mode":"any"}""", ids[0], ids[4], ids[5]);
 
         // The observation filter finds any member of a typed Floor array.
         var multiFloor = walls.Single(wall => wall.Id == ids[4]).Native;
@@ -103,5 +107,48 @@ internal static class MetadataQueryCases
                 throw new InvalidOperationException("Unexpected metadata matches for " + (text ?? dictionary));
             }
         }
+
+        CheckObjectTypeAliases();
+    }
+
+    private static void CheckObjectTypeAliases()
+    {
+        var doc = new Rhino.RhinoDoc();
+        var clipPlane = new RhinoObject(new ObjectAttributes(), new Point(Point3d.Origin)) { ObjectType = ObjectType.ClipPlane };
+        var block = new RhinoObject(new ObjectAttributes(), new Point(Point3d.Origin)) { ObjectType = ObjectType.InstanceReference };
+        var text = new RhinoObject(new ObjectAttributes(), new Point(Point3d.Origin)) { ObjectType = ObjectType.Annotation };
+        var brep = new RhinoObject(new ObjectAttributes(), new Point(Point3d.Origin)) { ObjectType = ObjectType.Brep };
+        var all = new[] { clipPlane, block, text, brep };
+
+        bool Matches(JObject filters, RhinoObject obj) =>
+            ObjectObservation.NamedFilters(doc, filters).All(pred => pred(obj));
+
+        var clipFilter = JObject.Parse("""{"object_type":{"include":["ClippingPlane"]}}""");
+        if (!Matches(clipFilter, clipPlane) || Matches(clipFilter, brep))
+            throw new InvalidOperationException("ClippingPlane alias did not match ObjectType.ClipPlane.");
+
+        var blockFilter = JObject.Parse("""{"object_type":{"include":["block"]}}""");
+        if (!Matches(blockFilter, block) || Matches(blockFilter, brep))
+            throw new InvalidOperationException("block alias did not match ObjectType.InstanceReference.");
+
+        var textFilter = JObject.Parse("""{"object_type":{"include":["TEXT"],"exclude":["Brep"]}}""");
+        if (!Matches(textFilter, text) || Matches(textFilter, brep))
+            throw new InvalidOperationException("Text alias did not match ObjectType.Annotation.");
+
+        if (!all.Where(o => Matches(JObject.Parse("""{"object_type":{"include":["ClipPlane","InstanceReference"]}}"""), o))
+            .SequenceEqual(new[] { clipPlane, block }))
+            throw new InvalidOperationException("Canonical ObjectType names stopped matching.");
+
+        bool rejected = false;
+        try
+        {
+            ObjectObservation.NamedFilters(doc, JObject.Parse("""{"object_type":{"include":["NotARealType"]}}"""));
+        }
+        catch (ArgumentException)
+        {
+            rejected = true;
+        }
+        if (!rejected)
+            throw new InvalidOperationException("Unknown filters.object_type was not rejected.");
     }
 }

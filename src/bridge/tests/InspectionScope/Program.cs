@@ -107,18 +107,42 @@ Require((string)definition["tiles"]?[0]?["error_code"] == "scope_unavailable" &&
 
 var unscoped = Capture(new JArray(new JObject { ["direction"] = "top" }));
 Require((string)unscoped["status"] == "success" && unscoped["image"] != null, "visible-document fallback");
-Console.WriteLine("PASS: detached mixed inspection, nested frame and ambiguous draw rejection");
+
+// Verify FitBitmapAspect preserves 1:1 pixel scale (no stretching) for both wide-into-square and tall-into-wide frustums.
+doc.Views.ActiveView.MainViewport.SetFrustumBounds(-3.0, 3.0, -1.0, 1.0);
+var wideToSquare = Capture(new JArray(new JObject { ["direction"] = "current" }), tileWidth: 128, tileHeight: 128);
+CheckFrustumAspect(wideToSquare, 128.0 / 100.0, expectedMinWidth: 6.0, expectedMinHeight: 2.0, "wide frustum into square tile");
+
+doc.Views.ActiveView.MainViewport.SetFrustumBounds(-0.6, 0.6, -1.0, 1.0);
+var tallToWide = Capture(new JArray(new JObject { ["direction"] = "current" }), tileWidth: 256, tileHeight: 128);
+CheckFrustumAspect(tallToWide, 256.0 / 100.0, expectedMinWidth: 1.2, expectedMinHeight: 2.0, "tall frustum into wide tile");
+
+Console.WriteLine("PASS: detached mixed inspection, nested frame, aspect preservation and ambiguous draw rejection");
 
 static JArray Ids(params RhinoObject[] objects) => new(objects.Select(obj => obj.Id.ToString()));
 
-JObject Capture(JArray views, JArray sharedIds = null, OccurrenceEvidence mode = OccurrenceEvidence.Available)
+JObject Capture(JArray views, JArray sharedIds = null, OccurrenceEvidence mode = OccurrenceEvidence.Available,
+    int tileWidth = 128, int tileHeight = 128)
 {
     DisplayPipeline.Ownership = mode;
     DisplayPipeline.Frames.Clear();
     var input = new JObject { ["type"] = "capture_rhino_inspection", ["expected_model_path"] = doc.Path,
-        ["views"] = views, ["width"] = 128, ["height"] = 128, ["columns"] = views.Count };
+        ["views"] = views, ["width"] = tileWidth, ["height"] = tileHeight, ["columns"] = views.Count };
     if (sharedIds != null) { input["object_ids"] = sharedIds; }
     return InspectionCapture.Handle(doc, input);
+}
+
+static void CheckFrustumAspect(JObject result, double expectedAspect, double expectedMinWidth, double expectedMinHeight, string label)
+{
+    Require((string)result["status"] == "success", $"{label}: {result}");
+    var frustum = (JArray)result["tiles"][0]["camera"]["frustum_bounds"];
+    double fw = (double)frustum[1] - (double)frustum[0];
+    double fh = (double)frustum[3] - (double)frustum[2];
+    double actualAspect = fw / fh;
+    Require(Math.Abs(actualAspect - expectedAspect) < 1e-6,
+        $"{label}: frustum aspect {actualAspect} != bitmap aspect {expectedAspect}");
+    Require(fw >= expectedMinWidth - 1e-6 && fh >= expectedMinHeight - 1e-6,
+        $"{label}: frustum shrank original framing ({fw}x{fh} < {expectedMinWidth}x{expectedMinHeight})");
 }
 
 static void CheckSheet(JObject result, int secondSpot, int excludedSpot)

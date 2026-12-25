@@ -93,6 +93,10 @@ namespace Rhino.Display
     sealed class RhinoViewport
     {
         readonly ViewportInfo projection = new();
+        public RhinoViewport()
+        {
+            projection.SetFrustum(-1, 1, -1, 1, 1, 100);
+        }
         public static implicit operator ViewportInfo(RhinoViewport viewport) => viewport.projection;
         public Guid Id { get; } = Guid.NewGuid();
         public Size Size { get; set; } = new(128, 100);
@@ -105,7 +109,15 @@ namespace Rhino.Display
         public bool IsTwoPointPerspectiveProjection => false;
         public DisplayModeDescription DisplayMode { get; set; } = new();
 
-        public bool SetViewProjection(ViewportInfo _, bool updateTarget) => true;
+        public void SetFrustumBounds(double left, double right, double bottom, double top, double near = 1, double far = 100) =>
+            projection.SetFrustum(left, right, bottom, top, near, far);
+
+        public bool SetViewProjection(ViewportInfo info, bool updateTarget)
+        {
+            if (info == null || !info.GetFrustum(out double l, out double r, out double b, out double t, out double n, out double f))
+                return false;
+            return projection.SetFrustum(l, r, b, t, n, f);
+        }
         public void ChangeToParallelProjection(bool updateTarget) { }
         public void SetCameraLocations(Point3d target, Point3d location) => (CameraTarget, CameraLocation) = (target, location);
         public bool ZoomBoundingBox(BoundingBox bounds)
@@ -114,11 +126,8 @@ namespace Rhino.Display
             return bounds.IsValid;
         }
 
-        public bool GetFrustum(out double left, out double right, out double bottom, out double top, out double near, out double far)
-        {
-            (left, right, bottom, top, near, far) = (-1, 1, -1, 1, 1, 100);
-            return true;
-        }
+        public bool GetFrustum(out double left, out double right, out double bottom, out double top, out double near, out double far) =>
+            projection.GetFrustum(out left, out right, out bottom, out top, out near, out far);
     }
 
     sealed class ModeAttributes(Guid id)

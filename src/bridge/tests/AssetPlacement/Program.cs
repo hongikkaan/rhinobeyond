@@ -60,6 +60,11 @@ var first = manager.Place(doc, Request(layout: target));
 var second = manager.Place(doc, Request("ModelSpace"));
 var otherPage = doc.Views.OtherPage.MainViewport.Id;
 var third = manager.Place(doc, Request(layout: otherPage.ToString()));
+doc.Views.ActiveView = doc.Views.Target;
+var modelFromPageTab = manager.Place(doc, Request("ModelSpace"));
+Require(modelFromPageTab.Status == "success" && modelFromPageTab.Space == "ModelSpace" && doc.Views.ActiveView == doc.Views.Target,
+    $"ModelSpace placement from active PageView failed or did not restore ActiveView: {modelFromPageTab.Message}");
+doc.Views.ActiveView = doc.Views.Model;
 Require(first.DefinitionCreated && !second.DefinitionCreated && !third.DefinitionCreated, "Block definition was not reused.");
 Require(first.BlockDefinition == second.BlockDefinition && second.BlockDefinition == third.BlockDefinition, "Definitions differ.");
 Require(doc.Imports == 1 && doc.Objects.FindId(doc.StagedId) == null, "Import must happen once and remove staging geometry.");
@@ -112,6 +117,7 @@ using (var saved = File3dm.Read(archive))
     CheckInstance(saved, first, ActiveSpace.PageSpace, Guid.Parse(target), placedDefinition.Id, 500);
     CheckSpan(saved, first, placedDefinition, 20);
     CheckInstance(saved, second, ActiveSpace.ModelSpace, Guid.Empty, placedDefinition.Id, 0.5);
+    CheckInstance(saved, modelFromPageTab, ActiveSpace.ModelSpace, Guid.Empty, placedDefinition.Id, 0.5);
     CheckInstance(saved, third, ActiveSpace.PageSpace, otherPage, placedDefinition.Id, 500);
     var modelDefinition = saved.AllInstanceDefinitions.Single(definition => definition.Name == model.BlockDefinition);
     CheckInstance(saved, model, ActiveSpace.ModelSpace, Guid.Empty, modelDefinition.Id, 0.0005);

@@ -47,8 +47,9 @@ namespace RhinoAlmondBridge
                 System.Drawing.SystemIcons.Application, Rhino.UI.PanelType.System);
 
             // The Engine consumes IBridgeProvider after plugin initialization.
+            RenderDialogGuard.SuppressMissingSupportPrompts();
             _server = new BridgeServer();
-            RhinoApp.WriteLine("Almond 준비됨. 외부 beyond 연결은 almondconnect, 터미널은 RhinoTerminal → On을 사용하세요.");
+            RhinoApp.WriteLine("RhinoBeyond 준비됨. 외부 beyond 연결은 Rhino 시작 시 자동 준비되며, 터미널은 RhinoTerminal → On을 사용하세요.");
 
             return LoadReturnCode.Success;
         }

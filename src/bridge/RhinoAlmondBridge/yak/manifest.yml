@@ -34,7 +34,7 @@ description: >
   from their original sources under the applicable terms.
 
   For AI workflows, configure the personal checkout's beyond connection in Codex,
-  run almondconnect in Rhino and select the saved document in the client.
+  open the saved document in Rhino (AlmondRhino loads automatically at startup) and select it in the client.
   Windows only; this .NET 8 build targets Rhino 8.34 and later Rhino 8 service releases.
 url: https://github.com/hongikkaan/almond-mcp
 keywords:

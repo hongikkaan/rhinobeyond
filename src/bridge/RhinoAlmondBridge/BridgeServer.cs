@@ -143,6 +143,9 @@ namespace RhinoAlmondBridge
                     case "save_rhino_document":
                         return DocumentSave.Handle(doc, jobj).ToString(Formatting.None);
 
+                    case "attach_worksession_references":
+                        return WorksessionAttachment.Handle(doc, jobj).ToString(Formatting.None);
+
                     case "analyze_block_reculviely":
                         return BlockAnalysis.Analyze(doc, jobj).ToString(Formatting.None);
 

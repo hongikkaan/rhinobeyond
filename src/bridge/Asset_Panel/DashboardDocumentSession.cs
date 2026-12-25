@@ -7,6 +7,16 @@ namespace RhinoAlmondBridge;
 
 internal sealed record DashboardDocumentContext(string? DocumentPath, uint SerialNumber, string? DatabasePath, string Status)
 {
+    internal string? DocumentFileName
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(DocumentPath)) return null;
+            string name = Path.GetFileName(DocumentPath);
+            return string.IsNullOrWhiteSpace(name) ? null : name;
+        }
+    }
+
     internal static DashboardDocumentContext Resolve(string? modelPath, uint serialNumber)
     {
         if (string.IsNullOrWhiteSpace(modelPath))
