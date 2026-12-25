@@ -43,6 +43,16 @@ def _normal_path(value: str) -> str:
     return ntpath.normcase(ntpath.normpath(value))
 
 
+def _decode_text(raw: bytes) -> str:
+    encodings = ("utf-8-sig", "cp949", "mbcs") if sys.platform == "win32" else ("utf-8-sig", "cp949")
+    for encoding in encodings:
+        try:
+            return raw.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("utf-8", "replace")
+
+
 def _document_serial(value) -> int:
     if type(value) is int and 0 < value <= 0xffffffff:
         return value
@@ -304,10 +314,10 @@ def discover_instances(binary=None) -> list[dict]:
                             creationflags=flags)
     if result.returncode:
         raise RuntimeError("RhinoCode discovery failed: " +
-                           result.stderr.decode("utf-8", "replace")[:2000])
+                           _decode_text(result.stderr)[:2000])
     if len(result.stdout) > 1024 * 1024:
         raise ValueError("RhinoCode discovery exceeded its output limit.")
-    instances = json.loads(result.stdout.decode("utf-8-sig"))
+    instances = json.loads(_decode_text(result.stdout))
     if not isinstance(instances, list) or any(not isinstance(item, dict) for item in instances):
         raise ValueError("RhinoCode returned an invalid instance list.")
     return instances
@@ -611,7 +621,7 @@ class RhinocodeExecution:
                     if (len(raw) != final.get("result_bytes")
                             or hashlib.sha256(raw).hexdigest() != final.get("result_sha256")):
                         raise ValueError("Retained result no longer matches its completion receipt.")
-                    value = json.loads(raw.decode("utf-8-sig"))
+                    value = json.loads(_decode_text(raw))
                     add_result_page(result, value, result_fields, offset, limit,
                                     initial=_initial_result, include_ids=include_ids)
                 except (OSError, ValueError, TypeError, RecursionError) as exc:

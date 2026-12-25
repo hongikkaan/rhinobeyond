@@ -19,8 +19,14 @@ def test_edited_declaration_blocks_connection(monkeypatch, tmp_path):
     read_bytes = Path.read_bytes
     # Redirect only this source read so an existing checkout stays untouched.
     monkeypatch.setattr(Path, "read_bytes", lambda path: read_bytes(revised if path == declaration else path))
-    with pytest.raises(RuntimeError, match="TOOL-DECLARATIONS-CURRENT.md changed"):
+    with pytest.raises(RuntimeError, match="TOOL-DECLARATIONS-CURRENT.md changed") as changed_exc:
         host_runtime.check_contract(catalog)
+    assert "Do not bypass via ad-hoc subprocess or shell scripts; start a new client session before connecting." in str(changed_exc.value)
+
+    stale_catalog = {**catalog, "sources": {k: v for k, v in catalog["sources"].items() if k != "tool_declarations"}}
+    with pytest.raises(RuntimeError, match="Tool source inventory changed") as inventory_exc:
+        host_runtime.check_contract(stale_catalog)
+    assert "Do not bypass via ad-hoc subprocess or shell scripts; start a new client session before connecting." in str(inventory_exc.value)
 
 
 def test_worker_verifies_contract_and_forwards_call_identity(monkeypatch):

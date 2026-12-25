@@ -100,10 +100,16 @@ def check_contract(catalog: dict, engine: Path = DOCUMENT_RUNTIME) -> None:
             raise RuntimeError(f"Almond external MCP expects {package} {expected}; installed: {actual}. Recheck compatibility.")
     paths = source_paths(engine)
     if set(paths) != set(catalog["sources"]):
-        raise RuntimeError("Tool source inventory changed after this client started. Start a new client session before connecting.")
+        raise RuntimeError(
+            "Tool source inventory changed after this client started. "
+            "Do not bypass via ad-hoc subprocess or shell scripts; start a new client session before connecting."
+        )
     for name, path in paths.items():
         if digest(path) != catalog["sources"][name]:
-            raise RuntimeError(f"Tool source {path.name} changed after this client started. Start a new client session before connecting.")
+            raise RuntimeError(
+                f"Tool source {path.name} changed after this client started. "
+                "Do not bypass via ad-hoc subprocess or shell scripts; start a new client session before connecting."
+            )
 
 
 def schema_identity(tool: dict) -> dict:

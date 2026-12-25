@@ -495,6 +495,59 @@ def test_unconfirmed_artifact_write_still_blocks_other_session(tmp_path, monkeyp
                     pytest.fail("Exclusive ArtifactGate entered while shared leases were held")
 
 
+def test_rhinocode_only_unconfirmed_allows_other_session_parallel_writes_but_blocks_rename(tmp_path, monkeypatch):
+    _, paths_seed = _connect(tmp_path, "Seed.3dm", "C")
+    store = AlmondStore(paths_seed["state_db"])
+    token_a, paths_a = _connect(tmp_path, "Community.3dm", "A")
+    identity = {"pid": os.getpid(), "process_start_ticks": process_start_ticks(os.getpid())}
+    session_a = Path(paths_a["session_dir"])
+    write_json(session_a / "worker.json", identity)
+    write_json(session_a / "ready.json", {"token": token_a, **identity})
+    write_json(session_a / "native.json", {
+        "schema": "almond-native", "storage_protocol": STORAGE_PROTOCOL,
+        "token": token_a, "phase": "listening", "pending": 0,
+    })
+    write_json(session_a / "artifact-write.json", {
+        "schema": "almond-operation", "storage_protocol": STORAGE_PROTOCOL,
+        "token": token_a, "operation_id": uuid4().hex,
+        "worker_pid": identity["pid"], "worker_start_ticks": identity["process_start_ticks"],
+        "state": "unconfirmed", "artifact_write": True,
+        "native_uncertain": False, "external_uncertain": True,
+    })
+
+    settled = {"value": False}
+    monkeypatch.setattr("shared_store.rhinocode_settled", lambda _session: settled["value"])
+
+    async def save_doc() -> dict:
+        return {"status": "executed"}
+
+    _, _, _, server_b = _make_runtime_server(
+        tmp_path, "Outpost.3dm", "B", store=store, monkeypatch=monkeypatch,
+        tools=[("script_04-save_document", save_doc)],
+    )
+
+    async def call_save():
+        async with Client(server_b) as client_b:
+            return await client_b.call_tool("script_04-save_document", {})
+
+    # While Session A's >60s RhinoCode script is still running with a live worker,
+    # Session B's normal file/save tool must NOT be blocked.
+    res = asyncio.run(call_save())
+    assert not res.is_error
+
+    # Exclusive folder rename must still be blocked while Session A's RhinoCode is unsettled.
+    from shared_store import validate_artifact_writers
+    with pytest.raises(RuntimeError, match="earlier RhinoCode execution"):
+        validate_artifact_writers(paths_a["storage"], exclusive=True)
+
+    # Once Session A's RhinoCode script settles (even before Session A calls script_03-get_execution
+    # and while Session A's Rhino native bridge is still listening), neither shared writes nor
+    # exclusive folder renames should be blocked.
+    settled["value"] = True
+    validate_artifact_writers(paths_a["storage"], exclusive=False)
+    validate_artifact_writers(paths_a["storage"], exclusive=True)
+
+
 def test_workspace_dir_promotion_keeps_project_dir_and_storage_at_model_parent(tmp_path):
     project_root = tmp_path / "PortfolioProject"
     (project_root / "PROJECT_CONTEXT").mkdir(parents=True)

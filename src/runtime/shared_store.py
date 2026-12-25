@@ -139,9 +139,13 @@ def validate_artifact_writers(storage: str | Path, *, exclusive: bool = False) -
     This is an operation-lifetime barrier, independent of Plan/Step status.
 
     Under a shared artifacts.lock (normal parallel writers), another live worker's
-    in-flight ``state == "running"`` operation is allowed to proceed concurrently.
-    Under an exclusive artifacts.lock (folder rename/recovery), no other worker
-    can hold the lock, so any non-completed record must prove drain or Rhino exit.
+    in-flight ``state == "running"`` operation—or a RhinoCode-only ``unconfirmed``
+    wait (``native_uncertain is False``)—is allowed to proceed concurrently.
+    Once a RhinoCode-only execution has settled (``rhinocode_settled``), it no
+    longer blocks either shared writers or exclusive folder renames even before
+    its owner calls ``script_03-get_execution`` to unlink ``artifact-write.json``.
+    Under an exclusive artifacts.lock (folder rename/recovery), any still-running
+    or unsettled record must prove completion, drain, or Rhino exit.
     """
     # operation.json is the latest call, including read-only calls made by a
     # replacement worker. Keep unresolved file ownership in a separate record.
@@ -165,7 +169,14 @@ def validate_artifact_writers(storage: str | Path, *, exclusive: bool = False) -
         ready, native = snapshot("ready.json"), snapshot("native.json")
         token = operation.get("token")
         if token == session.name:
-            if not exclusive and operation.get("state") == "running":
+            external_only = (
+                operation.get("state") == "unconfirmed"
+                and operation.get("native_uncertain") is False
+                and operation.get("external_uncertain") is True
+            )
+            if not exclusive and (operation.get("state") == "running" or external_only):
+                if external_only and rhinocode_settled(session):
+                    continue
                 worker = snapshot("worker.json")
                 worker_identity = {
                     "pid": operation.get("worker_pid"),
@@ -178,6 +189,8 @@ def validate_artifact_writers(storage: str | Path, *, exclusive: bool = False) -
             if not rhinocode_settled(session):
                 raise RuntimeError("An earlier RhinoCode execution has no confirmed completion. "
                                    "Use script_03-get_execution tool to retrieve its outcome before writing artifacts.")
+            if external_only:
+                continue
             if (native.get("schema") == "almond-native" and native.get("token") == token
                     and native.get("phase") in {"stopped", "faulted"}
                     and native.get("pending") == 0):
@@ -364,6 +377,8 @@ class ProjectRuntime(Middleware):
             if (operation.get("token") == self.args.token
                     and operation.get("operation_id") == state.get("operation_id")):
                 operation["state"] = "completed"
+                operation.pop("native_uncertain", None)
+                operation.pop("external_uncertain", None)
                 write_json(operation_path, operation)
                 if operation.get("artifact_write"):
                     operation_path.with_name("artifact-write.json").unlink(missing_ok=True)
@@ -540,6 +555,9 @@ class ProjectRuntime(Middleware):
             self.last["caller_request_id"] = operation["caller_request_id"]
         self.unconfirmed = self.last["uncertain"]
         operation["state"] = "unconfirmed" if self.unconfirmed else "completed"
+        if self.unconfirmed:
+            operation["native_uncertain"] = bool(self.last.get("native_uncertain", True))
+            operation["external_uncertain"] = bool(self.last.get("external_uncertain", False))
         write_json(operation_path, operation)
         if operation["artifact_write"]:
             write_json(operation_path.with_name("artifact-write.json"), operation)
