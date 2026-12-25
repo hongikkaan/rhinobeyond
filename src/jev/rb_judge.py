@@ -121,7 +121,7 @@ def read_json(stream):
 
 
 def _parse_int_list(raw: str | None) -> list[int] | None:
-    if not raw:
+    if raw is None:
         return None
     return [int(part.strip()) for part in raw.split(",") if part.strip()]
 
@@ -140,7 +140,7 @@ def _run_subcommand(argv: list[str]) -> int:
     if cmd == "pdf":
         sub.add_argument("pdf_path")
         sub.add_argument("--previous", default=None)
-        sub.add_argument("--pages", default=None, help="comma-separated 1-based pages, e.g. 1,5")
+        sub.add_argument("--pages", nargs="?", const="", default=None, help="comma-separated 1-based pages, e.g. 1,5")
         sub.add_argument("--inspected-pages", default=None, help="comma-separated pages claimed inspected")
         sub.add_argument("--receipt", default=None)
         sub.add_argument("--write-receipt", action="store_true")
@@ -152,7 +152,7 @@ def _run_subcommand(argv: list[str]) -> int:
                 allowed_root=ns.allowed_root,
                 previous_pdf_path=ns.previous,
                 pages=_parse_int_list(ns.pages),
-                inspected_pages=_parse_int_list(ns.inspected_pages),
+                inspected_pages=_parse_int_list(ns.inspected_pages or None),
                 receipt_path=ns.receipt,
                 write_receipt=ns.write_receipt,
                 include_benchmark=ns.benchmark,

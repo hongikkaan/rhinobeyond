@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import sqlite3
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from fastmcp import FastMCP
 from PIL import Image, ImageDraw
@@ -19,13 +19,16 @@ from almond_mcp.public_names import PUBLIC_TOOL_NAMES
 
 
 @pytest.fixture(autouse=True)
-def no_gateway(monkeypatch):
-    def unexpected(*args, **kwargs):
-        pytest.fail("offline test attempted to access credentials or network")
-
-    monkeypatch.setattr(decisions, "_token", unexpected)
-    monkeypatch.setattr(decisions.http.client, "HTTPSConnection", unexpected)
-    monkeypatch.delenv("ALMOND_TEST_ROOT", raising=False)
+def no_gateway(monkeypatch, tmp_path):
+    token = Mock(side_effect=AssertionError("unexpected token lookup"))
+    https = Mock(side_effect=AssertionError("unexpected HTTPS connection"))
+    monkeypatch.setattr(decisions, "_token", token)
+    monkeypatch.setattr(decisions.http.client, "HTTPSConnection", https)
+    monkeypatch.setenv("ALMOND_TEST_ROOT", str(tmp_path))
+    monkeypatch.setenv("ALMOND_JUDGE_ALLOW_SEND", "0")
+    yield
+    token.assert_not_called()
+    https.assert_not_called()
 
 
 def _auto_reply_factory(overrides: dict | None = None):
@@ -142,7 +145,6 @@ def test_judge_01_review_path_containment_and_offline_guard(tmp_path, monkeypatc
     monkeypatch.setenv("ALMOND_TEST_ROOT", str(tmp_path))
     guarded_reply, guarded_meta = call_tool(server, "judge_01-review", request=req)
     assert guarded_reply.is_error and guarded_meta["error_code"] == "offline_test_guard"
-    monkeypatch.delenv("ALMOND_TEST_ROOT", raising=False)
 
     mock_live = {
         "model": decisions.DECIDER,
@@ -171,6 +173,9 @@ def test_judge_02_inspect_pdf_and_zoom_image_interop(tmp_path, monkeypatch, call
     ctx = SimpleNamespace(_send_and_receive=lambda _raw: "{}")
     judge_tools.register(server, ctx)
     capture_tools.register(server, ctx)
+
+    rejected, error = call_tool(server, "judge_02-inspect_pdf", pdf_path="out/v03.pdf", pages=[])
+    assert rejected.is_error and error["error_code"] == "invalid_arguments"
 
     with patch.object(decisions, "_post", side_effect=_auto_reply_factory()):
         reply, meta = call_tool(
@@ -261,11 +266,11 @@ def test_judge_03_feedback_and_04_view_tools(tmp_path, monkeypatch, call_tool):
     assert "중첩슬래브" not in json.dumps(sent_payload["questions"], ensure_ascii=False)
 
 
-def test_judge_05_audit_claims_auto_discovers_project_db(tmp_path, monkeypatch, call_tool):
+@pytest.fixture
+def claims_db(tmp_path, monkeypatch):
     monkeypatch.setenv("ALMOND_PROJECT_ROOT", str(tmp_path))
     almond_dir = tmp_path / ".almond"
     almond_dir.mkdir()
-    _save_pdf(tmp_path / "existing_submit.pdf", [_sheet()])
 
     db_path = almond_dir / "scene.sqlite3"
     conn = sqlite3.connect(str(db_path))
@@ -304,6 +309,67 @@ def test_judge_05_audit_claims_auto_discovers_project_db(tmp_path, monkeypatch, 
     finally:
         conn.close()
 
+    return db_path
+
+
+@pytest.mark.parametrize("active_missing", [False, True])
+def test_missing_version_skips_only_plan_questions(claims_db, call_tool, active_missing):
+    args = {"plan_id": "plan_p1"}
+    if active_missing:
+        conn = sqlite3.connect(claims_db)
+        try:
+            conn.execute("UPDATE generation_plans SET version_no=9")
+            conn.commit()
+        finally:
+            conn.close()
+    else:
+        args["version_no"] = 9
+    before = claims_db.read_bytes()
+    server = FastMCP("Missing version")
+    judge_tools.register(server, SimpleNamespace())
+    with patch.object(decisions, "_post", side_effect=_auto_reply_factory()) as post:
+        reply, meta = call_tool(server, "judge_05-audit_claims", **args)
+        assert not reply.is_error and meta["mode"] == "local_only"
+        post.assert_not_called()
+        assert meta["plan_record"]["found"] is True
+        assert "inspected_version_no" not in meta["plan_record"]
+        for items in (meta["deterministic_facts"]["issues"], meta["review_queue"]):
+            assert [(item["code"], item["version_no"]) for item in items] == [("plan_version_not_found", 9)]
+        reply, meta = call_tool(server, "judge_05-audit_claims", **args,
+                                agent_report="검토 중", candidate_items={"wall": "벽"})
+        assert not reply.is_error and meta["mode"] == "live"
+        post.assert_called_once()
+        request = json.loads(post.call_args.args[0])
+        assert "plan_record" not in request["state"]
+        assert set(request["questions"]) == {
+            "item_wall_scope", "claims_full_visual_inspection", "claims_zero_intersections",
+            "report_contradicts_local_facts",
+        }
+    assert claims_db.read_bytes() == before
+
+
+def test_absent_plan_and_present_empty_version(claims_db, call_tool):
+    conn = sqlite3.connect(claims_db)
+    try:
+        conn.execute("UPDATE plan_versions SET goal='', takeaways=''")
+        conn.commit()
+    finally:
+        conn.close()
+    server = FastMCP("Empty fields")
+    judge_tools.register(server, SimpleNamespace())
+    with patch.object(decisions, "_post", side_effect=_auto_reply_factory()) as post:
+        _, absent = call_tool(server, "judge_05-audit_claims", plan_id="absent")
+        assert absent["plan_record"] == {"found": False, "plan_id": "absent"}
+        assert absent["mode"] == "local_only" and not absent["review_queue"]
+        post.assert_not_called()
+        _, present = call_tool(server, "judge_05-audit_claims", plan_id="plan_p1", version_no=1)
+        assert present["plan_record"]["inspected_version_no"] == 1
+        assert set(present["model_answers"]) == {"takeaways_quality", "goal_contaminated"}
+        post.assert_called_once()
+
+
+def test_judge_05_audit_claims_auto_discovers_project_db(tmp_path, claims_db, call_tool):
+    _save_pdf(tmp_path / "existing_submit.pdf", [_sheet()])
     server = FastMCP("Judge Claims")
     judge_tools.register(server, SimpleNamespace(_send_and_receive=lambda _raw: "{}"))
 

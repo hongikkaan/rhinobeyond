@@ -10,21 +10,12 @@ from unittest.mock import patch
 import pytest
 from fastmcp import Client
 from fastmcp.client.transports import StdioTransport
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import opengateway_decisions as decisions
 from examples.make_samples import make_samples
-
-
-@pytest.fixture(autouse=True)
-def no_gateway(monkeypatch):
-    def unexpected(*args, **kwargs):
-        pytest.fail("offline test attempted to access credentials or network")
-
-    monkeypatch.setattr(decisions, "_token", unexpected)
-    monkeypatch.setattr(decisions.http.client, "HTTPSConnection", unexpected)
-    monkeypatch.delenv("ALMOND_TEST_ROOT", raising=False)
 
 
 @pytest.fixture
@@ -135,9 +126,10 @@ def test_reject_bad_reply(sample, reply, fault):
         assert decisions.judge(sample)["error_code"] == "invalid_response"
 
 
-def test_no_redirect_or_error_body(sample):
+def test_no_redirect_or_error_body(sample, monkeypatch):
     with patch.object(decisions, "_token", return_value="fake-token") as auth, \
             patch.object(decisions.http.client, "HTTPSConnection") as https:
+        monkeypatch.delenv("ALMOND_TEST_ROOT")
         response = https.return_value.getresponse.return_value
         response.status = 307
         response.read.return_value = b"private-body"
@@ -145,14 +137,14 @@ def test_no_redirect_or_error_body(sample):
         assert result["error_code"] == "gateway_http"
         assert "fake-token" not in str(result) and "private-body" not in str(result)
         assert auth.call_count == https.return_value.request.call_count == 1
+        assert https.call_args.kwargs["timeout"] == 45
         assert https.return_value.request.call_args.args[:2] == ("POST", "/v1/decisions")
 
 
 def test_cli_stdin_and_offline_guard(tmp_path):
     env = dict(os.environ, ALMOND_TEST_ROOT=str(tmp_path))
-    env.pop("ALMOND_JUDGE_ALLOW_SEND", None)
     p_dup = subprocess.run(
-        [sys.executable, "-B", "-X", "utf8", str(ROOT / "rb_judge.py"), "-"],
+        [sys.executable, "-E", "-s", "-B", "-X", "utf8", str(ROOT / "rb_judge.py"), "-"],
         input=b'{"a":1,"a":2}',
         capture_output=True,
         timeout=15,
@@ -162,7 +154,7 @@ def test_cli_stdin_and_offline_guard(tmp_path):
     assert json.loads(p_dup.stdout)["error_code"] == "invalid_json"
 
     p_guard = subprocess.run(
-        [sys.executable, "-B", "-X", "utf8", str(ROOT / "rb_judge.py"), "-"],
+        [sys.executable, "-E", "-s", "-B", "-X", "utf8", str(ROOT / "rb_judge.py"), "-"],
         input=(ROOT / "examples/scope.json").read_bytes(),
         capture_output=True,
         timeout=15,
@@ -175,10 +167,10 @@ def test_cli_stdin_and_offline_guard(tmp_path):
 def test_stdio_server_exposes_clean_schema_without_send(tmp_path, sample):
     async def check():
         env = dict(os.environ, ALMOND_TEST_ROOT=str(tmp_path))
-        env.pop("ALMOND_JUDGE_ALLOW_SEND", None)
         server = StdioTransport(
             command=sys.executable,
-            args=["-E", "-s", "-B", "-X", "utf8", str(ROOT / "rb_judge.py"), "--stdio"],
+            args=["-E", "-s", "-B", "-X", "utf8", str(ROOT / "rb_judge.py"), "--stdio",
+                  "--media-root", str(tmp_path)],
             env=env,
         )
         async with Client(server) as client:
@@ -195,6 +187,12 @@ def test_stdio_server_exposes_clean_schema_without_send(tmp_path, sample):
                 assert "send" not in (t.input_schema.get("properties") or {})
             guarded = await client.call_tool("judge_01-review", {"request": sample})
             assert guarded.structured_content["error_code"] == "offline_test_guard"
+            Image.new("RGB", (100, 100), "white").save(tmp_path / "input.pdf")
+            empty = await client.call_tool("judge_02-inspect_pdf", {
+                "pdf_path": "input.pdf", "pages": [], "receipt_path": "receipt.json", "write_receipt": True,
+            })
+            assert empty.structured_content["error_code"] == "invalid_page"
+            assert not (tmp_path / "receipt.json").exists()
             local_claims = await client.call_tool("judge_05-audit_claims", {"spec": {"layer_names": ["M::1F::벽"]}})
             assert local_claims.structured_content["mode"] == "local_only"
 

@@ -3,14 +3,16 @@
 `rb-judge`(`src/jev/`)는 본체 `almond_mcp.judge` 모듈을 공유하는 **독립 PowerShell CLI 및 단독 stdio MCP 실행기**다.
 
 - 본체 `rhinobeyond` MCP(`src/mcp`)에는 이미 동일한 5종 공개 도구(`judge_01-review` ~ `judge_05-audit_claims` tool)가 통합되어 있으며, Rhino 연결 없이 로컬 PDF·피드백 이미지·`.almond/scene.sqlite3`만으로 사전 검수를 실행하거나 회귀 실험할 때 `rb-judge`를 사용한다.
-- `.almond/scene.sqlite3` 조회 시 항상 읽기 전용(`?mode=ro` + `PRAGMA query_only=ON`)으로만 열며, 로컬 코드로 계산 가능한 사실(SHA-256, 용지 규격, 여백·암부 픽셀 비율, 페이지 밀림 매칭, `unassessed_pairs`, 플롯박스 초과량, 레이어 규약)을 먼저 계산한 뒤 시각·의미 질문만 국소 크롭 단위로 OpenGateway `/v1/decisions`에 전송한다.
+- `.almond/scene.sqlite3`는 읽기 전용(`?mode=ro` + `PRAGMA query_only=ON`)으로 연다. SHA-256, 용지 규격, 여백·암부 픽셀 비율, 페이지 밀림, `unassessed_pairs`, 플롯박스 초과량, 레이어 규약은 로컬에서 계산한다. OpenGateway 판독에는 질문에 따라 국소 크롭과 도면·피드백 개요, 배지 화면, 지시·보고문, 로컬 점검 결과와 Plan 요약이 포함될 수 있다.
 - 확률값은 모델 추정치이며 임의 커트라인(`0.75` 등)으로 자동 합격·불합격을 판정하지 않고, 확인 우선순위(`review_queue`)와 크롭 경로·Rhino GUID 매핑 근거를 반환한다.
 
 ## 1. 바로 실행하기 (PowerShell CLI)
 
 CLI와 MCP 모두 입력·경로·용량 검증을 통과한 판독 요청을 OpenGateway로 바로 전송한다. 호출할 때 전송 여부를 선택할 수 없다. PDF·피드백 검수는 여러 요청으로 나뉠 수 있으며, 실패한 요청을 자동 재전송하지 않는다.
 
-`claims`와 `judge_05-audit_claims` tool은 후보 항목·보고문·조회된 Plan에서 판독 질문이 생기지 않으면 외부 호출 없이 로컬 점검 결과를 반환한다. 이때 응답에 `mode: "local_only"`가 표시된다.
+`pdf`에서 `--pages`를 생략하면 전체를 검사한다. 옵션만 쓰거나 빈 문자열·쉼표만 주면 `invalid_page`로 종료한다. 단독 stdio의 `pages: null`은 전체 선택이며 `pages: []`는 거절한다. 흰색 페이지도 선택하면 검사한다. `--inspected-pages`에는 사람이 직접 확인한 쪽을 적는다. 모델이 판독한 쪽은 영수증의 `evaluated_pages`에서 확인한다. 판독 도중 실패하면 새 영수증을 쓰지 않으므로 기존 영수증을 이번 결과로 사용하지 않는다.
+
+`claims`와 `judge_05-audit_claims` tool에서 `found`는 Plan 자체의 존재를 뜻한다. 지정 회차나 기본 활성 회차가 없으면 `inspected_version_no`를 생략하고 `review_queue`에 `plan_version_not_found`와 회차 번호를 표시한다. 회차 기록을 확인한 뒤 다시 검수한다. 이때도 후보 항목이나 보고문이 있으면 해당 질문을 전송한다. 질문이 없으면 외부 호출 없이 `mode: "local_only"`를 반환한다.
 
 ```powershell
 # 1) 제출 PDF 레이아웃·축척·주석 300dpi 크롭 검수 + 이전 버전 회귀 비교

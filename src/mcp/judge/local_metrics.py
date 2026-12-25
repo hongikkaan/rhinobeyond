@@ -615,7 +615,6 @@ def read_plan_record_readonly(
             "plan_id": plan_row["plan_id"],
             "title": plan_row["title"],
             "active_version_no": int(plan_row["version_no"]),
-            "inspected_version_no": target_ver,
             "plan_artifact_dir": plan_row["artifact_dir"],
             "completed_summary": plan_row["completed_summary"],
         }
@@ -639,6 +638,7 @@ def read_plan_record_readonly(
                     if not exists:
                         missing_refs.append(ref)
             record.update({
+                "inspected_version_no": int(ver_row["version_no"]),
                 "status": ver_row["status"],
                 "grounding": ver_row["grounding"],
                 "goal": ver_row["goal"],

@@ -1,6 +1,7 @@
 """High-level RhinoBeyond pre-inspection workflows combining local metrics with OpenGateway Decisions."""
 from __future__ import annotations
 
+from contextlib import ExitStack
 from datetime import datetime, timezone
 import json
 from pathlib import Path
@@ -11,6 +12,7 @@ from typing import Any, Literal
 from PIL import Image
 import pypdfium2 as pdfium
 
+from almond_mcp.judge.evidence import PlanObservation, pdf_coverage
 from almond_mcp.judge.local_metrics import (
     analyze_sheet_image,
     check_deterministic_facts,
@@ -114,6 +116,8 @@ def inspect_pdf(
     work_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Inspect a RhinoBeyond submission PDF locally and with targeted Jev-Omni 300dpi crops."""
+    if pages is not None and not pages:
+        return {"error_code": "invalid_page", "message": "검사할 페이지를 하나 이상 지정하세요."}
     try:
         curr_file = _resolve_within(allowed_root, pdf_path, must_exist=True)
         prev_file = _resolve_within(allowed_root, previous_pdf_path, must_exist=True) if previous_pdf_path else None
@@ -134,11 +138,13 @@ def inspect_pdf(
         receipt_path=rcp_file if rcp_file and rcp_file.is_file() else None,
     )
 
-    doc = pdfium.PdfDocument(str(curr_file))
-    prev_doc = pdfium.PdfDocument(str(prev_file)) if prev_file else None
-    try:
+    with ExitStack() as documents:
+        doc = documents.enter_context(pdfium.PdfDocument(str(curr_file)))
+        prev_doc = documents.enter_context(pdfium.PdfDocument(str(prev_file))) if prev_file else None
         total_pages = len(doc)
         target_pages = pages if pages is not None else list(range(1, total_pages + 1))
+        if not target_pages:
+            return {"error_code": "invalid_page", "message": "검사할 PDF 페이지가 없습니다."}
         for p in target_pages:
             if not 1 <= p <= total_pages:
                 return {"error_code": "invalid_page", "message": f"유효하지 않은 페이지 번호: {p} (1..{total_pages})"}
@@ -399,9 +405,7 @@ def inspect_pdf(
             "pdf_name": curr_file.name,
             "pdf_sha256": hard_facts["pdf"]["sha256"],
             "page_count": total_pages,
-            "evaluated_pages": target_pages,
-            "all_pages_evaluated": set(target_pages) == set(range(1, total_pages + 1)),
-            "live_model_evaluated": True,
+            **pdf_coverage(total_pages, page_reports),
             "timestamp_utc": datetime.now(timezone.utc).isoformat(),
         }
         if write_receipt and rcp_file is not None:
@@ -421,10 +425,6 @@ def inspect_pdf(
         if version_comparison is not None:
             out["version_comparison"] = version_comparison
         return out
-    finally:
-        doc.close()
-        if prev_doc is not None:
-            prev_doc.close()
 
 
 def audit_feedback(
@@ -743,7 +743,6 @@ def audit_claims(
         code = exc.code if isinstance(exc, JudgeError) else "file_not_found"
         return {"error_code": code, "message": str(exc)}
 
-    plan_record = spec.get("plan_record")
     if db_file is not None and spec.get("plan_id"):
         try:
             plan_record = read_plan_record_readonly(
@@ -754,7 +753,11 @@ def audit_claims(
             )
         except Exception as exc:
             return {"error_code": "db_read_error", "message": f"읽기 전용 DB 조회 실패: {exc}"}
+        observation = PlanObservation.from_lookup(plan_record, spec.get("version_no"))
+    else:
+        observation = PlanObservation(spec.get("plan_record"))
 
+    plan_record = observation.record
     local_facts = check_deterministic_facts(
         pdf_path=pdf_file,
         inspected_pages=spec.get("inspected_pages"),
@@ -764,6 +767,9 @@ def audit_claims(
         plotbox_check=spec.get("plotbox_check"),
         plan_record=plan_record,
     )
+    missing_issue = observation.missing_version_issue()
+    if missing_issue:
+        local_facts["issues"].append(missing_issue)
 
     candidate_items: dict[str, Any] = spec.get("candidate_items") or {}
     instructions_context = spec.get("instructions_context") or ""
@@ -772,7 +778,7 @@ def audit_claims(
     q_map = scope_and_claim_questions(
         item_keys=list(candidate_items.keys()),
         has_report=bool(agent_report),
-        has_plan=bool(plan_record and plan_record.get("found", True)),
+        has_plan=observation.has_plan_questions,
     )
     review_queue: list[dict[str, Any]] = [
         {"source": "local_fact", **issue} for issue in local_facts.get("issues", [])
@@ -791,7 +797,7 @@ def audit_claims(
         "agent_report": agent_report,
         "local_facts": local_facts,
     }
-    if plan_record:
+    if plan_record and observation.missing_version_no is None:
         state_payload["plan_record"] = {
             "title": plan_record.get("title", ""),
             "goal": plan_record.get("goal", ""),

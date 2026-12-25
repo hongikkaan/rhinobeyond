@@ -20,16 +20,7 @@ if str(ROOT) not in sys.path:
 import inspectors
 import local_metrics
 import opengateway_decisions as decisions
-
-
-@pytest.fixture(autouse=True)
-def no_gateway(monkeypatch):
-    def unexpected(*args, **kwargs):
-        pytest.fail("offline test attempted to access credentials or network")
-
-    monkeypatch.setattr(decisions, "_token", unexpected)
-    monkeypatch.setattr(decisions.http.client, "HTTPSConnection", unexpected)
-    monkeypatch.delenv("ALMOND_TEST_ROOT", raising=False)
+import rb_judge
 
 
 def _auto_reply(body: bytes) -> dict:
@@ -114,6 +105,55 @@ def _make_plan_image(
     return img
 
 
+@pytest.mark.parametrize("raw", [None, "", ",", " , , "])
+def test_cli_empty_selection_preserves_receipt(tmp_path, capsys, raw):
+    pdf = tmp_path / "input.pdf"
+    _save_pdf_from_images(pdf, [_make_plan_image()])
+    receipt = tmp_path / "receipt.json"
+    receipt.write_bytes(b"{}")
+    with patch.object(decisions, "_post", side_effect=_auto_reply) as post:
+        values = [] if raw is None else [raw]
+        code = rb_judge.main(["pdf", str(pdf), "--pages", *values, "--receipt", str(receipt),
+                              "--write-receipt", "--work-dir", str(tmp_path / "work")])
+    assert code == 1
+    assert json.loads(capsys.readouterr().out)["error_code"] == "invalid_page"
+    post.assert_not_called()
+    assert receipt.read_bytes() == b"{}"
+    assert not (tmp_path / "work").exists()
+
+
+def test_pdf_partial_white_page_and_human_coverage(tmp_path):
+    pdf = tmp_path / "input.pdf"
+    _save_pdf_from_images(pdf, [_make_plan_image(), Image.new("RGB", (600, 424), "white")])
+    with patch.object(decisions, "_post", side_effect=_auto_reply) as post:
+        result = inspectors.inspect_pdf(pdf, pages=[2], inspected_pages=[], work_dir=tmp_path)
+    assert post.call_count == result["usage"]["calls"] == 1
+    assert result["receipt"]["evaluated_pages"] == [2]
+    assert result["receipt"]["live_model_evaluated"] is True
+    assert result["receipt"]["all_pages_evaluated"] is False
+    assert result["deterministic_facts"]["pdf"]["uninspected_pages"] == [1, 2]
+    assert result["pages"][0]["local_metrics"]["is_nearly_blank"]
+
+
+def test_second_page_failure_keeps_previous_receipt(tmp_path):
+    pdf = tmp_path / "input.pdf"
+    _save_pdf_from_images(pdf, [_make_plan_image(), _make_plan_image()])
+    receipt = tmp_path / "receipt.json"
+    receipt.write_bytes(b"{}")
+    order = []
+
+    def reply(body):
+        order.append(json.loads(body)["state"]["page"])
+        return _auto_reply(body) if len(order) == 1 else {}
+
+    with patch.object(decisions, "_post", side_effect=reply):
+        result = inspectors.inspect_pdf(pdf, pages=[2, 1], work_dir=tmp_path,
+                                        receipt_path=receipt, write_receipt=True)
+    assert result["error_code"] == "invalid_response"
+    assert order == [2, 1]
+    assert receipt.read_bytes() == b"{}"
+
+
 def test_sheet_metrics_and_page_shift_matching(tmp_path):
     p1_cov = _make_plan_image(with_interior=False)
     p2_enlarged = Image.new("RGB", (1200, 848), (255, 255, 255))
@@ -137,6 +177,8 @@ def test_sheet_metrics_and_page_shift_matching(tmp_path):
             work_dir=tmp_path / "work_pdf",
         )
     assert res["receipt"]["live_model_evaluated"] is True
+    assert res["receipt"]["evaluated_pages"] == [1, 2]
+    assert res["receipt"]["all_pages_evaluated"] is True
     assert res["deterministic_facts"]["pdf"]["uninspected_pages"] == [2]
     assert any(i["code"] == "partial_pdf_inspection" for i in res["deterministic_facts"]["issues"])
     assert (tmp_path / "receipt.json").is_file()
@@ -230,6 +272,18 @@ def test_inspect_view_badge_pinpoint_and_plan_zones(tmp_path):
     assert zones_res["usage"]["calls"] == 1
 
 
+def test_claims_manual_record_and_unreadable_schema(tmp_path):
+    with patch.object(decisions, "_post", side_effect=_auto_reply) as post:
+        manual = inspectors.audit_claims({"plan_record": {"title": "manual"}})
+        db = tmp_path / "empty.sqlite3"
+        db.touch()
+        failure = inspectors.audit_claims({"scene_db_path": str(db), "plan_id": "p"}, allowed_root=tmp_path)
+    assert manual["mode"] == "live"
+    assert json.loads(post.call_args.args[0])["state"]["plan_record"]["title"] == "manual"
+    assert failure["error_code"] == "db_read_error"
+    assert post.call_count == 1
+
+
 def test_audit_claims_readonly_sqlite_and_cli_subcommand(tmp_path):
     db_path = tmp_path / "scene.sqlite3"
     conn = sqlite3.connect(str(db_path))
@@ -314,7 +368,7 @@ def test_audit_claims_readonly_sqlite_and_cli_subcommand(tmp_path):
     spec_file.write_text(json.dumps(local_spec, ensure_ascii=False), encoding="utf-8")
     env = dict(os.environ, ALMOND_TEST_ROOT=str(tmp_path))
     proc = subprocess.run(
-        [sys.executable, "-B", "-X", "utf8", str(ROOT / "rb_judge.py"), "claims", str(spec_file)],
+        [sys.executable, "-E", "-s", "-B", "-X", "utf8", str(ROOT / "rb_judge.py"), "claims", str(spec_file)],
         capture_output=True,
         timeout=15,
         env=env,
