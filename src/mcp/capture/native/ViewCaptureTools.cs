@@ -96,7 +96,10 @@ namespace RhinoAlmondBridge
                     }
                     doc.Views.Redraw();
                 }
-                var result = DocumentObservation.GetViewportImage(doc, "", scale, "", labels, depth, "view", "", width, height, "", maxLabels);
+                ISet<Guid> priorityObjectIds = targets.Length > 0
+                    ? new HashSet<Guid>(targets.Select(o => o.Id))
+                    : null;
+                var result = DocumentObservation.GetViewportImage(doc, "", scale, "", labels, depth, "view", "", width, height, "", maxLabels, priorityObjectIds);
                 if (ids.Length != 0 || displayMode != "") result["mutation_applied"] = started;
                 if (started)
                 {

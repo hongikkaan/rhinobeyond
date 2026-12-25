@@ -2,8 +2,8 @@
 
 beyond와 RhinoTerminal의 `tools/list`에서 읽은 설명과 입출력 스키마다. 공통 값은 한 번만 표시한다. 각 해시는 도구를 이름순으로 정렬하고 객체 키를 정렬한 뒤, 공백과 유니코드 이스케이프 없이 UTF-8 JSON으로 직렬화한 전체 배열에서 계산한다.
 
-- beyond 도구 77개, 선언 SHA-256 `710256e0194c2ffd0e1f7f76aae0c0226fa5fee979d6e77125493c9153011bc0`
-- RhinoTerminal 도구 72개, 선언 SHA-256 `b089ddb774111564fbf554f801559653a1f1dba68e15f38c0a7b2838e34dbfe9`
+- beyond 도구 77개, 선언 SHA-256 `b56c12292a67ebe314875977110547d0decc4e6c8e7b0182252c77918cdefdb1`
+- RhinoTerminal 도구 72개, 선언 SHA-256 `7d8649eedd3b508f4e8e776d6ed535354988ec9c02961563ba9597f3a86d7e82`
 
 ### 1. analysis_01-list_design_codes
 
@@ -4562,7 +4562,7 @@ PAT 해치 패턴이면 문서를 변경하기 전에 `error_code: "asset_requir
 **beyond · RhinoTerminal**
 
 ```txt
-현재 모델 뷰를 PNG로 캡처한다. 대상을 지정하면 실제 선택과 카메라가 바뀌며 isolate와 display_mode도 작업 화면에 적용된다. 고정 크기는 width·height와 scale_percent=100을 함께 지정한다.
+현재 모델 뷰를 PNG로 캡처한다. `labels=true`를 켜면 화면 위 실제 가시 형상 표면에 번호 배지(#1..)와 GUID 매핑(`labels_legend`)을 함께 제공하는 GUID 태그 시각(vision) 캡처로 동작한다(활성 클리핑 평면·근평면·불투명 뷰 Z-Buffer 가림 반영, 전역 분산 배치). 대상을 지정하면 실제 선택과 카메라가 바뀌며 isolate와 display_mode도 작업 화면에 적용된다. 고정 크기는 width·height와 scale_percent=100을 함께 지정한다.
 
 현재 화면만 캡처하며 객체의 저장 공간을 확인하지 않는다. 응답의 status="executed"는 캡처 실행 성공만 뜻하므로 실제 이미지에서 가림·과도한 축소 여부를 확인한다. 활성 Detail을 포함한 Layout 탭은 지원하지 않는다.
 ```
@@ -4624,7 +4624,7 @@ PAT 해치 패턴이면 문서를 변경하기 전에 `error_code: "asset_requir
       "type": "boolean"
     },
     "labels": {
-      "description": "true면 화면에 번호 배지(#1, #2, ...)를 겹침 회피로 배치하고 structuredContent.labels_legend에 GUID·이름·레이어 매핑을 반환한다. 기본 false.",
+      "description": "true면 화면을 보며 객체 GUID를 바로 식별하는 GUID 태그 시각(vision) 캡처로 동작한다. 활성 클리핑 평면·근평면·불투명 뷰 Z-Buffer 가림(Wireframe/X-Ray/Ghosted 제외)을 반영해 가시 형상 표면에 번호 배지(#1, #2, ...)를 전역 분산 배치하고 labels_legend(GUID·이름·레이어·종류)를 반환한다. 솔리드·그룹·블록을 참조 커브·보조 객체보다 우선한다. 기본 false.",
       "type": "boolean"
     },
     "max_labels": {
@@ -4636,7 +4636,7 @@ PAT 해치 패턴이면 문서를 변경하기 전에 `error_code: "asset_requir
           "type": "null"
         }
       ],
-      "description": "labels=true일 때 표시할 최대 배지 수(1..200). 생략 시 50.",
+      "description": "labels=true일 때 표시할 최대 배지 수(1..200). 화면 그리드 분산 선택으로 구역별 대표 부재를 고른다. 생략 시 50.",
       "maximum": 200,
       "minimum": 1
     },
@@ -4667,7 +4667,7 @@ PAT 해치 패턴이면 문서를 변경하기 전에 `error_code: "asset_requir
           "type": "null"
         }
       ],
-      "description": "선택·확대할 대상 ID를 하나 이상 지정. 생략 시 현재 구도로 캡처."
+      "description": "선택·확대할 대상 ID를 하나 이상 지정. 생략 시 현재 구도로 캡처. labels=true이면 isolate=false여도 지정 대상이 최우선으로 라벨을 받는다."
     },
     "target_kind": {
       "description": "기본 object. 다른 종류에는 target_ids 필요. block에는 배치 객체 ID, scene에는 Scene ID 사용.",
@@ -4754,7 +4754,7 @@ PAT 해치 패턴이면 문서를 변경하기 전에 `error_code: "asset_requir
       "type": "boolean"
     },
     "labels": {
-      "description": "true면 화면에 번호 배지(#1, #2, ...)를 겹침 회피로 배치하고 structuredContent.labels_legend에 GUID·이름·레이어 매핑을 반환한다. 기본 false.",
+      "description": "true면 화면을 보며 객체 GUID를 바로 식별하는 GUID 태그 시각(vision) 캡처로 동작한다. 활성 클리핑 평면·근평면·불투명 뷰 Z-Buffer 가림(Wireframe/X-Ray/Ghosted 제외)을 반영해 가시 형상 표면에 번호 배지(#1, #2, ...)를 전역 분산 배치하고 labels_legend(GUID·이름·레이어·종류)를 반환한다. 솔리드·그룹·블록을 참조 커브·보조 객체보다 우선한다. 기본 false.",
       "type": "boolean"
     },
     "max_labels": {
@@ -4766,7 +4766,7 @@ PAT 해치 패턴이면 문서를 변경하기 전에 `error_code: "asset_requir
           "type": "null"
         }
       ],
-      "description": "labels=true일 때 표시할 최대 배지 수(1..200). 생략 시 50.",
+      "description": "labels=true일 때 표시할 최대 배지 수(1..200). 화면 그리드 분산 선택으로 구역별 대표 부재를 고른다. 생략 시 50.",
       "maximum": 200,
       "minimum": 1
     },
@@ -4797,7 +4797,7 @@ PAT 해치 패턴이면 문서를 변경하기 전에 `error_code: "asset_requir
           "type": "null"
         }
       ],
-      "description": "선택·확대할 대상 ID를 하나 이상 지정. 생략 시 현재 구도로 캡처."
+      "description": "선택·확대할 대상 ID를 하나 이상 지정. 생략 시 현재 구도로 캡처. labels=true이면 isolate=false여도 지정 대상이 최우선으로 라벨을 받는다."
     },
     "target_kind": {
       "description": "기본 object. 다른 종류에는 target_ids 필요. block에는 배치 객체 ID, scene에는 Scene ID 사용.",
@@ -5011,7 +5011,7 @@ PAT 해치 패턴이면 문서를 변경하기 전에 `error_code: "asset_requir
       "type": "object"
     },
     "labels_legend": {
-      "description": "labels=true일 때 배지 번호(#1..)와 GUID·이름·레이어 매핑.",
+      "description": "labels=true일 때 시각(vision) 이미지 위 번호 배지(#1..)와 Rhino 객체 GUID·이름·레이어·종류를 연결하는 GUID 태그 범례.",
       "properties": {
         "entries": {
           "description": "이미지 위 배지(#1..#N)와 1:1로 대응하는 범례 목록",
@@ -5064,11 +5064,11 @@ PAT 해치 패턴이면 문서를 변경하기 전에 `error_code: "asset_requir
           "type": "integer"
         },
         "total": {
-          "description": "뷰포트에서 찾은 레이블 후보 수",
+          "description": "근평면·활성 클리핑 평면·(불투명 뷰의) Z-Buffer 가림 필터를 통과한 가시 레이블 후보 수",
           "type": "integer"
         },
         "truncated": {
-          "description": "상한 또는 겹침 방지로 일부 후보가 생략되었는지 여부",
+          "description": "상한·스캔 상한 또는 겹침 방지로 일부 가시 후보가 생략되었는지 여부",
           "type": "boolean"
         }
       },
@@ -5207,7 +5207,7 @@ PAT 해치 패턴이면 문서를 변경하기 전에 `error_code: "asset_requir
 **beyond · RhinoTerminal**
 
 ```txt
-Named View는 저장된 카메라로 캡처한다. Layout은 용지와 Detail의 인쇄 설정을 사용하므로 픽셀 크기·표시 모드·Detail 레이블을 생략한다.
+Named View는 저장된 카메라로 캡처하며, `labels=true`를 켜면 가시 형상 표면에 번호 배지(#1..)와 GUID 매핑(`labels_legend`)을 함께 제공하는 GUID 태그 시각(vision) 캡처로 동작한다(근평면·활성 클리핑 평면·불투명 뷰 Z-Buffer 가림 반영, 전역 분산 배치). Layout은 용지와 Detail의 인쇄 설정을 사용하므로 픽셀 크기·표시 모드·Detail 레이블을 생략한다.
 
 Layout은 현재 탭과 관계없이 명시한 시트를 캡처하며, 이미지가 개별 객체의 실제 저장 공간을 증명하지는 않는다. 출력 이미지에서 Detail이 비어 있거나 잘리지 않았는지 직접 확인한다.
 ```
@@ -5265,7 +5265,7 @@ Layout은 현재 탭과 관계없이 명시한 시트를 캡처하며, 이미지
       "type": "boolean"
     },
     "labels": {
-      "description": "Named View 전용. true면 번호 배지(#1, #2, ...)와 structuredContent.labels_legend 매핑을 반환한다. 기본 false.",
+      "description": "Named View 전용. true면 화면을 보며 객체 GUID를 바로 식별하는 GUID 태그 시각(vision) 캡처로 동작한다. 활성 클리핑 평면·근평면·불투명 뷰 Z-Buffer 가림(Wireframe/X-Ray/Ghosted 제외)을 반영해 가시 형상 표면에 번호 배지(#1, #2, ...)를 전역 분산 배치하고 labels_legend(GUID·이름·레이어·종류)를 반환한다. 솔리드·그룹·블록을 참조 커브·보조 객체보다 우선한다. 기본 false.",
       "type": "boolean"
     },
     "max_labels": {
@@ -5277,7 +5277,7 @@ Layout은 현재 탭과 관계없이 명시한 시트를 캡처하며, 이미지
           "type": "null"
         }
       ],
-      "description": "Named View에서 labels=true일 때 최대 배지 수(1..200). 생략 시 50.",
+      "description": "Named View에서 labels=true일 때 표시할 최대 배지 수(1..200). 화면 그리드 분산 선택 적용. 생략 시 50.",
       "maximum": 200,
       "minimum": 1
     },
@@ -5379,7 +5379,7 @@ Layout은 현재 탭과 관계없이 명시한 시트를 캡처하며, 이미지
       "type": "boolean"
     },
     "labels": {
-      "description": "Named View 전용. true면 번호 배지(#1, #2, ...)와 structuredContent.labels_legend 매핑을 반환한다. 기본 false.",
+      "description": "Named View 전용. true면 화면을 보며 객체 GUID를 바로 식별하는 GUID 태그 시각(vision) 캡처로 동작한다. 활성 클리핑 평면·근평면·불투명 뷰 Z-Buffer 가림(Wireframe/X-Ray/Ghosted 제외)을 반영해 가시 형상 표면에 번호 배지(#1, #2, ...)를 전역 분산 배치하고 labels_legend(GUID·이름·레이어·종류)를 반환한다. 솔리드·그룹·블록을 참조 커브·보조 객체보다 우선한다. 기본 false.",
       "type": "boolean"
     },
     "max_labels": {
@@ -5391,7 +5391,7 @@ Layout은 현재 탭과 관계없이 명시한 시트를 캡처하며, 이미지
           "type": "null"
         }
       ],
-      "description": "Named View에서 labels=true일 때 최대 배지 수(1..200). 생략 시 50.",
+      "description": "Named View에서 labels=true일 때 표시할 최대 배지 수(1..200). 화면 그리드 분산 선택 적용. 생략 시 50.",
       "maximum": 200,
       "minimum": 1
     },
@@ -5489,7 +5489,7 @@ Layout은 현재 탭과 관계없이 명시한 시트를 캡처하며, 이미지
       "type": "object"
     },
     "labels_legend": {
-      "description": "Named View에서 labels=true일 때 배지 번호(#1..)와 GUID·이름·레이어 매핑.",
+      "description": "Named View에서 labels=true일 때 시각(vision) 이미지 위 번호 배지(#1..)와 Rhino 객체 GUID·이름·레이어·종류를 연결하는 GUID 태그 범례.",
       "properties": {
         "entries": {
           "description": "이미지 위 배지(#1..#N)와 1:1로 대응하는 범례 목록",
@@ -5542,11 +5542,11 @@ Layout은 현재 탭과 관계없이 명시한 시트를 캡처하며, 이미지
           "type": "integer"
         },
         "total": {
-          "description": "뷰포트에서 찾은 레이블 후보 수",
+          "description": "근평면·활성 클리핑 평면·(불투명 뷰의) Z-Buffer 가림 필터를 통과한 가시 레이블 후보 수",
           "type": "integer"
         },
         "truncated": {
-          "description": "상한 또는 겹침 방지로 일부 후보가 생략되었는지 여부",
+          "description": "상한·스캔 상한 또는 겹침 방지로 일부 가시 후보가 생략되었는지 여부",
           "type": "boolean"
         }
       },

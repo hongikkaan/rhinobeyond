@@ -2716,7 +2716,7 @@ declare const tools: {
 
 ### capture_03-current_view
 
-현재 모델 뷰를 PNG로 캡처한다. 대상을 지정하면 실제 선택과 카메라가 바뀌며 isolate와 display_mode도 작업 화면에 적용된다. 고정 크기는 width·height와 scale_percent=100을 함께 지정한다.
+현재 모델 뷰를 PNG로 캡처한다. `labels=true`를 켜면 화면 위 실제 가시 형상 표면에 번호 배지(#1..)와 GUID 매핑(`labels_legend`)을 함께 제공하는 GUID 태그 시각(vision) 캡처로 동작한다(활성 클리핑 평면·근평면·불투명 뷰 Z-Buffer 가림 반영, 전역 분산 배치). 대상을 지정하면 실제 선택과 카메라가 바뀌며 isolate와 display_mode도 작업 화면에 적용된다. 고정 크기는 width·height와 scale_percent=100을 함께 지정한다.
 
 현재 화면만 캡처하며 객체의 저장 공간을 확인하지 않는다. 응답의 status="executed"는 캡처 실행 성공만 뜻하므로 실제 이미지에서 가림·과도한 축소 여부를 확인한다. 활성 Detail을 포함한 Layout 탭은 지원하지 않는다.
 
@@ -2748,11 +2748,11 @@ type LabelLegendEntry = {
 type LabelsLegend = {
   // 적용된 최대 배지 수(기본 50, 최대 200)
   max_labels: Integer;
-  // 뷰포트에서 찾은 레이블 후보 수
+  // 근평면·활성 클리핑 평면·(불투명 뷰의) Z-Buffer 가림 필터를 통과한 가시 레이블 후보 수
   total: Integer;
   // 실제로 이미지에 그린 배지 수
   shown: Integer;
-  // 상한 또는 겹침 방지로 일부 후보가 생략되었는지 여부
+  // 상한·스캔 상한 또는 겹침 방지로 일부 가시 후보가 생략되었는지 여부
   truncated: boolean;
   // 이미지 위 배지(#1..#N)와 1:1로 대응하는 범례 목록
   entries: LabelLegendEntry[];
@@ -2775,15 +2775,15 @@ declare const tools: {
     include_usage?: boolean;
     // target_ids가 필요하며 확대 전에 격리.
     isolate?: boolean;
-    // true면 화면에 번호 배지(#1, #2, ...)를 겹침 회피로 배치하고 structuredContent.labels_legend에 GUID·이름·레이어 매핑을 반환한다. 기본 false.
+    // true면 화면을 보며 객체 GUID를 바로 식별하는 GUID 태그 시각(vision) 캡처로 동작한다. 활성 클리핑 평면·근평면·불투명 뷰 Z-Buffer 가림(Wireframe/X-Ray/Ghosted 제외)을 반영해 가시 형상 표면에 번호 배지(#1, #2, ...)를 전역 분산 배치하고 labels_legend(GUID·이름·레이어·종류)를 반환한다. 솔리드·그룹·블록을 참조 커브·보조 객체보다 우선한다. 기본 false.
     labels?: boolean;
-    // labels=true일 때 표시할 최대 배지 수(1..200). 생략 시 50.
+    // labels=true일 때 표시할 최대 배지 수(1..200). 화면 그리드 분산 선택으로 구역별 대표 부재를 고른다. 생략 시 50.
     max_labels?: Integer | null;
     // temp(기본·단순 확인용) 또는 save(중간·최종 결과물을 Plan captures/에 보관).
     save_mode?: "temp" | "save";
     // 1..100. · 기본값 75
     scale_percent?: Integer;
-    // 선택·확대할 대상 ID를 하나 이상 지정. 생략 시 현재 구도로 캡처.
+    // 선택·확대할 대상 ID를 하나 이상 지정. 생략 시 현재 구도로 캡처. labels=true이면 isolate=false여도 지정 대상이 최우선으로 라벨을 받는다.
     target_ids?: string[] | null;
     // 기본 object. 다른 종류에는 target_ids 필요. block에는 배치 객체 ID, scene에는 Scene ID 사용.
     target_kind?: "object" | "group" | "block" | "holon" | "scene";
@@ -2806,7 +2806,7 @@ declare const tools: {
     };
     // 저장과 PNG 전달은 별개로 확인.
     image_file?: CaptureFile;
-    // labels=true일 때 배지 번호(#1..)와 GUID·이름·레이어 매핑.
+    // labels=true일 때 시각(vision) 이미지 위 번호 배지(#1..)와 Rhino 객체 GUID·이름·레이어·종류를 연결하는 GUID 태그 범례.
     labels_legend?: LabelsLegend;
     message?: string;
     // null이면 뷰 변경 적용을 확인하지 못한 상태.
@@ -2844,7 +2844,7 @@ declare const tools: {
 
 ### capture_04-defined_view
 
-Named View는 저장된 카메라로 캡처한다. Layout은 용지와 Detail의 인쇄 설정을 사용하므로 픽셀 크기·표시 모드·Detail 레이블을 생략한다.
+Named View는 저장된 카메라로 캡처하며, `labels=true`를 켜면 가시 형상 표면에 번호 배지(#1..)와 GUID 매핑(`labels_legend`)을 함께 제공하는 GUID 태그 시각(vision) 캡처로 동작한다(근평면·활성 클리핑 평면·불투명 뷰 Z-Buffer 가림 반영, 전역 분산 배치). Layout은 용지와 Detail의 인쇄 설정을 사용하므로 픽셀 크기·표시 모드·Detail 레이블을 생략한다.
 
 Layout은 현재 탭과 관계없이 명시한 시트를 캡처하며, 이미지가 개별 객체의 실제 저장 공간을 증명하지는 않는다. 출력 이미지에서 Detail이 비어 있거나 잘리지 않았는지 직접 확인한다.
 
@@ -2868,9 +2868,9 @@ declare const tools: {
     include_image?: boolean;
     // 이미지 크기와 픽셀 기준 토큰 추정치 포함.
     include_usage?: boolean;
-    // Named View 전용. true면 번호 배지(#1, #2, ...)와 structuredContent.labels_legend 매핑을 반환한다. 기본 false.
+    // Named View 전용. true면 화면을 보며 객체 GUID를 바로 식별하는 GUID 태그 시각(vision) 캡처로 동작한다. 활성 클리핑 평면·근평면·불투명 뷰 Z-Buffer 가림(Wireframe/X-Ray/Ghosted 제외)을 반영해 가시 형상 표면에 번호 배지(#1, #2, ...)를 전역 분산 배치하고 labels_legend(GUID·이름·레이어·종류)를 반환한다. 솔리드·그룹·블록을 참조 커브·보조 객체보다 우선한다. 기본 false.
     labels?: boolean;
-    // Named View에서 labels=true일 때 최대 배지 수(1..200). 생략 시 50.
+    // Named View에서 labels=true일 때 표시할 최대 배지 수(1..200). 화면 그리드 분산 선택 적용. 생략 시 50.
     max_labels?: Integer | null;
     // temp(기본·단순 확인용) 또는 save(중간·최종 결과물을 Plan captures/에 보관).
     save_mode?: "temp" | "save";
@@ -2881,7 +2881,7 @@ declare const tools: {
   }): Promise<CallToolResult<{
     error_code?: string;
     image_file?: CaptureFile;
-    // Named View에서 labels=true일 때 배지 번호(#1..)와 GUID·이름·레이어 매핑.
+    // Named View에서 labels=true일 때 시각(vision) 이미지 위 번호 배지(#1..)와 Rhino 객체 GUID·이름·레이어·종류를 연결하는 GUID 태그 범례.
     labels_legend?: LabelsLegend;
     message?: string;
     status?: string;

@@ -48,7 +48,7 @@ namespace RhinoAlmondBridge
         public static JObject GetViewportImage(RhinoDoc doc, string selector = "", int scalePercent = 75,
             string displayMode = "", bool labels = true, int depth = 1,
             string targetKind = "view", string target = "", int width = 0, int height = 0, string definedKind = "",
-            int maxLabels = ObservationEntities.DefaultMaxLabels)
+            int maxLabels = ObservationEntities.DefaultMaxLabels, ISet<Guid> priorityObjectIds = null)
         {
             selector = (selector ?? "").Trim().ToLowerInvariant();
             Guid targetId = Guid.Empty;
@@ -145,7 +145,7 @@ namespace RhinoAlmondBridge
                 var warnings = new JArray();
                 JObject labelsLegend;
                 using (var bitmap = CaptureImage(doc, view, namedView, size, scalePercent,
-                    mode, labels, depth, maxLabels, entities, warnings, out labelsLegend))
+                    mode, labels, depth, maxLabels, entities, warnings, out labelsLegend, priorityObjectIds))
                 {
                     if (bitmap == null)
                         return Error("capture_failed", "Rhino did not produce a viewport bitmap.");
@@ -239,7 +239,7 @@ namespace RhinoAlmondBridge
         private static Bitmap CaptureImage(RhinoDoc doc, RhinoView view, ViewInfo namedView,
             Size size, int scalePercent, DisplayModeDescription mode,
             bool labels, int depth, int maxLabels, List<ObservationEntities.Entity> entities,
-            JArray warnings, out JObject labelsLegend)
+            JArray warnings, out JObject labelsLegend, ISet<Guid> priorityObjectIds = null)
         {
             labelsLegend = null;
             var page = view as RhinoPageView;
@@ -253,7 +253,7 @@ namespace RhinoAlmondBridge
                 var bitmap = mode == null ? CaptureModelImage(doc, view, size) : view.CaptureToBitmap(size, mode);
                 if (bitmap != null && labels)
                     labelsLegend = ObservationEntities.DrawLabels(doc, bitmap, view.MainViewport,
-                        ObservationEntities.Roots(doc, ObservationEntities.ModelObjects(doc)), depth, warnings, maxLabels);
+                        ObservationEntities.Roots(doc, ObservationEntities.ModelObjects(doc)), depth, warnings, maxLabels, priorityObjectIds);
                 return bitmap;
             }
             if (RhinoDoc.ActiveDoc == null || RhinoDoc.ActiveDoc.RuntimeSerialNumber != doc.RuntimeSerialNumber)
@@ -292,7 +292,8 @@ namespace RhinoAlmondBridge
                     var bitmap = DisplayPipeline.DrawToBitmap(viewport, size.Width, size.Height);
                     if (bitmap != null && labels)
                         labelsLegend = ObservationEntities.DrawLabels(doc, bitmap, viewport,
-                            entities ?? ObservationEntities.Roots(doc, ObservationEntities.ModelObjects(doc)), depth, warnings, maxLabels);
+                            entities ?? ObservationEntities.Roots(doc, ObservationEntities.ModelObjects(doc)), depth, warnings, maxLabels,
+                            priorityObjectIds, namedView?.Viewport.Id);
                     return bitmap;
                 }
                 finally { if (pipeline != null) pipeline.Close(); }

@@ -4201,7 +4201,7 @@
         },
         "labels": {
           "type": "boolean",
-          "description": "true면 화면에 번호 배지(#1, #2, ...)를 겹침 회피로 배치하고 structuredContent.labels_legend에 GUID·이름·레이어 매핑을 반환한다. 기본 false."
+          "description": "true면 화면을 보며 객체 GUID를 바로 식별하는 GUID 태그 시각(vision) 캡처로 동작한다. 활성 클리핑 평면·근평면·불투명 뷰 Z-Buffer 가림(Wireframe/X-Ray/Ghosted 제외)을 반영해 가시 형상 표면에 번호 배지(#1, #2, ...)를 전역 분산 배치하고 labels_legend(GUID·이름·레이어·종류)를 반환한다. 솔리드·그룹·블록을 참조 커브·보조 객체보다 우선한다. 기본 false."
         },
         "max_labels": {
           "anyOf": [
@@ -4212,7 +4212,7 @@
               "type": "null"
             }
           ],
-          "description": "labels=true일 때 표시할 최대 배지 수(1..200). 생략 시 50.",
+          "description": "labels=true일 때 표시할 최대 배지 수(1..200). 화면 그리드 분산 선택으로 구역별 대표 부재를 고른다. 생략 시 50.",
           "minimum": 1,
           "maximum": 200
         },
@@ -4243,7 +4243,7 @@
               "type": "null"
             }
           ],
-          "description": "선택·확대할 대상 ID를 하나 이상 지정. 생략 시 현재 구도로 캡처."
+          "description": "선택·확대할 대상 ID를 하나 이상 지정. 생략 시 현재 구도로 캡처. labels=true이면 isolate=false여도 지정 대상이 최우선으로 라벨을 받는다."
         },
         "target_kind": {
           "type": "string",
@@ -4463,7 +4463,7 @@
             },
             "total": {
               "type": "integer",
-              "description": "뷰포트에서 찾은 레이블 후보 수"
+              "description": "근평면·활성 클리핑 평면·(불투명 뷰의) Z-Buffer 가림 필터를 통과한 가시 레이블 후보 수"
             },
             "shown": {
               "type": "integer",
@@ -4471,7 +4471,7 @@
             },
             "truncated": {
               "type": "boolean",
-              "description": "상한 또는 겹침 방지로 일부 후보가 생략되었는지 여부"
+              "description": "상한·스캔 상한 또는 겹침 방지로 일부 가시 후보가 생략되었는지 여부"
             },
             "entries": {
               "type": "array",
@@ -4523,7 +4523,7 @@
             "truncated",
             "entries"
           ],
-          "description": "labels=true일 때 배지 번호(#1..)와 GUID·이름·레이어 매핑."
+          "description": "labels=true일 때 시각(vision) 이미지 위 번호 배지(#1..)와 Rhino 객체 GUID·이름·레이어·종류를 연결하는 GUID 태그 범례."
         },
         "message": {
           "type": "string"
@@ -4703,7 +4703,7 @@
         },
         "labels": {
           "type": "boolean",
-          "description": "Named View 전용. true면 번호 배지(#1, #2, ...)와 structuredContent.labels_legend 매핑을 반환한다. 기본 false."
+          "description": "Named View 전용. true면 화면을 보며 객체 GUID를 바로 식별하는 GUID 태그 시각(vision) 캡처로 동작한다. 활성 클리핑 평면·근평면·불투명 뷰 Z-Buffer 가림(Wireframe/X-Ray/Ghosted 제외)을 반영해 가시 형상 표면에 번호 배지(#1, #2, ...)를 전역 분산 배치하고 labels_legend(GUID·이름·레이어·종류)를 반환한다. 솔리드·그룹·블록을 참조 커브·보조 객체보다 우선한다. 기본 false."
         },
         "max_labels": {
           "anyOf": [
@@ -4714,7 +4714,7 @@
               "type": "null"
             }
           ],
-          "description": "Named View에서 labels=true일 때 최대 배지 수(1..200). 생략 시 50.",
+          "description": "Named View에서 labels=true일 때 표시할 최대 배지 수(1..200). 화면 그리드 분산 선택 적용. 생략 시 50.",
           "minimum": 1,
           "maximum": 200
         },
@@ -4803,7 +4803,7 @@
             },
             "total": {
               "type": "integer",
-              "description": "뷰포트에서 찾은 레이블 후보 수"
+              "description": "근평면·활성 클리핑 평면·(불투명 뷰의) Z-Buffer 가림 필터를 통과한 가시 레이블 후보 수"
             },
             "shown": {
               "type": "integer",
@@ -4811,7 +4811,7 @@
             },
             "truncated": {
               "type": "boolean",
-              "description": "상한 또는 겹침 방지로 일부 후보가 생략되었는지 여부"
+              "description": "상한·스캔 상한 또는 겹침 방지로 일부 가시 후보가 생략되었는지 여부"
             },
             "entries": {
               "type": "array",
@@ -4863,7 +4863,7 @@
             "truncated",
             "entries"
           ],
-          "description": "Named View에서 labels=true일 때 배지 번호(#1..)와 GUID·이름·레이어 매핑."
+          "description": "Named View에서 labels=true일 때 시각(vision) 이미지 위 번호 배지(#1..)와 Rhino 객체 GUID·이름·레이어·종류를 연결하는 GUID 태그 범례."
         },
         "message": {
           "type": "string"

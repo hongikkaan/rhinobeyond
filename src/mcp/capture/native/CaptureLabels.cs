@@ -35,21 +35,24 @@ namespace RhinoAlmondBridge
 
         public const int DefaultMaxLabels = 50;
         public const int MaxAllowedLabels = 200;
+        private const int MaxScanEntities = 20000;
 
         internal readonly struct LabelCandidate
         {
-            public LabelCandidate(Entity entity, int depth, PointF anchor, float projectedArea)
+            public LabelCandidate(Entity entity, int depth, PointF anchor, float projectedArea, bool isFocused = false)
             {
                 Entity = entity;
                 Depth = depth;
                 Anchor = anchor;
                 ProjectedArea = projectedArea;
+                IsFocused = isFocused;
             }
 
             public Entity Entity { get; }
             public int Depth { get; }
             public PointF Anchor { get; }
             public float ProjectedArea { get; }
+            public bool IsFocused { get; }
         }
 
         private sealed class PlacedLabel
@@ -62,95 +65,737 @@ namespace RhinoAlmondBridge
             public bool HasLeader;
         }
 
+        private readonly struct ProjectionContext
+        {
+            public ProjectionContext(
+                RhinoViewport viewport,
+                int width,
+                int height,
+                double scaleX,
+                double scaleY,
+                bool hasNearPlane,
+                Plane nearPlane,
+                Vector3d nearInward,
+                Point3d cameraLocation,
+                Vector3d cameraDirection,
+                List<Plane> clippingPlanes,
+                double clipEpsilon,
+                double unitScaleToMeters,
+                ZBufferCapture zBuffer)
+            {
+                Viewport = viewport;
+                Width = width;
+                Height = height;
+                ScaleX = scaleX;
+                ScaleY = scaleY;
+                HasNearPlane = hasNearPlane;
+                NearPlane = nearPlane;
+                NearInward = nearInward;
+                CameraLocation = cameraLocation;
+                CameraDirection = cameraDirection;
+                ClippingPlanes = clippingPlanes;
+                ClipEpsilon = clipEpsilon;
+                UnitScaleToMeters = unitScaleToMeters;
+                ZBuffer = zBuffer;
+            }
+
+            public RhinoViewport Viewport { get; }
+            public int Width { get; }
+            public int Height { get; }
+            public double ScaleX { get; }
+            public double ScaleY { get; }
+            public bool HasNearPlane { get; }
+            public Plane NearPlane { get; }
+            public Vector3d NearInward { get; }
+            public Point3d CameraLocation { get; }
+            public Vector3d CameraDirection { get; }
+            public List<Plane> ClippingPlanes { get; }
+            public double ClipEpsilon { get; }
+            public double UnitScaleToMeters { get; }
+            public ZBufferCapture ZBuffer { get; }
+
+            public double SignedNearDepth(Point3d point)
+            {
+                if (!HasNearPlane) return 1.0;
+                return (point - NearPlane.Origin) * NearInward;
+            }
+
+            public double CameraDepth(Point3d point)
+            {
+                return (point - CameraLocation) * CameraDirection;
+            }
+
+            public bool IsClippedPoint(Point3d point)
+            {
+                if (ClippingPlanes == null || ClippingPlanes.Count == 0) return false;
+                for (int i = 0; i < ClippingPlanes.Count; i++)
+                {
+                    // Rhino ClippingPlaneSurface.Plane normal points toward the clipped (hidden) half-space.
+                    if (ClippingPlanes[i].DistanceTo(point) > ClipEpsilon)
+                        return true;
+                }
+                return false;
+            }
+
+            public bool IsBoundsFullyClipped(BoundingBox bounds)
+            {
+                if (ClippingPlanes == null || ClippingPlanes.Count == 0 || !bounds.IsValid) return false;
+                var corners = bounds.GetCorners();
+                if (corners == null || corners.Length == 0) return false;
+                for (int i = 0; i < ClippingPlanes.Count; i++)
+                {
+                    var plane = ClippingPlanes[i];
+                    bool allClipped = true;
+                    for (int c = 0; c < corners.Length; c++)
+                    {
+                        if (plane.DistanceTo(corners[c]) <= ClipEpsilon)
+                        {
+                            allClipped = false;
+                            break;
+                        }
+                    }
+                    if (allClipped) return true;
+                }
+                return false;
+            }
+        }
+
+        private static readonly int[,] BoxEdges =
+        {
+            { 0, 1 }, { 1, 2 }, { 2, 3 }, { 3, 0 },
+            { 4, 5 }, { 5, 6 }, { 6, 7 }, { 7, 4 },
+            { 0, 4 }, { 1, 5 }, { 2, 6 }, { 3, 7 }
+        };
+
         public static JObject DrawLabels(RhinoDoc doc, Bitmap bitmap, RhinoViewport viewport,
-            IEnumerable<Entity> roots, int depth, JArray warnings, int maxLabels = DefaultMaxLabels)
+            IEnumerable<Entity> roots, int depth, JArray warnings, int maxLabels = DefaultMaxLabels,
+            ISet<Guid> priorityObjectIds = null, Guid? sourceViewportId = null)
         {
             int cap = Math.Max(1, Math.Min(MaxAllowedLabels, maxLabels));
-            int scanLimit = Math.Max(cap * 20, 1000);
+            int scanLimit = Math.Max(cap * 200, MaxScanEntities);
+
+            var clippingPlanes = CollectActiveClippingPlanes(doc, viewport, sourceViewportId);
+            double clipEps = Math.Max(1e-4, doc != null ? doc.ModelAbsoluteTolerance : 1e-3);
+
             bool scanTruncated, depthLimited;
             var rows = Expand(doc, roots, depth, scanLimit, out scanTruncated, out depthLimited,
-                entity => entity.Bounds.IsValid && viewport.IsVisible(entity.Bounds));
+                entity => entity.Bounds.IsValid &&
+                          viewport != null &&
+                          viewport.IsVisible(entity.Bounds) &&
+                          !IsBoundsFullyClippedByPlanes(entity.Bounds, clippingPlanes, clipEps));
 
             var candidates = new List<LabelCandidate>(rows.Count);
             if (bitmap != null && viewport != null && bitmap.Width > 0 && bitmap.Height > 0 &&
-                viewport.Size.Width > 0 && viewport.Size.Height > 0)
+                viewport.Size.Width > 0 && viewport.Size.Height > 0 && rows.Count > 0)
             {
                 double scaleX = (double)bitmap.Width / viewport.Size.Width;
                 double scaleY = (double)bitmap.Height / viewport.Size.Height;
-                foreach (var entity in rows)
+
+                var camLoc = viewport.CameraLocation;
+                var camDir = viewport.CameraDirection;
+                if (camDir.IsValid && camDir.Length > 1e-9)
+                    camDir.Unitize();
+                else
+                    camDir = new Vector3d(0, 0, -1);
+
+                bool hasNear = viewport.GetFrustumNearPlane(out Plane nearPlane) && nearPlane.IsValid;
+                Vector3d nearInward = camDir;
+                if (hasNear)
                 {
-                    if (TryProjectEntity(viewport, entity, bitmap.Width, bitmap.Height, scaleX, scaleY,
-                        out PointF anchor, out float projectedArea))
+                    nearInward = nearPlane.Normal;
+                    if (nearInward.IsValid && nearInward.Length > 1e-9)
                     {
-                        int entityDepth = entity.Path == null || entity.Path.Length == 0 ? 1 : entity.Path.Length;
-                        candidates.Add(new LabelCandidate(entity, entityDepth, anchor, projectedArea));
+                        nearInward.Unitize();
+                        if (nearInward * camDir < 0.0)
+                            nearInward = -nearInward;
                     }
+                    else
+                    {
+                        hasNear = false;
+                    }
+                }
+
+                double unitScale = ResolveModelUnitsPerMeter(doc);
+
+                ZBufferCapture zBuffer = null;
+                try
+                {
+                    if (ShouldUseZBufferOcclusion(viewport))
+                    {
+                        var captured = new ZBufferCapture(viewport);
+                        if (captured.HitCount() > 0)
+                            zBuffer = captured;
+                        else
+                            captured.Dispose();
+                    }
+                }
+                catch
+                {
+                    zBuffer?.Dispose();
+                    zBuffer = null;
+                }
+
+                try
+                {
+                    var ctx = new ProjectionContext(
+                        viewport, bitmap.Width, bitmap.Height, scaleX, scaleY,
+                        hasNear, nearPlane, nearInward, camLoc, camDir,
+                        clippingPlanes, clipEps, unitScale, zBuffer);
+
+                    foreach (var entity in rows)
+                    {
+                        if (TryProjectEntity(in ctx, entity, out PointF anchor, out float projectedArea))
+                        {
+                            int entityDepth = entity.Path == null || entity.Path.Length == 0 ? 1 : entity.Path.Length;
+                            bool isFocused = IsEntityFocused(entity, priorityObjectIds);
+                            candidates.Add(new LabelCandidate(entity, entityDepth, anchor, projectedArea, isFocused));
+                        }
+                    }
+                }
+                finally
+                {
+                    zBuffer?.Dispose();
                 }
             }
 
             return RenderLabelOverlay(bitmap, candidates, cap, scanTruncated, warnings);
         }
 
-        private static bool TryProjectEntity(RhinoViewport viewport, Entity entity, int width, int height,
-            double scaleX, double scaleY, out PointF anchor, out float projectedArea)
+        private static bool IsEntityFocused(Entity entity, ISet<Guid> priorityObjectIds)
+        {
+            if (priorityObjectIds == null || priorityObjectIds.Count == 0 || entity == null)
+                return false;
+            if (priorityObjectIds.Contains(entity.Id))
+                return true;
+            if (entity.Members != null)
+            {
+                for (int i = 0; i < entity.Members.Length; i++)
+                {
+                    if (entity.Members[i] != null && priorityObjectIds.Contains(entity.Members[i].Id))
+                        return true;
+                }
+            }
+            return false;
+        }
+
+        private static double ResolveModelUnitsPerMeter(RhinoDoc doc)
+        {
+            if (doc == null) return 1.0;
+            try
+            {
+                double scale = RhinoMath.UnitScale(UnitSystem.Meters, doc.ModelUnitSystem);
+                if (Double.IsFinite(scale) && scale > 1e-6)
+                    return scale;
+            }
+            catch
+            {
+                // Fall back to 1.0 when unit system is unset or custom.
+            }
+            return 1.0;
+        }
+
+        private static bool ShouldUseZBufferOcclusion(RhinoViewport viewport)
+        {
+            var mode = viewport?.DisplayMode;
+            if (mode == null) return false;
+            var attrs = mode.DisplayAttributes;
+            if (attrs != null)
+            {
+                if (!attrs.ShadingEnabled) return false;
+                if (attrs.XrayAllObjects) return false;
+            }
+            string name = mode.EnglishName ?? "";
+            if (name.IndexOf("wireframe", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                name.IndexOf("x-ray", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                name.IndexOf("xray", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                name.IndexOf("ghost", StringComparison.OrdinalIgnoreCase) >= 0)
+                return false;
+            return true;
+        }
+
+        private static List<Plane> CollectActiveClippingPlanes(RhinoDoc doc, RhinoViewport viewport, Guid? sourceViewportId)
+        {
+            var planes = new List<Plane>();
+            if (doc == null || viewport == null) return planes;
+            var seen = new HashSet<Guid>();
+            try
+            {
+                var found = doc.Objects.FindClippingPlanesForViewport(viewport);
+                if (found != null)
+                {
+                    foreach (var cp in found)
+                    {
+                        if (cp == null || cp.IsDeleted || !seen.Add(cp.Id)) continue;
+                        var surf = cp.ClippingPlaneGeometry;
+                        if (surf != null && surf.Plane.IsValid)
+                            planes.Add(surf.Plane);
+                    }
+                }
+            }
+            catch
+            {
+                // Ignore if viewport/table does not support clipping plane lookup.
+            }
+
+            if (sourceViewportId.HasValue && sourceViewportId.Value != Guid.Empty && sourceViewportId.Value != viewport.Id)
+            {
+                try
+                {
+                    foreach (var obj in doc.Objects.GetObjectList(new ObjectEnumeratorSettings
+                    {
+                        NormalObjects = true, HiddenObjects = true, LockedObjects = true,
+                        ReferenceObjects = true, DeletedObjects = false, IdefObjects = false
+                    }))
+                    {
+                        if (!(obj is ClippingPlaneObject cp) || cp.IsDeleted || !seen.Add(cp.Id)) continue;
+                        var surf = cp.ClippingPlaneGeometry;
+                        if (surf == null || !surf.Plane.IsValid) continue;
+                        var vpIds = surf.ViewportIds();
+                        if (vpIds != null && vpIds.Contains(sourceViewportId.Value))
+                            planes.Add(surf.Plane);
+                    }
+                }
+                catch
+                {
+                    // Detached named-view fallback is best-effort.
+                }
+            }
+
+            return planes;
+        }
+
+        private static bool IsBoundsFullyClippedByPlanes(BoundingBox bounds, List<Plane> planes, double clipEps)
+        {
+            if (planes == null || planes.Count == 0 || !bounds.IsValid) return false;
+            var corners = bounds.GetCorners();
+            if (corners == null || corners.Length == 0) return false;
+            for (int i = 0; i < planes.Count; i++)
+            {
+                var plane = planes[i];
+                bool allClipped = true;
+                for (int c = 0; c < corners.Length; c++)
+                {
+                    if (plane.DistanceTo(corners[c]) <= clipEps)
+                    {
+                        allClipped = false;
+                        break;
+                    }
+                }
+                if (allClipped) return true;
+            }
+            return false;
+        }
+
+        private static bool TryProjectEntity(in ProjectionContext ctx, Entity entity, out PointF anchor, out float projectedArea)
         {
             anchor = PointF.Empty;
             projectedArea = 1f;
-            if (!entity.Bounds.IsValid || !viewport.IsVisible(entity.Bounds))
+            if (!entity.Bounds.IsValid || !ctx.Viewport.IsVisible(entity.Bounds) || ctx.IsBoundsFullyClipped(entity.Bounds))
+                return false;
+
+            if (!TryComputeClippedProjectedArea(in ctx, entity.Bounds, out projectedArea))
+                return false;
+
+            bool isWireEntity = IsWireLikeKind(entity.Kind);
+            var samples = new List<Point3d>(32);
+            CollectGeometrySamples(entity, samples, maxSamples: 32);
+
+            if (samples.Count == 0)
+            {
+                // Offline/mock GeometryProxy fallback: only accept Bounds.Center or front-of-near-plane corners that project inside the viewport.
+                samples.Add(entity.Bounds.Center);
+                var corners = entity.Bounds.GetCorners();
+                if (corners != null)
+                {
+                    foreach (var corner in corners)
+                        samples.Add(corner);
+                }
+            }
+
+            float marginX = Math.Min(6f, Math.Max(2f, ctx.Width * 0.5f - 1f));
+            float marginY = Math.Min(6f, Math.Max(2f, ctx.Height * 0.5f - 1f));
+            float centerX = ctx.Width * 0.5f;
+            float centerY = ctx.Height * 0.5f;
+
+            bool foundAnchor = false;
+            PointF bestAnchor = PointF.Empty;
+            double bestScore = double.MaxValue;
+
+            for (int i = 0; i < samples.Count; i++)
+            {
+                var pt = samples[i];
+                if (!pt.IsValid) continue;
+                if (ctx.SignedNearDepth(pt) < 0.0) continue;
+                if (ctx.IsClippedPoint(pt)) continue;
+
+                var client = ctx.Viewport.WorldToClient(pt);
+                if (!Double.IsFinite(client.X) || !Double.IsFinite(client.Y)) continue;
+                float px = (float)(client.X * ctx.ScaleX);
+                float py = (float)(client.Y * ctx.ScaleY);
+                if (!Single.IsFinite(px) || !Single.IsFinite(py)) continue;
+                if (px < marginX || px > ctx.Width - marginX || py < marginY || py > ctx.Height - marginY)
+                    continue;
+
+                if (ctx.ZBuffer != null && IsOccludedByZBuffer(in ctx, pt, client.X, client.Y, isWireEntity))
+                    continue;
+
+                // Prefer earlier (more central/representative) surface samples, slightly favoring points closer to frame interior.
+                double dx = (px - centerX) / Math.Max(1.0, ctx.Width);
+                double dy = (py - centerY) / Math.Max(1.0, ctx.Height);
+                double edgeDist = Math.Min(Math.Min(px, ctx.Width - px), Math.Min(py, ctx.Height - py));
+                double edgePenalty = edgeDist < 18.0 ? (18.0 - edgeDist) * 0.15 : 0.0;
+                double score = i * 0.25 + (dx * dx + dy * dy) + edgePenalty;
+
+                if (score < bestScore)
+                {
+                    bestScore = score;
+                    bestAnchor = new PointF(px, py);
+                    foundAnchor = true;
+                }
+            }
+
+            if (!foundAnchor)
+                return false;
+
+            anchor = bestAnchor;
+            return true;
+        }
+
+        private static bool TryComputeClippedProjectedArea(in ProjectionContext ctx, BoundingBox bounds, out float projectedArea)
+        {
+            projectedArea = 1f;
+            var corners = bounds.GetCorners();
+            if (corners == null || corners.Length != 8)
+                return false;
+
+            var depths = new double[8];
+            int inFrontCount = 0;
+            for (int i = 0; i < 8; i++)
+            {
+                depths[i] = ctx.SignedNearDepth(corners[i]);
+                if (depths[i] >= 0.0) inFrontCount++;
+            }
+
+            if (inFrontCount == 0)
                 return false;
 
             float minX = float.MaxValue, minY = float.MaxValue;
             float maxX = float.MinValue, maxY = float.MinValue;
-            int finiteCorners = 0;
-            foreach (var corner in entity.Bounds.GetCorners())
+            int projectedPoints = 0;
+            var viewport = ctx.Viewport;
+            double scaleX = ctx.ScaleX;
+            double scaleY = ctx.ScaleY;
+
+            void Accumulate(Point3d worldPt)
             {
-                var client = viewport.WorldToClient(corner);
-                if (!Double.IsFinite(client.X) || !Double.IsFinite(client.Y))
-                    continue;
+                var client = viewport.WorldToClient(worldPt);
+                if (!Double.IsFinite(client.X) || !Double.IsFinite(client.Y)) return;
                 float px = (float)(client.X * scaleX);
                 float py = (float)(client.Y * scaleY);
-                if (!Single.IsFinite(px) || !Single.IsFinite(py))
-                    continue;
+                if (!Single.IsFinite(px) || !Single.IsFinite(py)) return;
                 if (px < minX) minX = px;
                 if (px > maxX) maxX = px;
                 if (py < minY) minY = py;
                 if (py > maxY) maxY = py;
-                finiteCorners++;
+                projectedPoints++;
             }
 
-            if (finiteCorners > 0)
+            for (int i = 0; i < 8; i++)
             {
-                if (maxX < 0f || minX > width || maxY < 0f || minY > height)
-                    return false;
-                float clipW = Math.Max(0f, Math.Min(maxX, width) - Math.Max(minX, 0f));
-                float clipH = Math.Max(0f, Math.Min(maxY, height) - Math.Max(minY, 0f));
-                projectedArea = Math.Max(1f, clipW * clipH);
+                if (depths[i] >= 0.0)
+                    Accumulate(corners[i]);
             }
 
-            var centerClient = viewport.WorldToClient(entity.Bounds.Center);
-            float ax = (float)(centerClient.X * scaleX);
-            float ay = (float)(centerClient.Y * scaleY);
-            if (!Single.IsFinite(ax) || !Single.IsFinite(ay) ||
-                ax < 4f || ax > width - 4f || ay < 4f || ay > height - 4f)
+            if (inFrontCount < 8)
             {
-                if (finiteCorners > 0)
+                // Clip bounding box edges against the near plane so behind-camera corners never invert projection.
+                for (int e = 0; e < 12; e++)
                 {
-                    ax = (Math.Max(minX, 0f) + Math.Min(maxX, width)) * 0.5f;
-                    ay = (Math.Max(minY, 0f) + Math.Min(maxY, height)) * 0.5f;
-                }
-                else
-                {
-                    ax = width * 0.5f;
-                    ay = height * 0.5f;
+                    int i0 = BoxEdges[e, 0];
+                    int i1 = BoxEdges[e, 1];
+                    double d0 = depths[i0];
+                    double d1 = depths[i1];
+                    if ((d0 >= 0.0) == (d1 >= 0.0)) continue;
+                    double denom = d0 - d1;
+                    if (Math.Abs(denom) < 1e-12) continue;
+                    double t = d0 / denom;
+                    var clipped = corners[i0] + (corners[i1] - corners[i0]) * t;
+                    Accumulate(clipped);
                 }
             }
 
-            float edgeX = Math.Min(6f, Math.Max(0f, width * 0.5f - 1f));
-            float edgeY = Math.Min(6f, Math.Max(0f, height * 0.5f - 1f));
-            anchor = new PointF(
-                Math.Max(edgeX, Math.Min(ax, width - edgeX)),
-                Math.Max(edgeY, Math.Min(ay, height - edgeY)));
+            if (projectedPoints == 0)
+                return false;
+
+            if (maxX < 0f || minX > ctx.Width || maxY < 0f || minY > ctx.Height)
+                return false;
+
+            float clipW = Math.Max(0f, Math.Min(maxX, ctx.Width) - Math.Max(minX, 0f));
+            float clipH = Math.Max(0f, Math.Min(maxY, ctx.Height) - Math.Max(minY, 0f));
+            if (clipW <= 0f || clipH <= 0f)
+                return false;
+
+            projectedArea = Math.Max(1f, clipW * clipH);
             return true;
+        }
+
+        private static bool IsOccludedByZBuffer(in ProjectionContext ctx, Point3d samplePoint, double clientX, double clientY, bool isWireEntity)
+        {
+            int vx = (int)Math.Round(clientX);
+            int vy = (int)Math.Round(clientY);
+            int maxW = ctx.Viewport.Size.Width;
+            int maxH = ctx.Viewport.Size.Height;
+            if (vx < 0 || vx >= maxW || vy < 0 || vy >= maxH)
+                return true;
+
+            double sampleDepth = ctx.CameraDepth(samplePoint);
+            bool hasHit = false;
+            double closestHitDepth = double.MaxValue;
+
+            // Sample a small 3x3 pixel neighborhood to absorb sub-pixel rasterization jitter.
+            for (int dy = -1; dy <= 1; dy++)
+            {
+                int sy = vy + dy;
+                if (sy < 0 || sy >= maxH) continue;
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    int sx = vx + dx;
+                    if (sx < 0 || sx >= maxW) continue;
+                    var hit = ctx.ZBuffer.WorldPointAt(sx, sy);
+                    if (!hit.IsValid) continue;
+                    double hitDepth = ctx.CameraDepth(hit);
+                    if (!Double.IsFinite(hitDepth)) continue;
+                    if (hitDepth < closestHitDepth)
+                        closestHitDepth = hitDepth;
+                    hasHit = true;
+                }
+            }
+
+            if (!hasHit)
+            {
+                // For solid entities in opaque display modes, zero z-buffer hits means empty background (void/hole).
+                // Wire-like entities (curves/points/dots) may not populate the z-buffer, so allow them on empty background.
+                return !isWireEntity;
+            }
+
+            // Allow small tessellation/surface tolerance scaled to document units and viewing distance.
+            double minTol = 0.05 * ctx.UnitScaleToMeters;
+            double maxTol = 0.25 * ctx.UnitScaleToMeters;
+            double distTol = Math.Abs(sampleDepth) * 0.008;
+            double tolerance = Math.Max(minTol, Math.Min(maxTol, distTol));
+            return sampleDepth > closestHitDepth + tolerance;
+        }
+
+        private static void CollectGeometrySamples(Entity entity, List<Point3d> samples, int maxSamples)
+        {
+            if (entity == null || samples.Count >= maxSamples) return;
+
+            if (entity.Kind == "Group" && entity.Members != null && entity.Members.Length > 0)
+            {
+                var orderedMembers = entity.Members
+                    .Where(m => m != null && !m.IsDeleted && m.Geometry != null)
+                    .OrderByDescending(m =>
+                    {
+                        var b = m.Geometry.GetBoundingBox(true);
+                        return b.IsValid ? b.Diagonal.Length : 0.0;
+                    })
+                    .Take(6);
+                foreach (var member in orderedMembers)
+                {
+                    CollectObjectGeometrySamples(member, entity.ToWorld, samples, maxSamples);
+                    if (samples.Count >= maxSamples) break;
+                }
+                return;
+            }
+
+            if (entity.Object is InstanceObject block)
+            {
+                var defObjs = block.InstanceDefinition?.GetObjects();
+                if (defObjs != null && defObjs.Length > 0)
+                {
+                    var ordered = defObjs
+                        .Where(o => o != null && !o.IsDeleted && o.Geometry != null)
+                        .OrderByDescending(o =>
+                        {
+                            var b = o.Geometry.GetBoundingBox(true);
+                            return b.IsValid ? b.Diagonal.Length : 0.0;
+                        })
+                        .Take(6);
+                    foreach (var defObj in ordered)
+                    {
+                        CollectObjectGeometrySamples(defObj, entity.ToWorld, samples, maxSamples);
+                        if (samples.Count >= maxSamples) break;
+                    }
+                }
+                return;
+            }
+
+            if (entity.Object != null)
+                CollectObjectGeometrySamples(entity.Object, entity.ToWorld, samples, maxSamples);
+        }
+
+        private static void CollectObjectGeometrySamples(RhinoObject obj, Transform toWorld, List<Point3d> samples, int maxSamples)
+        {
+            if (obj == null || obj.Geometry == null || samples.Count >= maxSamples) return;
+            object rawGeom = obj.Geometry;
+            if (!(rawGeom is GeometryBase geom))
+                return;
+
+            void AddPoint(Point3d p)
+            {
+                if (!p.IsValid || samples.Count >= maxSamples) return;
+                if (toWorld.IsValid && toWorld != Transform.Identity)
+                    p.Transform(toWorld);
+                if (p.IsValid)
+                    samples.Add(p);
+            }
+
+            if (geom is Extrusion extrusion)
+            {
+                double[] sValues = { 0.5, 0.25, 0.75, 0.0, 1.0 };
+                foreach (double s in sValues)
+                {
+                    if (samples.Count >= maxSamples) break;
+                    using (var profile = extrusion.Profile3d(0, s))
+                    {
+                        if (profile == null || !profile.IsValid) continue;
+                        var dom = profile.Domain;
+                        AddPoint(profile.PointAt(dom.ParameterAt(0.5)));
+                        AddPoint(profile.PointAt(dom.ParameterAt(0.25)));
+                        AddPoint(profile.PointAt(dom.ParameterAt(0.75)));
+                        AddPoint(profile.PointAt(dom.ParameterAt(0.0)));
+                    }
+                }
+                using (var path = extrusion.PathLineCurve())
+                {
+                    if (path != null && path.IsValid)
+                        AddPoint(path.PointAt(path.Domain.Mid));
+                }
+                return;
+            }
+
+            if (geom is Brep brep)
+            {
+                int faceCount = brep.Faces.Count;
+                if (faceCount > 0)
+                {
+                    var faceIndices = Enumerable.Range(0, faceCount)
+                        .Select(idx =>
+                        {
+                            var fb = brep.Faces[idx].GetBoundingBox(false);
+                            double diag = fb.IsValid ? fb.Diagonal.Length : 0.0;
+                            return (Index: idx, Diag: diag);
+                        })
+                        .OrderByDescending(x => x.Diag)
+                        .Take(8);
+
+                    foreach (var item in faceIndices)
+                    {
+                        if (samples.Count >= maxSamples) break;
+                        var face = brep.Faces[item.Index];
+                        var du = face.Domain(0);
+                        var dv = face.Domain(1);
+                        AddPoint(face.PointAt(du.Mid, dv.Mid));
+                        if (faceCount <= 12)
+                        {
+                            AddPoint(face.PointAt(du.ParameterAt(0.2), dv.Mid));
+                            AddPoint(face.PointAt(du.ParameterAt(0.8), dv.Mid));
+                            AddPoint(face.PointAt(du.Mid, dv.ParameterAt(0.2)));
+                            AddPoint(face.PointAt(du.Mid, dv.ParameterAt(0.8)));
+                        }
+                    }
+                }
+
+                int edgeCount = brep.Edges.Count;
+                if (edgeCount > 0 && samples.Count < maxSamples)
+                {
+                    int step = Math.Max(1, edgeCount / 6);
+                    for (int i = 0; i < edgeCount && samples.Count < maxSamples; i += step)
+                    {
+                        var edge = brep.Edges[i];
+                        AddPoint(edge.PointAt(edge.Domain.Mid));
+                    }
+                }
+                return;
+            }
+
+            if (geom is Surface surface)
+            {
+                var du = surface.Domain(0);
+                var dv = surface.Domain(1);
+                AddPoint(surface.PointAt(du.Mid, dv.Mid));
+                AddPoint(surface.PointAt(du.ParameterAt(0.25), dv.Mid));
+                AddPoint(surface.PointAt(du.ParameterAt(0.75), dv.Mid));
+                AddPoint(surface.PointAt(du.Mid, dv.ParameterAt(0.25)));
+                AddPoint(surface.PointAt(du.Mid, dv.ParameterAt(0.75)));
+                return;
+            }
+
+            if (geom is Mesh mesh)
+            {
+                int vCount = mesh.Vertices.Count;
+                if (vCount > 0)
+                {
+                    var center = mesh.GetBoundingBox(false).Center;
+                    int step = Math.Max(1, vCount / 64);
+                    Point3d closest = Point3d.Unset;
+                    double bestDistSq = double.MaxValue;
+                    for (int i = 0; i < vCount; i += step)
+                    {
+                        var vp = (Point3d)mesh.Vertices[i];
+                        double dSq = vp.DistanceToSquared(center);
+                        if (dSq < bestDistSq)
+                        {
+                            bestDistSq = dSq;
+                            closest = vp;
+                        }
+                    }
+                    AddPoint(closest);
+
+                    int sampleStep = Math.Max(1, vCount / 10);
+                    for (int i = 0; i < vCount && samples.Count < maxSamples; i += sampleStep)
+                        AddPoint((Point3d)mesh.Vertices[i]);
+                }
+                return;
+            }
+
+            if (geom is Curve curve)
+            {
+                var dom = curve.Domain;
+                // Sample interior-first along the curve so long grids/beams land on a visible on-screen segment.
+                double[] tFractions = { 0.5, 0.35, 0.65, 0.2, 0.8, 0.1, 0.9, 0.05, 0.95 };
+                foreach (double f in tFractions)
+                    AddPoint(curve.PointAt(dom.ParameterAt(f)));
+                return;
+            }
+
+            if (geom is Rhino.Geometry.Point pt)
+            {
+                AddPoint(pt.Location);
+                return;
+            }
+
+            if (geom is TextDot dot)
+            {
+                AddPoint(dot.Point);
+                return;
+            }
+
+            var bb = geom.GetBoundingBox(false);
+            if (bb.IsValid)
+                AddPoint(bb.Center);
+        }
+
+        private static bool IsWireLikeKind(string kind)
+        {
+            if (String.IsNullOrEmpty(kind)) return false;
+            return kind.Equals("Curve", StringComparison.OrdinalIgnoreCase) ||
+                   kind.Equals("Point", StringComparison.OrdinalIgnoreCase) ||
+                   kind.Equals("PointSet", StringComparison.OrdinalIgnoreCase) ||
+                   kind.Equals("TextDot", StringComparison.OrdinalIgnoreCase) ||
+                   kind.Equals("Annotation", StringComparison.OrdinalIgnoreCase) ||
+                   kind.Equals("ClipPlane", StringComparison.OrdinalIgnoreCase) ||
+                   kind.Equals("Light", StringComparison.OrdinalIgnoreCase);
         }
 
         internal static JObject RenderLabelOverlay(Bitmap bitmap, IReadOnlyList<LabelCandidate> candidates,
@@ -172,12 +817,7 @@ namespace RhinoAlmondBridge
             int height = bitmap.Height;
             float rowBand = Math.Max(24f, height / 20f);
 
-            var selected = candidates
-                .OrderByDescending(PriorityScore)
-                .ThenBy(c => c.Entity.Kind, StringComparer.Ordinal)
-                .ThenBy(c => c.Entity.Name, StringComparer.Ordinal)
-                .ThenBy(c => c.Entity.Id)
-                .Take(cap)
+            var selected = SelectSpatiallyBalancedCandidates(candidates, cap, width, height)
                 .OrderBy(c => (int)(c.Anchor.Y / rowBand))
                 .ThenBy(c => c.Anchor.X)
                 .ThenBy(c => c.Entity.Kind, StringComparer.Ordinal)
@@ -306,6 +946,112 @@ namespace RhinoAlmondBridge
             return BuildLegend(cap, totalCandidates, placed.Count, truncated, entries);
         }
 
+        private static List<LabelCandidate> SelectSpatiallyBalancedCandidates(
+            IReadOnlyList<LabelCandidate> candidates, int cap, int width, int height)
+        {
+            if (candidates.Count <= cap)
+                return candidates.ToList();
+
+            double aspect = (double)width / Math.Max(1, height);
+            int cols = Math.Max(3, Math.Min(8, (int)Math.Ceiling(Math.Sqrt(cap * Math.Max(0.5, aspect)))));
+            int rows = Math.Max(3, Math.Min(6, (int)Math.Ceiling(cols / Math.Max(0.5, aspect))));
+
+            var focused = new List<LabelCandidate>();
+            var buckets = new Dictionary<int, List<(LabelCandidate Candidate, float Score)>>();
+
+            foreach (var c in candidates)
+            {
+                if (c.IsFocused)
+                {
+                    focused.Add(c);
+                    continue;
+                }
+                int gx = Math.Max(0, Math.Min(cols - 1, (int)(c.Anchor.X / Math.Max(1f, width) * cols)));
+                int gy = Math.Max(0, Math.Min(rows - 1, (int)(c.Anchor.Y / Math.Max(1f, height) * rows)));
+                int key = gy * cols + gx;
+                if (!buckets.TryGetValue(key, out var list))
+                {
+                    list = new List<(LabelCandidate, float)>();
+                    buckets[key] = list;
+                }
+                list.Add((c, PriorityScore(c)));
+            }
+
+            var result = new List<LabelCandidate>(cap);
+            if (focused.Count > 0)
+            {
+                result.AddRange(focused
+                    .OrderByDescending(PriorityScore)
+                    .ThenBy(c => c.Entity.Kind, StringComparer.Ordinal)
+                    .ThenBy(c => c.Entity.Name, StringComparer.Ordinal)
+                    .ThenBy(c => c.Entity.Id)
+                    .Take(cap));
+                if (result.Count >= cap)
+                    return result;
+            }
+
+            foreach (var list in buckets.Values)
+            {
+                list.Sort((a, b) =>
+                {
+                    int cmp = b.Score.CompareTo(a.Score);
+                    if (cmp != 0) return cmp;
+                    cmp = StringComparer.Ordinal.Compare(a.Candidate.Entity.Kind, b.Candidate.Entity.Kind);
+                    if (cmp != 0) return cmp;
+                    cmp = StringComparer.Ordinal.Compare(a.Candidate.Entity.Name, b.Candidate.Entity.Name);
+                    if (cmp != 0) return cmp;
+                    return a.Candidate.Entity.Id.CompareTo(b.Candidate.Entity.Id);
+                });
+            }
+
+            // Pick iteratively with per-cell crowding decay so comparable structural members spread across
+            // the whole viewport while high-priority named solids still outrank tiny unnamed clutter.
+            const float CrowdingDecayPerPick = 85f;
+            var pickedPerCell = new Dictionary<int, int>(buckets.Count);
+            var cellKeys = buckets.Keys.ToList();
+
+            while (result.Count < cap)
+            {
+                int bestKey = -1;
+                float bestEffective = float.NegativeInfinity;
+                LabelCandidate bestCand = default;
+
+                for (int i = 0; i < cellKeys.Count; i++)
+                {
+                    int key = cellKeys[i];
+                    pickedPerCell.TryGetValue(key, out int pickedCount);
+                    var list = buckets[key];
+                    if (pickedCount >= list.Count) continue;
+
+                    var next = list[pickedCount];
+                    float effective = next.Score - pickedCount * CrowdingDecayPerPick;
+                    if (bestKey == -1 || effective > bestEffective ||
+                        (effective == bestEffective && CompareTieBreak(next.Candidate, bestCand) < 0))
+                    {
+                        bestKey = key;
+                        bestEffective = effective;
+                        bestCand = next.Candidate;
+                    }
+                }
+
+                if (bestKey == -1) break;
+                result.Add(bestCand);
+                pickedPerCell.TryGetValue(bestKey, out int current);
+                pickedPerCell[bestKey] = current + 1;
+            }
+
+            return result;
+        }
+
+        private static int CompareTieBreak(LabelCandidate a, LabelCandidate b)
+        {
+            int cmp = StringComparer.Ordinal.Compare(a.Entity.Kind, b.Entity.Kind);
+            if (cmp != 0) return cmp;
+            cmp = StringComparer.Ordinal.Compare(a.Entity.Name, b.Entity.Name);
+            if (cmp != 0) return cmp;
+            return a.Entity.Id.CompareTo(b.Entity.Id);
+        }
+
         private static JObject BuildLegend(int maxLabels, int total, int shown, bool truncated, JArray entries)
         {
             return new JObject
@@ -322,10 +1068,29 @@ namespace RhinoAlmondBridge
         {
             bool hasName = !String.IsNullOrWhiteSpace(candidate.Entity.Name);
             bool isAggregate = candidate.Entity.Kind == "Group" || candidate.Entity.Kind == "Block";
-            return (float)Math.Log10(1.0 + Math.Max(1f, candidate.ProjectedArea)) * 100f
-                 + (hasName ? 120f : 0f)
-                 + (isAggregate ? 40f : 0f)
-                 - Math.Max(0, candidate.Depth - 1) * 35f;
+            bool isWire = IsWireLikeKind(candidate.Entity.Kind);
+            string layer = candidate.Entity.Layer ?? "";
+            bool isReferenceLayer = layer.IndexOf("grid", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                    layer.IndexOf("feedback", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                    layer.IndexOf("clipping", StringComparison.OrdinalIgnoreCase) >= 0;
+
+            float score = (float)Math.Log10(1.0 + Math.Max(1f, candidate.ProjectedArea)) * 100f
+                        + (hasName ? 120f : 0f)
+                        + (isAggregate ? 40f : 0f)
+                        - Math.Max(0, candidate.Depth - 1) * 35f;
+
+            if (isWire)
+            {
+                score -= 180f;
+                if (!hasName || isReferenceLayer)
+                    score -= 80f;
+            }
+            else if (isReferenceLayer && !hasName)
+            {
+                score -= 60f;
+            }
+
+            return score;
         }
 
         private static RectangleF? FindBestSlot(

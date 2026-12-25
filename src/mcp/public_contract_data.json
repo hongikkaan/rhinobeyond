@@ -1,5 +1,5 @@
 {
-  "source_sha256": "bb74ac3aa29bc7909d7d71d6ad51e4cf6c95429953007127bc1e6d0b6e963847",
+  "source_sha256": "76dd69d7f811d9dafa8abcde0b65d4b72f9bc65242167f88e0df63f3b03fad07",
   "operations": {
     "search_drawing_assets": "asset_00-search_list",
     "get_drawing_asset": "asset_01-get",
@@ -5744,7 +5744,7 @@
       }
     },
     "capture_03-current_view": {
-      "description": "현재 모델 뷰를 PNG로 캡처한다. 대상을 지정하면 실제 선택과 카메라가 바뀌며 isolate와 display_mode도 작업 화면에 적용된다. 고정 크기는 width·height와 scale_percent=100을 함께 지정한다.\n\n현재 화면만 캡처하며 객체의 저장 공간을 확인하지 않는다. 응답의 status=\"executed\"는 캡처 실행 성공만 뜻하므로 실제 이미지에서 가림·과도한 축소 여부를 확인한다. 활성 Detail을 포함한 Layout 탭은 지원하지 않는다.",
+      "description": "현재 모델 뷰를 PNG로 캡처한다. `labels=true`를 켜면 화면 위 실제 가시 형상 표면에 번호 배지(#1..)와 GUID 매핑(`labels_legend`)을 함께 제공하는 GUID 태그 시각(vision) 캡처로 동작한다(활성 클리핑 평면·근평면·불투명 뷰 Z-Buffer 가림 반영, 전역 분산 배치). 대상을 지정하면 실제 선택과 카메라가 바뀌며 isolate와 display_mode도 작업 화면에 적용된다. 고정 크기는 width·height와 scale_percent=100을 함께 지정한다.\n\n현재 화면만 캡처하며 객체의 저장 공간을 확인하지 않는다. 응답의 status=\"executed\"는 캡처 실행 성공만 뜻하므로 실제 이미지에서 가림·과도한 축소 여부를 확인한다. 활성 Detail을 포함한 Layout 탭은 지원하지 않는다.",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -5772,11 +5772,11 @@
           "isolate": {"type": "boolean", "description": "target_ids가 필요하며 확대 전에 격리."},
           "labels": {
             "type": "boolean",
-            "description": "true면 화면에 번호 배지(#1, #2, ...)를 겹침 회피로 배치하고 structuredContent.labels_legend에 GUID·이름·레이어 매핑을 반환한다. 기본 false."
+            "description": "true면 화면을 보며 객체 GUID를 바로 식별하는 GUID 태그 시각(vision) 캡처로 동작한다. 활성 클리핑 평면·근평면·불투명 뷰 Z-Buffer 가림(Wireframe/X-Ray/Ghosted 제외)을 반영해 가시 형상 표면에 번호 배지(#1, #2, ...)를 전역 분산 배치하고 labels_legend(GUID·이름·레이어·종류)를 반환한다. 솔리드·그룹·블록을 참조 커브·보조 객체보다 우선한다. 기본 false."
           },
           "max_labels": {
             "anyOf": [{"type":"integer"}, {"type":"null"}],
-            "description": "labels=true일 때 표시할 최대 배지 수(1..200). 생략 시 50.",
+            "description": "labels=true일 때 표시할 최대 배지 수(1..200). 화면 그리드 분산 선택으로 구역별 대표 부재를 고른다. 생략 시 50.",
             "minimum": 1,
             "maximum": 200
           },
@@ -5794,7 +5794,7 @@
           },
           "target_ids": {
             "anyOf": [{"type":"array","items":{"type":"string"}}, {"type":"null"}],
-            "description": "선택·확대할 대상 ID를 하나 이상 지정. 생략 시 현재 구도로 캡처."
+            "description": "선택·확대할 대상 ID를 하나 이상 지정. 생략 시 현재 구도로 캡처. labels=true이면 isolate=false여도 지정 대상이 최우선으로 라벨을 받는다."
           },
           "target_kind": {
             "type": "string",
@@ -5900,9 +5900,12 @@
             "type": "object",
             "properties": {
               "max_labels": {"type": "integer", "description": "적용된 최대 배지 수(기본 50, 최대 200)"},
-              "total": {"type": "integer", "description": "뷰포트에서 찾은 레이블 후보 수"},
+              "total": {
+                "type": "integer",
+                "description": "근평면·활성 클리핑 평면·(불투명 뷰의) Z-Buffer 가림 필터를 통과한 가시 레이블 후보 수"
+              },
               "shown": {"type": "integer", "description": "실제로 이미지에 그린 배지 수"},
-              "truncated": {"type": "boolean", "description": "상한 또는 겹침 방지로 일부 후보가 생략되었는지 여부"},
+              "truncated": {"type": "boolean", "description": "상한·스캔 상한 또는 겹침 방지로 일부 가시 후보가 생략되었는지 여부"},
               "entries": {
                 "type": "array",
                 "items": {
@@ -5926,7 +5929,7 @@
               }
             },
             "required": ["max_labels", "total", "shown", "truncated", "entries"],
-            "description": "labels=true일 때 배지 번호(#1..)와 GUID·이름·레이어 매핑."
+            "description": "labels=true일 때 시각(vision) 이미지 위 번호 배지(#1..)와 Rhino 객체 GUID·이름·레이어·종류를 연결하는 GUID 태그 범례."
           },
           "message": {"type": "string"},
           "mutation_applied": {"anyOf": [{"type":"boolean"},{"type":"null"}], "description": "null이면 뷰 변경 적용을 확인하지 못한 상태."},
@@ -5969,7 +5972,7 @@
       }
     },
     "capture_04-defined_view": {
-      "description": "Named View는 저장된 카메라로 캡처한다. Layout은 용지와 Detail의 인쇄 설정을 사용하므로 픽셀 크기·표시 모드·Detail 레이블을 생략한다.\n\nLayout은 현재 탭과 관계없이 명시한 시트를 캡처하며, 이미지가 개별 객체의 실제 저장 공간을 증명하지는 않는다. 출력 이미지에서 Detail이 비어 있거나 잘리지 않았는지 직접 확인한다.",
+      "description": "Named View는 저장된 카메라로 캡처하며, `labels=true`를 켜면 가시 형상 표면에 번호 배지(#1..)와 GUID 매핑(`labels_legend`)을 함께 제공하는 GUID 태그 시각(vision) 캡처로 동작한다(근평면·활성 클리핑 평면·불투명 뷰 Z-Buffer 가림 반영, 전역 분산 배치). Layout은 용지와 Detail의 인쇄 설정을 사용하므로 픽셀 크기·표시 모드·Detail 레이블을 생략한다.\n\nLayout은 현재 탭과 관계없이 명시한 시트를 캡처하며, 이미지가 개별 객체의 실제 저장 공간을 증명하지는 않는다. 출력 이미지에서 Detail이 비어 있거나 잘리지 않았는지 직접 확인한다.",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -6002,11 +6005,11 @@
           "include_usage": {"type": "boolean", "description": "이미지 크기와 픽셀 기준 토큰 추정치 포함."},
           "labels": {
             "type": "boolean",
-            "description": "Named View 전용. true면 번호 배지(#1, #2, ...)와 structuredContent.labels_legend 매핑을 반환한다. 기본 false."
+            "description": "Named View 전용. true면 화면을 보며 객체 GUID를 바로 식별하는 GUID 태그 시각(vision) 캡처로 동작한다. 활성 클리핑 평면·근평면·불투명 뷰 Z-Buffer 가림(Wireframe/X-Ray/Ghosted 제외)을 반영해 가시 형상 표면에 번호 배지(#1, #2, ...)를 전역 분산 배치하고 labels_legend(GUID·이름·레이어·종류)를 반환한다. 솔리드·그룹·블록을 참조 커브·보조 객체보다 우선한다. 기본 false."
           },
           "max_labels": {
             "anyOf": [{"type":"integer"}, {"type":"null"}],
-            "description": "Named View에서 labels=true일 때 최대 배지 수(1..200). 생략 시 50.",
+            "description": "Named View에서 labels=true일 때 표시할 최대 배지 수(1..200). 화면 그리드 분산 선택 적용. 생략 시 50.",
             "minimum": 1,
             "maximum": 200
           },
@@ -6053,9 +6056,12 @@
             "type": "object",
             "properties": {
               "max_labels": {"type": "integer", "description": "적용된 최대 배지 수(기본 50, 최대 200)"},
-              "total": {"type": "integer", "description": "뷰포트에서 찾은 레이블 후보 수"},
+              "total": {
+                "type": "integer",
+                "description": "근평면·활성 클리핑 평면·(불투명 뷰의) Z-Buffer 가림 필터를 통과한 가시 레이블 후보 수"
+              },
               "shown": {"type": "integer", "description": "실제로 이미지에 그린 배지 수"},
-              "truncated": {"type": "boolean", "description": "상한 또는 겹침 방지로 일부 후보가 생략되었는지 여부"},
+              "truncated": {"type": "boolean", "description": "상한·스캔 상한 또는 겹침 방지로 일부 가시 후보가 생략되었는지 여부"},
               "entries": {
                 "type": "array",
                 "items": {
@@ -6079,7 +6085,7 @@
               }
             },
             "required": ["max_labels", "total", "shown", "truncated", "entries"],
-            "description": "Named View에서 labels=true일 때 배지 번호(#1..)와 GUID·이름·레이어 매핑."
+            "description": "Named View에서 labels=true일 때 시각(vision) 이미지 위 번호 배지(#1..)와 Rhino 객체 GUID·이름·레이어·종류를 연결하는 GUID 태그 범례."
           },
           "message": {"type": "string"},
           "status": {"type": "string"},
