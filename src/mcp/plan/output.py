@@ -14,7 +14,7 @@ PHASE_GROUPS = {
     "scope": set(),  # Preserve existing Phase list requests after file links move to Plan.
     "audit": AUDIT_FIELDS,
 }
-PLAN_HANDOFF_FIELDS = ("grounding", "goal", "takeaways", "design_rationale", "feedback")
+PLAN_HANDOFF_FIELDS = ("grounding", "goal", "takeaways", "design_rationale", "feedback", "completed_summary")
 
 
 def encode(payload: dict) -> str:
@@ -80,6 +80,7 @@ def plan_detail(plan: dict, include_details: bool = False, *, historical: bool =
                 "goal",
                 "takeaways",
                 "design_rationale",
+                "completed_summary",
                 "input_refs",
                 "output_refs",
                 "artifact_refs",

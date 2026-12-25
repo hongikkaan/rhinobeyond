@@ -290,10 +290,9 @@ def design_profile(design_basis: str = "en1990", design_code=None, *, uls: str |
     """Resolve the profile after checking the requested load combination."""
     if uls not in (None, "", "6.10", "6.10ab"):
         raise ValueError("uls_combination must be '6.10' or '6.10ab'.")
-    basis = (design_basis or "en1990").lower()
-    if basis not in ("en1990", "unfactored"):
+    if not isinstance(design_basis, str) or design_basis not in ("en1990", "unfactored"):
         raise ValueError("design_basis must be 'en1990' or 'unfactored'.")
-    if basis == "unfactored" and not (isinstance(design_code, dc.Profile) and design_code.id == dc.OFF):
+    if design_basis == "unfactored" and not (isinstance(design_code, dc.Profile) and design_code.id == dc.OFF):
         return dc.OFF_PROFILE
     return dc.load(design_code)
 
@@ -346,10 +345,9 @@ def _r(v, digits):
 
 
 def _fabrication(value) -> str:
-    v = (value or "cold_formed").lower().replace("-", "_").replace(" ", "_")
-    if v not in ec3.FABRICATION:
+    if value not in ec3.FABRICATION:
         raise ValueError("fabrication must be 'cold_formed' or 'hot_finished'.")
-    return v
+    return value
 
 
 def _role(a, b) -> str:

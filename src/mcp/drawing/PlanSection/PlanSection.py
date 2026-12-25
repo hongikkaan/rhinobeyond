@@ -856,9 +856,11 @@ def sections(doc, records, plane, hatch_on, progress=None):
                     a = drawing_attributes(doc, group['attrs'], 'hatch', metadata)
                     if color.A:
                         a.ObjectColor, a.ColorSource = color, D.ObjectColorSource.ColorFromObject
+                        a.PlotColor, a.PlotColorSource = color, D.ObjectPlotColorSource.PlotColorFromObject
+                        a.SetUserString('ps:hatch_color', 'explicit')
                     else:
                         a.ObjectColor, a.ColorSource = group['attrs'].ObjectColor, D.ObjectColorSource.ColorFromObject
-                    a.PlotColorSource = D.ObjectPlotColorSource.PlotColorFromLayer
+                        a.PlotColorSource = D.ObjectPlotColorSource.PlotColorFromLayer
                     results.append(output(hatch, a, 'hatch', contributors))
     return results
 
@@ -1373,13 +1375,21 @@ def write_source_paths(attributes, paths):
 
 def output_attributes(original, role=None, section_width_source='source'):
     attrs = original.Duplicate()
+    explicit_hatch_color = role == 'hatch' and attrs.GetUserString('ps:hatch_color') == 'explicit'
     selected = ('ps:source_layer', 'ps:placement', ATTACHMENT_SCOPE_KEY)
     values = [(key, attrs.GetUserString(key)) for key in selected]
     attrs.DeleteAllUserStrings()
-    # Only cut geometry takes layer colors; elevation keeps its resolved display and print styles.
-    if role in ('section', 'hatch'):
+    # Only cut geometry and default hatches take layer colors; explicit SectionStyle hatch colors survive.
+    if role == 'section':
         attrs.ColorSource = D.ObjectColorSource.ColorFromLayer
         attrs.PlotColorSource = D.ObjectPlotColorSource.PlotColorFromLayer
+    elif role == 'hatch':
+        if explicit_hatch_color:
+            attrs.ColorSource = D.ObjectColorSource.ColorFromObject
+            attrs.PlotColorSource = D.ObjectPlotColorSource.PlotColorFromObject
+        else:
+            attrs.ColorSource = D.ObjectColorSource.ColorFromLayer
+            attrs.PlotColorSource = D.ObjectPlotColorSource.PlotColorFromLayer
     if role == 'hatch' or (role == 'section' and section_width_source == 'output_layer'):
         attrs.PlotWeightSource = D.ObjectPlotWeightSource.PlotWeightFromLayer
     elif role == 'section':
@@ -1845,7 +1855,10 @@ def export_pdf(doc, drawing, folder, name, paper, scale):
         if (bounds.Max.X < -half_w-pad or bounds.Min.X > half_w+pad or
                 bounds.Max.Y < -half_h-pad or bounds.Min.Y > half_h+pad): continue
         attrs = item['attributes'].Duplicate()
+        hatch_color = attrs.GetUserString('ps:hatch_color')
         attrs.DeleteAllUserStrings()  # Provenance is large and has no printed content.
+        if hatch_color is not None:
+            attrs.SetUserString('ps:hatch_color', hatch_color)
         kept.append(output(item['geometry'], attrs, item['role']))
         if width > 0: widths.append(width)
     if not kept: raise ValueError('No drawing geometry inside the PDF paper window')

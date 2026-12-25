@@ -1,13 +1,10 @@
 """Check the catalogs and startup guide a remote client actually receives."""
 import asyncio
-from base64 import b64decode
 from copy import deepcopy
 from hashlib import sha256
-from io import BytesIO
 import json
 
 from jsonschema import Draft202012Validator
-from PIL import Image
 import pytest
 
 from bound_server_fixture import ASSET_INSTANCE
@@ -86,48 +83,43 @@ async def inspect_route(route, directory):
         Draft202012Validator(tools[POLICY_TOOL]["outputSchema"]).validate(policy)
         assert policy["selected_policy"] == "basic"
         assert initialized.instructions
-        assert POLICY_TOOL in initialized.instructions and "tools/list" in initialized.instructions
+        assert POLICY_TOOL in initialized.instructions and 'policy="basic"' in initialized.instructions
+        assert "tools/list" not in initialized.instructions and "fundamental" not in initialized.instructions
         assert f"guide_version={policy['guide_version']}" in initialized.instructions
-        assert "before the first design decision" in initialized.instructions
-        for selector, key, attachments in (
-            ("fundamental", "drawing-analysis", ()),
-            ("fundamental", "space-and-assembly", ("resident-porch.png", "roof-drainage.png")),
-            ("workflow", "drawing", ("layout-review.png",)),
+        for key, source in (
+            ("about-rhino", "src/mcp/context/about-rhino.md"),
+            ("rhinocode", "src/mcp/script/RHINOCODE-INSTRUCTIONS.md"),
         ):
-            if selector == "fundamental":
-                assert f'{selector}="{key}"' in initialized.instructions
-            reply = await client.call_tool(POLICY_TOOL, {selector: key})
+            reply = await client.call_tool(POLICY_TOOL, {"policy": key})
             assert not reply.is_error, reply.content
+            assert reply.content == []
             value = reply.structured_content
             Draft202012Validator(tools[POLICY_TOOL]["outputSchema"]).validate(value)
-            assert value["selected_guide"] == {selector: key}
+            assert value["selected_policy"] == key
             assert value["guide_version"] == policy["guide_version"]
-
-            root = f"src/mcp/context/guides/{selector}"
-            source = f"{root}/{key}.md"
             text = (ROOT / source).read_text(encoding="utf-8-sig")
-            assert value["text"] == text
-            refs = [{"path": source, "sha256": sha256(text.encode("utf-8")).hexdigest()}]
-            images = []
-            for filename in attachments:
-                path = f"{root}/assets/{filename}"
-                data = (ROOT / path).read_bytes()
-                refs.append({"path": path, "sha256": sha256(data).hexdigest()})
-                images.append(data)
-            assert value["source_refs"] == refs
-            received = []
-            for item in reply.content:
-                assert item.type == "image" and item.mime_type == "image/png"
-                received.append(b64decode(item.data, validate=True))
-            assert received == images
-            if key == "drawing":
-                assert "](assets/layout-review.png)" in text
-                assert "4d9724111252eb475ed3528f51bebabc5e6407f3b053a96f7f9eef3ce4667818" == refs[1]["sha256"]
-                with Image.open(BytesIO(images[0]), formats=["PNG"]) as png:
-                    png.load()
-                    assert png.size == (1263, 893)
-        assert set(policy["available_policies"]) == {"basic", "metadata", "rhino_scripting", "rhinocode"}
-        assert set(policy["tools"]) == set(tools) - CONNECT_TOOLS
+            assert value["text"] == text.strip()
+            assert value["source_refs"] == [{"path": source, "sha256": sha256(text.encode("utf-8")).hexdigest()}]
+
+        batch_reply = await client.call_tool(POLICY_TOOL, {"policies": ["basic", "about-rhino"]})
+        assert not batch_reply.is_error, batch_reply.content
+        assert batch_reply.content == []
+        batch = batch_reply.structured_content
+        Draft202012Validator(tools[POLICY_TOOL]["outputSchema"]).validate(batch)
+        assert batch["guide_version"] == policy["guide_version"]
+        assert batch["selected_policies"] == ["basic", "about-rhino"]
+        assert set(batch["policies"]) == {"basic", "about-rhino"}
+        assert set(batch["policies"]["basic"]["tools"]) == set(tools)
+        assert set(batch["policies"]["basic"]["tools_summary"]) == set(tools)
+        assert "guide_version" not in batch["policies"]["basic"]
+
+        conflict = await client.call_tool(POLICY_TOOL, {"policy": "basic", "policies": ["about-rhino"]})
+        assert conflict.is_error and conflict.content == []
+        assert conflict.structured_content["error_code"] == "invalid_arguments"
+
+        assert set(policy["available_policies"]) == {"basic", "metadata", "about-rhino", "rhinocode", "script_preset"}
+        assert set(policy["tools"]) == set(tools)
+        assert set(policy["tools_summary"]) == set(tools)
         drawing = tools["drawing_06-generate_plan_section"]
         assert "첨부 참조 파일의 모델 형상을 포함하거나 제외" in drawing["description"]
         assert "생략하면 Create는 제외, Update는 기존 설정 유지" in json.dumps(drawing["inputSchema"], ensure_ascii=False)
@@ -142,13 +134,15 @@ async def inspect_route(route, directory):
             assert missing.is_error
             assert missing.content == [] and "connection_id" in missing.structured_content["message"]
         else:
-            rejected = await client.call_tool("plan_02-create", {"request": {
-                "target": "plan", "title": "Review", "goal": "Review the entrance", "scene_id": "obsolete",
-            }})
-            assert rejected.is_error
-            error = rejected.structured_content
-            assert rejected.content == []
-            assert error["status"] == "error" and error["error_code"] == "invalid_arguments"
+            for args in (
+                {"target": "plan", "title": "Review", "goal": "Review the entrance", "scene_id": "obsolete"},
+                {"request": {"target": "plan", "title": "Review", "goal": "Review the entrance", "scene_id": "obsolete"}},
+            ):
+                rejected = await client.call_tool("plan_02-create", args)
+                assert rejected.is_error
+                error = rejected.structured_content
+                assert rejected.content == []
+                assert error["status"] == "error" and error["error_code"] == "invalid_arguments"
             missing_rules = await client.call_tool("analysis_05-check_egress", {
                 "plate_bounds_mm": [0, 0, 10000, 10000], "exits": [{"x_mm": 0, "y_mm": 0, "width_mm": 900}],
             })
@@ -184,7 +178,7 @@ def test_catalog_tools_reject_in_structured_json(tmp_path, route):
         async with open_stdio(stdio_parameters(route, tmp_path)) as (client, _):
             listed = (await client.list_tools()).tools
             names = {tool.name for tool in listed}
-            assert len(listed) == len(names) == (77 if route == "beyond" else 72)
+            assert len(listed) == len(names) == (78 if route == "beyond" else 73)
             # Never dispatch a valid call: reject at the schema or missing-connection gate.
             arguments = {"unexpected_response_audit_field": True}
             for tool in listed:
@@ -433,16 +427,15 @@ def test_terminal_include_text_response_mode_over_stdio(tmp_path):
             assert len(basic.content) == 1 and basic.content[0].type == "text"
             assert json.loads(basic.content[0].text) == basic.structured_content
 
-            guide = await client.call_tool(POLICY_TOOL, {"fundamental": "space-and-assembly"})
-            assert not guide.is_error, guide.content
-            assert guide.structured_content["selected_guide"] == {"fundamental": "space-and-assembly"}
-            assert guide.content[0].type == "text"
-            assert json.loads(guide.content[0].text) == guide.structured_content
-            assert [item.type for item in guide.content[1:]] == ["image", "image"]
+            about = await client.call_tool(POLICY_TOOL, {"policy": "about-rhino"})
+            assert not about.is_error, about.content
+            assert about.structured_content["selected_policy"] == "about-rhino"
+            assert len(about.content) == 1 and about.content[0].type == "text"
+            assert json.loads(about.content[0].text) == about.structured_content
 
-            rejected = await client.call_tool("plan_02-create", {"request": {
+            rejected = await client.call_tool("plan_02-create", {
                 "target": "plan", "title": "Review", "goal": "Review the entrance", "scene_id": "obsolete",
-            }})
+            })
             assert rejected.is_error
             assert len(rejected.content) == 1 and rejected.content[0].type == "text"
             assert json.loads(rejected.content[0].text) == rejected.structured_content

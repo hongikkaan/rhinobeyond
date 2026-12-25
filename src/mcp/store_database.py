@@ -23,6 +23,7 @@ class StoreDatabase:
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA foreign_keys = ON")
         connection.execute("PRAGMA journal_mode = WAL")
+        connection.execute("PRAGMA busy_timeout = 30000")
         try:
             yield connection
             connection.commit()
@@ -140,6 +141,7 @@ class StoreDatabase:
                     scene_id TEXT REFERENCES scenes(scene_id) ON DELETE SET NULL,
                     version_no INTEGER NOT NULL DEFAULT 1 CHECK(version_no >= 1),
                     artifact_dir TEXT NOT NULL DEFAULT '',
+                    completed_summary TEXT NOT NULL DEFAULT '',
                     depends_on_json TEXT NOT NULL DEFAULT '[]',
                     previous_id TEXT,
                     parent_plan_json TEXT NOT NULL DEFAULT '[]',

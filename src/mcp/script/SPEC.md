@@ -1,6 +1,6 @@
 # RhinoCode 실행 계약
 
-`script_02-run_rhino` tool와 `script_01-run_project_python` tool은 공식 RhinoCode → Rhino ScriptEditor에서 실행한다. 런타임은 연결된 Rhino·저장 문서를 확인하고 호출별 완료 근거를 관리한다. 입력 사용법은 각 실행 도구의 `tools/list` 설명 전문과 schema를 따른다. 내장 rhino3d-scripts 자료는 `context_01-get_policy tool(policy="rhino_scripting")`로 조회하며 도구 설명을 별도로 재조회하지 않는다. 고정 관찰과 캡처는 [Inspect](../inspect/SPEC.md)와 [Capture](../capture/SPEC.md)를 따른다.
+`script_02-run_rhino` tool와 `script_01-run_project_python` tool은 공식 RhinoCode → Rhino ScriptEditor에서 실행한다. 런타임은 연결된 Rhino·저장 문서를 확인하고 호출별 완료 근거를 관리한다. 입력 사용법은 각 실행 도구의 `tools/list` 설명 전문과 schema를 따른다. RhinoCode 실행·RhinoCommon/rhinoscriptsyntax 참고 지침은 `context_01-get_policy tool(policy="rhinocode")`로, 내장 C#/Python 스크립트 프리셋 카탈로그는 `context_01-get_policy tool(policy="script_preset")`로 조회한다. 고정 관찰과 캡처는 [Inspect](../inspect/SPEC.md)와 [Capture](../capture/SPEC.md)를 따른다.
 
 ## 문서 저장
 
@@ -27,8 +27,8 @@
 timeout은 두 공개 도구 모두 실행 종료가 아닌 대기 한도다.
 공통 runtime의 기본 대기 정책은 요청값을 유지한다. beyond의 external worker는 구성 훅에서 첫 완료 근거 대기를 `min(timeout_seconds, 60)`으로 제한한다. 기본 60초와 더 짧은 요청은 유지하며, 더 긴 실행은 durable `request_id`를 포함한 pending으로 먼저 반환하고 `script_03-get_execution` tool로 같은 요청을 조회한다. 이 상한은 준비·파일 I/O까지 포함하는 실행 시간 제한이 아니다. 문서 전용 Terminal·시작기에는 이 외부 대기 정책을 적용하지 않는다.
 
-스킬 본문·네 참고자료·라이선스는 `script/rhino3d-scripts`에 포함한다.
-정적 도구 가이드 snapshot과 source fingerprint가 이 파일들도 포함하므로 연결 도중 개인 설치본이나 네트워크 내용으로 지침이 바뀌지 않는다. 자동화 적용 차이는 그 폴더의 `INTEGRATION.md`에 명시한다. 대화형 선택·macro의 강제 취소를 자동 도입하지 않는다.
+통합 실행·스크립팅 참고는 `src/mcp/script/RHINOCODE-INSTRUCTIONS.md`(`policy="rhinocode"`)에, 반복 작업 프리셋은 `src/mcp/script/presets/`(`policy="script_preset"`)에 둔다.
+정책 스냅샷은 이 파일들의 `(mtime_ns, size)`를 추적해 변경 시 자동 갱신하므로 연결 도중 개인 설치본이나 외부 네트워크 내용으로 지침이 오염되지 않는다. `!` 접두어·`Pause`·대화형 선택·모달 대화상자는 금지하며, 비모달 명령행 프롬프트에 멈추면 `language="command"`, `script="_Cancel"`을 1회만 전송해 복구한다.
 
 ## 문서 identity와 실행 범위
 
@@ -42,7 +42,7 @@ CLI 실행 전에 token·operation·request·nonce·source hash·target process/
 
 `owned-v1` supervisor는 자기 PID·시작 시각과 정확한 요청 owner를 `child.json`에 먼저 기록한다. 부모는 소유 process handle과 대조한 뒤 `dispatch.json`으로 전송을 허가한다. 승인 전에 부모가 종료되면 명령을 보내지 않고 미전송 근거를 남긴다. 승인 후 부모가 journal의 child를 갱신하기 전에 종료되어도 Python 복구와 Engine fence는 같은 sidecar를 검증한다. supervisor는 Windows kill-on-close job으로 자기 CLI 자손만 소유하므로 supervisor 종료 확인이 CLI 생존을 놓치지 않는다. 실행 중인 Rhino는 이 job의 구성원이 아니며, CLI 종료는 Rhino 실행 취소·Undo·완료를 뜻하지 않는다. 실제 native receipt 또는 정확한 미전송 근거가 계속 필요하다. 구형 journal은 기존 child identity 방식으로 읽는다. 저장 후 종료의 별도 Exit dispatch도 같은 primitive를 사용한다.
 
-작업 경로가 필요한 호출은 공유 DB gate 아래 Plan·Loop·경로를 한 번 읽고 호출의 immutable snapshot으로 유지한다. 인자 준비·환경·Bridge 전송·RhinoCode와 project Python cwd는 이 snapshot을 공유한다. native 고정 조회처럼 작업 경로를 사용하지 않는 호출은 workspace DB를 읽지 않는다. 미확정 산출물 writer의 기존 artifact fence는 그대로 유지한다.
+작업 경로가 필요한 호출은 공유 DB gate 아래 Plan·버전·경로를 한 번 읽고 호출의 immutable snapshot으로 유지한다. 인자 준비·환경·Bridge 전송·RhinoCode와 project Python cwd는 이 snapshot을 공유한다. native 고정 조회처럼 작업 경로를 사용하지 않는 호출은 workspace DB를 읽지 않는다. 미확정 산출물 writer의 기존 artifact fence는 그대로 유지한다.
 
 두 실행 도구와 `script_03-get_execution` tool은 본문 실행이 끝나고 CLI 종료가 확인되면 정상 상태를 `executed`로 반환한다. 스크립트가 기록한 stdout과 `result`는 별도로 읽는다. Engine이 검증하는 v1 `complete.json`의 `success`는 읽을 때 `executed`로 해석한다.
 

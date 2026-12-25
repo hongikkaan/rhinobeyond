@@ -17,10 +17,10 @@ from almond_mcp.tool_response import DocumentConnectionRequired, document_requir
 
 
 ARTIFACT_ROOT = ".almond/produced"
-VERSION_DIR_PREFIX = "Version_"
+VERSION_DIR_PREFIX = ""
 TEMP_CLEANUP_FAILED = "temp_cleanup_failed"
 CLEANUP_UNKNOWN = "unknown"
-_MANUAL_VERSION_RE = re.compile(r"^(?:v|ver|version|r|loop)[_\s-]?\d+$", re.IGNORECASE)
+_MANUAL_VERSION_RE = re.compile(r"^(?:(?:v|ver|version|r|loop)[_\s-]?)?\d+$", re.IGNORECASE)
 
 
 def version_folder_name(version_no: int) -> str:
@@ -72,7 +72,7 @@ def folder_name(name: str) -> str:
     if re.search(r'[<>:"/\\|?*\x00-\x1f]', name) or name.endswith((".", " ")) or name in {".", ".."}:
         raise ValueError("artifact_name must be one Windows folder name, not a path.")
     if _MANUAL_VERSION_RE.fullmatch(name):
-        raise ValueError("버전 번호(v01/Version_01 등)는 시스템이 자동 넘버링하므로 artifact_name에 직접 입력하지 마세요.")
+        raise ValueError("버전 번호(01/v01/Version_01 등)는 시스템이 자동 넘버링하므로 artifact_name에 직접 입력하지 마세요.")
     # All runtime hosts are local Windows processes using the user's local date.
     return name if re.match(r"^\d{6}_", name) else datetime.now().strftime("%y%m%d_") + name
 
@@ -100,21 +100,48 @@ def _ancestor_chain(db, plan_id: str) -> list[tuple[str, str]]:
     return chain
 
 
+def _primary_file_id(db, plan_id: str) -> str:
+    """Return the UUID file_id of the plan's primary target file when project_files.file_id exists."""
+    try:
+        cols = {row["name"] for row in db.execute("PRAGMA table_info(project_files)")}
+        if "file_id" not in cols:
+            return ""
+        row = db.execute(
+            """SELECT f.file_id FROM generation_plan_files pf
+               JOIN project_files f ON f.file_name = pf.file_name
+               WHERE pf.plan_id = ? ORDER BY pf.position LIMIT 1""",
+            (plan_id,),
+        ).fetchone()
+    except Exception:
+        return ""
+    if row is None or not row[0]:
+        return ""
+    return str(row[0]).strip()
+
+
 def hierarchical_plan_dir(db, plan_id: str, *, custom_leaf: str = "") -> str:
-    """Compute hierarchical .almond/produced/<ancestor_ids...>/<plan_id> (or custom leaf under parent)."""
+    """Compute hierarchical .almond/produced/[<file_id>/]<ancestor_ids...>/<plan_id>."""
     chain = _ancestor_chain(db, plan_id)
     if not chain:
+        file_id = _primary_file_id(db, plan_id)
+        base = f"{ARTIFACT_ROOT}/{file_id}" if file_id else ARTIFACT_ROOT
         leaf = custom_leaf or plan_id
-        return f"{ARTIFACT_ROOT}/{leaf}"
+        return f"{base}/{leaf}"
     # If an ancestor already owns a valid artifact_dir under ARTIFACT_ROOT, nest directly under it.
     base_dir = ARTIFACT_ROOT
     start_index = 0
+    matched_ancestor = False
     for idx in range(len(chain) - 2, -1, -1):
         anc_dir = chain[idx][1]
         if anc_dir and anc_dir.replace("\\", "/").startswith(ARTIFACT_ROOT + "/"):
             base_dir = anc_dir.replace("\\", "/").rstrip("/")
             start_index = idx + 1
+            matched_ancestor = True
             break
+    if not matched_ancestor:
+        root_file_id = _primary_file_id(db, chain[0][0])
+        if root_file_id:
+            base_dir = f"{ARTIFACT_ROOT}/{root_file_id}"
     segments = [pid for pid, _ in chain[start_index:-1]]
     segments.append(custom_leaf or chain[-1][0])
     return base_dir + "/" + "/".join(segments)
@@ -203,6 +230,7 @@ class PlanArtifacts:
         takeaways: str | None = None,
         design_rationale: str | None = None,
         output_refs: list[str] | None = None,
+        completed_summary: str | None = None,
     ) -> dict:
         if mode not in ("start", "next_version", "complete"):
             raise ValueError("mode must be 'start', 'next_version', or 'complete'.")
@@ -214,6 +242,7 @@ class PlanArtifacts:
             ("grounding", grounding),
             ("takeaways", takeaways),
             ("design_rationale", design_rationale),
+            ("completed_summary", completed_summary),
         ):
             if field_value is not None and not isinstance(field_value, str):
                 raise ValueError(f"{field_name} must be text.")
@@ -235,7 +264,7 @@ class PlanArtifacts:
 
             if mode in ("start", "complete"):
                 version_no = plan["version_no"]
-                # Preserve an existing version_dir (e.g. legacy v01) until migrated; otherwise use Version_NN.
+                # Preserve an existing version_dir (e.g. legacy v01/Version_01) until migrated; otherwise use NN (01, 02...).
                 version_dir = plan["artifact_dir"] or f"{plan_dir}/{version_folder_name(version_no)}"
                 target_path = project_path(version_dir, base=self.root)
                 if target_path.exists() and not target_path.is_dir():
@@ -243,6 +272,9 @@ class PlanArtifacts:
                 new_grounding = plan["grounding"] if grounding is None else grounding.strip()
                 new_takeaways = plan["takeaways"] if takeaways is None else takeaways.strip()
                 new_rationale = plan["design_rationale"] if design_rationale is None else design_rationale.strip()
+                new_completed_summary = (
+                    plan["completed_summary"] if completed_summary is None else completed_summary.strip()
+                )
                 new_outputs = plan["output_refs"] if output_refs is None else output_refs
                 new_feedback = feedback if feedback else plan["feedback"]
                 if mode == "complete":
@@ -256,11 +288,17 @@ class PlanArtifacts:
                     or new_grounding != plan["grounding"]
                     or new_takeaways != plan["takeaways"]
                     or new_rationale != plan["design_rationale"]
+                    or new_completed_summary != plan["completed_summary"]
                     or new_outputs != plan["output_refs"]
                     or new_feedback != plan["feedback"]
                     or new_status != plan["status"]
                 )
                 if changed:
+                    if new_completed_summary != plan["completed_summary"]:
+                        db.execute(
+                            "UPDATE generation_plans SET completed_summary = ? WHERE plan_id = ?",
+                            (new_completed_summary, plan_id),
+                        )
                     db.execute(
                         """
                         UPDATE plan_versions
@@ -330,6 +368,14 @@ class PlanArtifacts:
                     """,
                     (plan_id, next_version, next_grounding, plan["goal"], version_dir, now, now),
                 )
+                new_completed_summary = (
+                    plan["completed_summary"] if completed_summary is None else completed_summary.strip()
+                )
+                if new_completed_summary != plan["completed_summary"]:
+                    db.execute(
+                        "UPDATE generation_plans SET completed_summary = ? WHERE plan_id = ?",
+                        (new_completed_summary, plan_id),
+                    )
                 db.execute(
                     "UPDATE generation_plans SET version_no = ?, updated_at = ? WHERE plan_id = ?",
                     (next_version, now, plan_id),
@@ -459,23 +505,76 @@ class PlanArtifacts:
 
 
 def _complete_cleanup_audit(send) -> dict | None:
-    """Best-effort live layout/Named View summary for complete-mode closeout."""
+    """Best-effort live layout/Named View/Clipping Plane reference graph for complete-mode closeout."""
     try:
-        raw = send(b'{"type":"get_rhino_context","sections":["layouts","named_views"],"selection_limit":0}')
+        raw = send(b'{"type":"get_rhino_context","sections":["layout_details","named_views","clipping_planes"],"selection_limit":0}')
         ctx = json.loads(raw)
     except Exception:
         return None
     if not isinstance(ctx, dict) or ctx.get("status") != "success":
         return None
-    layouts = ctx.get("layouts")
+    layouts = ctx.get("layout_details")
     named_views = ctx.get("named_views")
+    clipping_planes = ctx.get("clipping_planes")
     layouts = layouts if isinstance(layouts, list) else []
     named_views = named_views if isinstance(named_views, list) else []
+    clipping_planes = clipping_planes if isinstance(clipping_planes, list) else []
+
+    clip_to_layouts: dict[str, list[str]] = {}
+    layout_references = []
+    for layout in layouts[:30]:
+        if not isinstance(layout, dict):
+            continue
+        lname = str(layout.get("name") or "")
+        details = layout.get("details") if isinstance(layout.get("details"), list) else []
+        clip_ids: list[str] = []
+        display_modes: list[str] = []
+        for d in details:
+            if not isinstance(d, dict):
+                continue
+            dm = d.get("display_mode")
+            if isinstance(dm, str) and dm and dm not in display_modes:
+                display_modes.append(dm)
+            d_clips = d.get("clipping_plane_ids") if isinstance(d.get("clipping_plane_ids"), list) else []
+            for cid in d_clips:
+                if not isinstance(cid, str) or not cid:
+                    continue
+                if cid not in clip_ids:
+                    clip_ids.append(cid)
+                used = clip_to_layouts.setdefault(cid, [])
+                if lname and lname not in used:
+                    used.append(lname)
+        layout_references.append({
+            "layout_name": lname,
+            "clipping_plane_ids": clip_ids,
+            "display_modes": display_modes,
+        })
+
+    local_clips = []
+    unreferenced_clips = []
+    for cp in clipping_planes[:60]:
+        if not isinstance(cp, dict):
+            continue
+        cid = str(cp.get("id") or "")
+        used_by = clip_to_layouts.get(cid, [])
+        entry = {
+            "id": cid,
+            "name": str(cp.get("name") or ""),
+            "used_by_layouts": used_by,
+        }
+        local_clips.append(entry)
+        if not used_by:
+            unreferenced_clips.append({"id": cid, "name": entry["name"]})
+
     return {
         "layout_count": len(layouts),
         "named_view_count": len(named_views),
+        "local_clipping_plane_count": len(clipping_planes),
         "layout_names": [x.get("name") for x in layouts[:30] if isinstance(x, dict)],
         "named_view_names": [x.get("name") for x in named_views[:30] if isinstance(x, dict)],
+        "layout_references": layout_references,
+        "local_clipping_planes": local_clips,
+        "unreferenced_local_clipping_planes": unreferenced_clips,
     }
 
 
@@ -496,7 +595,58 @@ def register(mcp, runtime, send):
         takeaways: str | None = None,
         design_rationale: str | None = None,
         output_refs: list[str] | None = None,
+        completed_summary: str | None = None,
+        cleanup_confirmed: StrictBool = False,
+        cleanup_note: str = "",
     ) -> dict:
+        if type(cleanup_confirmed) is not bool or not isinstance(cleanup_note, str):
+            return error_payload("cleanup_confirmed must be a boolean and cleanup_note must be a string.", error_code="invalid_arguments")
+        audit = None
+        if mode == "complete" and not cleanup_confirmed:
+            try:
+                existing = workspace().store.get_plan(plan_id)
+            except Exception as exc:
+                return error_payload(str(exc))
+            audit = _complete_cleanup_audit(send) if send is not None else None
+            effective_summary = (
+                completed_summary if completed_summary is not None else (existing.get("completed_summary") or "")
+            )
+            missing_summary = not effective_summary.strip()
+            has_audit_items = bool(
+                audit and (
+                    audit.get("layout_count", 0) > 0
+                    or audit.get("named_view_count", 0) > 0
+                    or audit.get("local_clipping_plane_count", 0) > 0
+                )
+            )
+            if missing_summary or has_audit_items:
+                pending = {
+                    "status": "cleanup_pending",
+                    "plan_id": existing["plan_id"],
+                    "working": True,
+                    "plan_status": existing["status"],
+                }
+                if audit is not None:
+                    pending["cleanup_audit"] = audit
+                pending["missing_completed_summary"] = missing_summary
+                pending["cleanup_checklist"] = [
+                    "최종 제출 PDF 생성 및 output_refs 확인",
+                    "다음 Plan에 불필요한 outdated Layout 삭제",
+                    "탐색용 임시 Named View 삭제",
+                    "시트·Named View 전용 임시 Clipping Plane 연관 정리 (layout_references / unreferenced_local_clipping_planes 확인)",
+                    "숨긴 스터디 객체·임시 레이어 삭제 후 문서 저장",
+                    *(
+                        ["최종 설계 결정·수행 작업·산출물·결론을 completed_summary(완료한 내용)에 기록"]
+                        if missing_summary
+                        else []
+                    ),
+                ]
+                pending["next_step_guide"] = (
+                    "아직 완료 처리되지 않았습니다. 위 cleanup_audit 항목(임시 Layout·Named View·숨김 객체·임시 레이어)을 정리하고 저장한 뒤, "
+                    + ("completed_summary와 " if missing_summary else "")
+                    + "cleanup_confirmed=true, cleanup_note(정리/유지 근거)를 함께 넣어 plan_03-set_working tool(mode='complete')를 다시 호출하세요."
+                )
+                return pending
         try:
             model_path = None
             if cleanup_temp:
@@ -512,25 +662,42 @@ def register(mcp, runtime, send):
                 takeaways=takeaways,
                 design_rationale=design_rationale,
                 output_refs=output_refs,
+                completed_summary=completed_summary,
             )
         except DocumentConnectionRequired:
             return {**document_required(), "changed": False, "cleanup_state": "not_started"}
         except Exception as exc:
             return error_payload(str(exc))
 
-        result = {
-            "status": "executed",
-            "plan_id": plan["plan_id"],
-            "version_no": plan["version_no"],
-            "plan_artifact_dir": plan["plan_artifact_dir"],
-            "artifact_dir": plan["artifact_dir"],
-            "working": mode != "complete",
-            "title": plan["title"],
-            "grounding": plan["grounding"],
-            "goal": plan["goal"],
-            "feedback": plan["feedback"],
-            "plan_status": plan["status"],
-        }
+        if mode == "complete":
+            result = {
+                "status": "executed",
+                "plan_id": plan["plan_id"],
+                "version_no": plan["version_no"],
+                "plan_artifact_dir": plan["plan_artifact_dir"],
+                "artifact_dir": plan["artifact_dir"],
+                "working": False,
+                "title": plan["title"],
+                "completed_summary": plan["completed_summary"],
+                "plan_status": plan["status"],
+            }
+            if cleanup_note.strip():
+                result["cleanup_note"] = cleanup_note.strip()
+        else:
+            result = {
+                "status": "executed",
+                "plan_id": plan["plan_id"],
+                "version_no": plan["version_no"],
+                "plan_artifact_dir": plan["plan_artifact_dir"],
+                "artifact_dir": plan["artifact_dir"],
+                "working": True,
+                "title": plan["title"],
+                "grounding": plan["grounding"],
+                "goal": plan["goal"],
+                "feedback": plan["feedback"],
+                "completed_summary": plan["completed_summary"],
+                "plan_status": plan["status"],
+            }
         if "previous_version_no" in plan:
             result["previous_version_no"] = plan["previous_version_no"]
         if output_refs and any(ref.lower().endswith(".3dm") for ref in output_refs):
@@ -538,16 +705,28 @@ def register(mcp, runtime, send):
                 "output_refs에 .3dm 모델 파일이 포함되어 있습니다. output_refs에는 이번 버전 제출 산출물(PDF·검토 도면 등)만 적고, .3dm은 file_name에 등록하세요."
             ]
         if mode == "complete":
+            missing_summary = not plan["completed_summary"].strip()
             result["next_step_guide"] = (
-                "이 Plan에서만 사용했고 더 이상 필요 없는 객체·레이어·레이아웃·Named View를 정리하세요. "
-                "최종 기록은 plan_05-get tool로 확인할 수 있습니다."
+                (
+                    "완료한 내용(completed_summary)이 비어 있으니 최종 설계 결정·수행 작업·산출물·결론을 "
+                    "plan_12-update tool 또는 plan_03-set_working tool의 completed_summary에 기록하세요. "
+                    if missing_summary
+                    else ""
+                )
+                + "최종 기록은 plan_05-get tool로 확인할 수 있습니다."
             )
             result["cleanup_required"] = True
             result["cleanup_checklist"] = [
                 "최종 제출 PDF 생성 및 output_refs 확인",
                 "다음 Plan에 불필요한 outdated Layout 삭제",
                 "탐색용 임시 Named View 삭제",
+                "시트·Named View 전용 임시 Clipping Plane 연관 정리 (layout_references / unreferenced_local_clipping_planes 확인)",
                 "숨긴 스터디 객체·임시 레이어 삭제 후 문서 저장",
+                *(
+                    ["최종 설계 결정·수행 작업·산출물·결론을 completed_summary(완료한 내용)에 기록"]
+                    if missing_summary
+                    else []
+                ),
             ]
         if model_path is not None:
             try:
@@ -577,7 +756,7 @@ def register(mcp, runtime, send):
                     ),
                 }
         if mode == "complete" and send is not None:
-            audit = _complete_cleanup_audit(send)
+            audit = audit if audit is not None else _complete_cleanup_audit(send)
             if audit is not None:
                 result["cleanup_audit"] = audit
         return result

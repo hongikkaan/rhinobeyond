@@ -8,6 +8,7 @@ using System.Text.RegularExpressions;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using Rhino;
+using Rhino.Display;
 using Rhino.DocObjects;
 using Rhino.FileIO;
 using Rhino.Geometry;
@@ -30,7 +31,7 @@ namespace RhinoAlmondBridge
 
         public FurnitureAssetManager(
             string libraryRoot,
-            string layerPath = "ALMOND-ASSETS",
+            string layerPath = "ASSETS::ASSETS",
             string blockPrefix = "ALMOND",
             string assetType = "library_asset",
             string displayName = "furniture",
@@ -52,7 +53,7 @@ namespace RhinoAlmondBridge
 
         // Drawing, model and diagram assets must keep the same layer and instance metadata.
         internal static FurnitureAssetManager ForDrawingLibrary(string root, string displayName, params string[] extensions) =>
-            new FurnitureAssetManager(root, "ALMOND-DRAW::ASSETS", "DRAWING", "drawing_asset", displayName, extensions);
+            new FurnitureAssetManager(root, "ASSETS::ASSETS", "DRAWING", "drawing_asset", displayName, extensions);
 
         private enum PlacementMode { Direct, Protocol, PanelCommand }
 
@@ -98,6 +99,7 @@ namespace RhinoAlmondBridge
             uint undoRecord = 0;
             bool mutationStarted = false;
             bool commandUndo = mode == PlacementMode.PanelCommand;
+            RhinoView previousView = null;
             try
             {
                 if (doc.IsReadOnly || (!commandUndo && doc.UndoRecordingIsActive) || doc.UndoActive || doc.RedoActive)
@@ -131,6 +133,7 @@ namespace RhinoAlmondBridge
                 UnitSystem sourceUnits = doc.ModelUnitSystem;
                 if (linkedModel)
                 {
+                    RenderDialogGuard.SuppressMissingSupportPrompts();
                     if (doc.ModelUnitSystem == UnitSystem.None || doc.ModelUnitSystem == UnitSystem.CustomUnits)
                         throw new ArgumentException("Set standard model units before placing a 3DM drawing asset.");
                     if (String.IsNullOrWhiteSpace(request.AssetId))
@@ -190,6 +193,7 @@ namespace RhinoAlmondBridge
 
                 if (definition == null)
                 {
+                    RenderDialogGuard.SuppressMissingSupportPrompts();
                     definition = linkedModel
                         ? BuildLinkedDefinition(doc, fullPath, definitionName, request.Name, sourceUnits)
                         : raster
@@ -240,6 +244,14 @@ namespace RhinoAlmondBridge
                 {
                     attributes.SetUserString("almond.asset_source", fullPath);
                     attributes.SetUserString("almond.metadata_scope", "source_at_placement");
+                }
+                if (!onPage && destination?.Space == ActiveSpace.ModelSpace && doc.Views.ActiveView is RhinoPageView)
+                {
+                    var modelView = FindModelView(doc);
+                    if (modelView == null)
+                        throw new InvalidOperationException("ModelSpace placement requires an open ModelSpace view when a Layout is active.");
+                    previousView = doc.Views.ActiveView;
+                    doc.Views.ActiveView = modelView;
                 }
                 Guid objectId = doc.Objects.AddInstanceObject(definition.Index, transform, attributes);
                 if (objectId == Guid.Empty)
@@ -292,10 +304,29 @@ namespace RhinoAlmondBridge
             }
             finally
             {
+                if (previousView != null)
+                {
+                    try
+                    {
+                        if (doc.Views.GetViewList(ViewTypeFilter.Model | ViewTypeFilter.Page)
+                            .Any(v => v.MainViewport.Id == previousView.MainViewport.Id))
+                        {
+                            doc.Views.ActiveView = previousView;
+                        }
+                    }
+                    catch (Exception restoreError)
+                    {
+                        RhinoApp.WriteLine("FurnitureAssetManager view restoration: " + restoreError.Message);
+                    }
+                }
                 if (undoRecord != 0)
                     doc.EndUndoRecord(undoRecord);
             }
         }
+
+        private static RhinoView FindModelView(RhinoDoc doc) =>
+            doc.Views.GetViewList(ViewTypeFilter.Model)?.FirstOrDefault(v => !(v is RhinoPageView))
+            ?? doc.Views.GetStandardRhinoViews()?.FirstOrDefault(v => !(v is RhinoPageView));
 
         private static void RequirePhysicalUnits(UnitSystem units)
         {

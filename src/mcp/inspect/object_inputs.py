@@ -39,8 +39,7 @@ SIDE_MODES_SCHEMA = {
     "minProperties": 1,
     "allOf": [
         {"if": {"required": [side], "properties": {side: {"minItems": 2}}},
-         "then": {"required": [side + "_mode"]},
-         "else": {"not": {"required": [side + "_mode"]}}}
+         "then": {"required": [side + "_mode"]}}
         for side in ("include", "exclude")
     ],
 }

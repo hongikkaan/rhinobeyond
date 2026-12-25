@@ -145,8 +145,12 @@ def register(mcp, context):
                                                  bound_model_path(), include_attachments=include_attachments,
                                                  section_width_source=section_width_source)
         except (ValueError, TypeError, AttributeError, OverflowError) as exc:
-            return json.dumps({**error_payload(str(exc), error_code="invalid_arguments"),
-                               "mutation_state": "not_started"})
+            error = {**error_payload(str(exc), error_code="invalid_arguments"),
+                     "mutation_state": "not_started"}
+            guide = getattr(exc, "next_step_guide", None)
+            if guide:
+                error["next_step_guide"] = guide
+            return json.dumps(error, ensure_ascii=False)
         return json.dumps(section_operations.dispatch(payload, context._send_and_receive), ensure_ascii=False)
 
     @public_tool(mcp, "drawing_07-export_layouts_pdf", standalone=needs_document, errors=True)
@@ -154,10 +158,14 @@ def register(mcp, context):
         output_path: str = "",
         layout_names: list[str] | None = None,
         layout_ids: list[str] | None = None,
+        raster_mode: StrictBool = True,
         expected_model_path: str = "",
     ) -> str:
+        """Export Layouts to one PDF; defaults to full-sheet raster output (raster_mode=True)."""
         try:
             model_path = bound_model_path(expected_model_path)
+            if type(raster_mode) is not bool:
+                raise ValueError("raster_mode must be a boolean.")
             if layout_names is not None and layout_ids is not None:
                 raise ValueError("Specify either layout_names or layout_ids, not both.")
             normalized_names = None
@@ -262,6 +270,7 @@ def register(mcp, context):
                 "type": "export_layouts_pdf",
                 "expected_model_path": model_path,
                 "output_path": str(destination),
+                "raster_mode": raster_mode,
             }
             if normalized_names is not None:
                 request["layout_names"] = normalized_names
@@ -500,7 +509,11 @@ def register(mcp, context):
         locked: StrictBool | None = None,
         expected_model_path: str = "",
     ) -> str:
-        """Create, update, or delete a Detail viewport on a Layout inside a Rhino Undo record."""
+        """Create, update, or delete a Detail viewport on a Layout inside a Rhino Undo record.
+
+        On create, when clipping_plane_ids is non-empty and display_mode is omitted,
+        AGENT_Section is applied automatically for non-PlanSection clipping/3D views.
+        """
         try:
             model_path = bound_model_path(expected_model_path)
         except ValueError as exc:

@@ -45,7 +45,7 @@ Choose **Structure** from the Almond menu, or run **AlmondStructure** (the older
 
 ## Optional AI/MCP workflow
 
-Use the daily installation's isolated MCP runtime as described in [beyond connection setup](https://github.com/hongikkaan/almond-mcp/blob/main/src/runtime/beyond/SPEC.md#codex와-외부-mcp-클라이언트-사용). In Rhino, run `almondconnect`, then select the saved document from the client's connection tools. `almonddisconnect` releases that connection without saving or closing Rhino.
+Use the daily installation's isolated MCP runtime as described in [beyond connection setup](https://github.com/hongikkaan/almond-mcp/blob/main/src/runtime/beyond/SPEC.md#codex와-외부-mcp-클라이언트-사용). Open the saved document in Rhino (`AlmondRhino` advertises it automatically at startup), then select it from the client's connection tools. `almonddisconnect` releases that connection without saving or closing Rhino.
 The old port-5000 listener and standalone server start/stop commands are removed from this fork. Browsing the archive itself does not require an MCP connection.
 
 ## Troubleshooting

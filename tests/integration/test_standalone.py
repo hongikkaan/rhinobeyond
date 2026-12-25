@@ -89,7 +89,7 @@ def test_default_server_requires_document(tmp_path):
                 assert rejected.is_error and body["error_code"] == "document_connection_required", body
                 if name == "script_02-run_rhino":
                     assert body["mutation_state"] == "not_started"
-                assert "RhinoTerminal" in body["message"] and "almondconnect" in body["message"]
+                assert "RhinoTerminal" in body["message"] and "connect_01-list_up" in body["message"]
             assert set(library.rglob("*")) == before
 
     asyncio.run(check())
@@ -100,8 +100,9 @@ def test_workspace_tools_require_document_connection(tmp_path):
     params = stdio_parameters("standalone", tmp_path)
     params.env["ALMOND_MODEL_PATH"] = str(tmp_path / "inherited.3dm")
 
-    async def call(client, name, **request):
-        result = await client.call_tool(name, {"request": request})
+    async def call(client, name, *, legacy=False, **request):
+        args = {"request": request} if legacy else request
+        result = await client.call_tool(name, args)
         return result.structured_content
 
     async def check():
@@ -113,6 +114,8 @@ def test_workspace_tools_require_document_connection(tmp_path):
             assert updated["changed"] is True
             before = await call(client, "plan_05-get", target="plan", plan_id=plan["plan_id"], include_details=True)
             assert before["plan"]["takeaways"] == "saved"
+            legacy_get = await call(client, "plan_05-get", legacy=True, target="plan", plan_id=plan["plan_id"], include_details=True)
+            assert legacy_get == before
 
         async with open_stdio(params) as (reopened, _):
             assert await call(reopened, "plan_05-get", target="plan", plan_id=plan["plan_id"], include_details=True) == before

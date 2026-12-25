@@ -23,15 +23,42 @@ namespace RhinoAlmondBridge
             "visible", "selected", "hidden", "locked", "bounds", "groups", "user_dictionary", "user_text",
             "geometry_valid", "solid", "manifold", "volume", "faces", "face_count"
         }, StringComparer.Ordinal);
-        public static RhinoObject[] ModelObjects(RhinoDoc doc)
+        public static RhinoObject[] ModelObjects(RhinoDoc doc) => ModelObjects(doc, out _);
+
+        public static RhinoObject[] ModelObjects(RhinoDoc doc, out bool referencesSkipped)
         {
             var objects = doc.Objects.GetObjectList(new ObjectEnumeratorSettings {
                 NormalObjects = true, HiddenObjects = true, LockedObjects = true,
                 ReferenceObjects = true, DeletedObjects = false, IdefObjects = false
             }).Where(o => o != null && !o.IsDeleted && !o.IsInstanceDefinitionGeometry &&
                 o.Attributes.Space != ActiveSpace.PageSpace).Take(100001).ToArray();
-            if (objects.Length > 100000) throw new ArgumentException("Document exceeds the 100000-object scan budget.");
-            return objects;
+            if (objects.Length <= 100000)
+            {
+                referencesSkipped = false;
+                return objects;
+            }
+            var activeOnly = doc.Objects.GetObjectList(new ObjectEnumeratorSettings {
+                NormalObjects = true, HiddenObjects = true, LockedObjects = true,
+                ReferenceObjects = false, DeletedObjects = false, IdefObjects = false
+            }).Where(o => o != null && !o.IsDeleted && !o.IsInstanceDefinitionGeometry &&
+                o.Attributes.Space != ActiveSpace.PageSpace).Take(100001).ToArray();
+            if (activeOnly.Length > 100000)
+                throw new ArgumentException("Active document exceeds the 100000-object scan budget.");
+            referencesSkipped = true;
+            return activeOnly;
+        }
+
+        public static RhinoObject[] BoundedVisibleModelObjects(RhinoDoc doc, int maxBudget, out bool truncated)
+        {
+            if (maxBudget < 1) throw new ArgumentOutOfRangeException(nameof(maxBudget));
+            var objects = doc.Objects.GetObjectList(new ObjectEnumeratorSettings {
+                NormalObjects = true, HiddenObjects = false, LockedObjects = true,
+                ReferenceObjects = true, DeletedObjects = false, IdefObjects = false,
+                VisibleFilter = true
+            }).Where(o => o != null && !o.IsDeleted && !o.IsInstanceDefinitionGeometry &&
+                o.Attributes.Space != ActiveSpace.PageSpace).Take(maxBudget + 1).ToArray();
+            truncated = objects.Length > maxBudget;
+            return truncated ? objects.Take(maxBudget).ToArray() : objects;
         }
 
         public static void ValidateDocument(RhinoDoc doc, JObject request)

@@ -26,8 +26,10 @@ FLOOR_EMPTY = {**FLOOR, "any_of": [""]}
     ({"user_text": {"include": [{"key": "construction_detail", "value_state": "populated"}]}},
      9, "unsupported_object_observation"),
     ({"group": {"include": ["A", "B"], "include_mode": "all"}}, 8, None),
+    ({"user_text": {"include": [{"key": "construction_detail"}], "include_mode": "all"}}, 9, None),
+    ({"user_dictionary": {"exclude": [FLOOR], "exclude_mode": "any"}}, 9, None),
+    ({"group": {"include": ["A"], "include_mode": "all", "exclude": ["B"], "exclude_mode": "any"}}, 9, None),
     ({"user_text": {"include": TEXT_KEYS}}, 9, "invalid_arguments"),
-    ({"user_dictionary": {"exclude": [FLOOR], "exclude_mode": "any"}}, 9, "invalid_arguments"),
     ({"user_dictionary": {"exclude": [FLOOR_EMPTY, FLOOR], "exclude_mode": "all"}}, 9, "invalid_arguments"),
     ({"user_text": {"exclude": [TEXT_KEYS[0]]}}, 8, "unsupported_object_observation"),
 ])
@@ -134,6 +136,9 @@ def test_validate_filters_shorthand_and_schema(tmp_path, monkeypatch):
         assert not schema_validator.is_valid({key: ""})
         assert not schema_validator.is_valid({key: []})
         assert not schema_validator.is_valid({key: 123})
+    assert schema_validator.is_valid({"group": {"include": ["A"], "include_mode": "all", "exclude": ["B"], "exclude_mode": "any"}})
+    assert schema_validator.is_valid({"user_text": {"include": [{"key": "k"}], "include_mode": "all"}})
+    assert schema_validator.is_valid({"user_dictionary": {"exclude": [FLOOR], "exclude_mode": "any"}})
 
     caller_input = {"layer": "Feedback", "name": ["Wall", "Slab"], "material": {"include": ["Concrete"], "exclude": ["Old"]}}
     snapshot = dict(caller_input)
@@ -156,6 +161,12 @@ def test_validate_filters_shorthand_and_schema(tmp_path, monkeypatch):
         for bad in ("", [], 123, ["Feedback", ""]):
             with pytest.raises(ValueError):
                 object_queries.validate_filters({field: bad})
+    assert object_queries.validate_filters({"group": {"include": ["A"], "include_mode": "all"}}) == {
+        "group": {"include": ["A"], "include_mode": "all"}
+    }
+    assert object_queries.validate_filters({"user_text": {"exclude": [{"key": "k"}], "exclude_mode": "any"}}) == {
+        "user_text": {"exclude": [{"key": "k"}], "exclude_mode": "any"}
+    }
 
     monkeypatch.setenv("ALMOND_MODEL_PATH", str(tmp_path / "Walls.3dm"))
     dispatched = []

@@ -55,7 +55,7 @@ def test_valid_edits_are_confirmed_in_both_modes(monkeypatch, tmp_path, call_too
                             stop_on_prepare_error=stop_on_prepare_error)
 
     assert not reply.is_error
-    assert body["excuted"] == identities
+    assert body["executed"] == identities
     assert "error" not in body
     submitted, = requests
     assert submitted["stop_on_prepare_error"] is stop_on_prepare_error
@@ -76,7 +76,7 @@ def test_stale_face_reason_is_bound_to_its_guid(monkeypatch, tmp_path, call_tool
 
     assert reply.is_error
     assert body["error_code"] == "face_edit_batch_preparation_failed"
-    assert body["excuted"] == ([] if stop_on_prepare_error else [FIRST])
+    assert body["executed"] == ([] if stop_on_prepare_error else [FIRST])
     assert body["error"]["items"] == ([valid, stale] if stop_on_prepare_error else [stale])
     assert body["error"]["message"] == "error.items[].reason을 참고하세요."
     assert json.dumps(reply.structured_content, ensure_ascii=False).count(STALE) == 1
@@ -90,7 +90,7 @@ def test_wrong_native_guid_does_not_confirm_an_edit(monkeypatch, tmp_path, call_
     reply, body = call_tool(server, TOOL, edits=[edit(FIRST), edit(SECOND)], stop_on_prepare_error=False)
 
     assert reply.is_error
-    assert body["excuted"] == [FIRST]
+    assert body["executed"] == [FIRST]
     unconfirmed, = body["error"]["items"]
     assert unconfirmed["object_id"] == SECOND
     assert unconfirmed["status"] == "unknown"
@@ -105,7 +105,7 @@ def test_missing_undo_evidence_does_not_confirm_any_edit(monkeypatch, tmp_path, 
     reply, body = call_tool(server, TOOL, edits=[edit(FIRST)], stop_on_prepare_error=False)
 
     assert reply.is_error
-    assert body["excuted"] == []
+    assert body["executed"] == []
     unconfirmed, = body["error"]["items"]
     assert unconfirmed["object_id"] == FIRST and unconfirmed["status"] == "unknown"
     assert "Undo outcome is unknown." in unconfirmed["reason"]
@@ -117,7 +117,7 @@ def test_legacy_bridge_rejects_either_policy_before_mutation(monkeypatch, tmp_pa
     reply, body = call_tool(server, TOOL, edits=[edit(FIRST)], stop_on_prepare_error=True)
 
     assert reply.is_error
-    assert body["excuted"] == []
+    assert body["executed"] == []
     pending, = body["error"]["items"]
     assert pending["object_id"] == FIRST and pending["status"] == "not_attempted"
     assert body["error_code"] == "unsupported_face_edit"
@@ -130,7 +130,7 @@ def test_native_timeout_reports_each_target_and_does_not_replay(monkeypatch, tmp
 
     assert reply.is_error and body["requires_reconciliation"]
     assert body["error_code"] == "face_edit_unconfirmed"
-    assert body["excuted"] == []
+    assert body["executed"] == []
     assert [(item["object_id"], item["status"]) for item in body["error"]["items"]] == [
         (FIRST, "unknown"), (SECOND, "unknown"),
     ]
@@ -164,7 +164,7 @@ def test_duplicate_targets_are_rejected_with_target_reason(monkeypatch, tmp_path
     reply, body = call_tool(server, TOOL, edits=[edit(FIRST), edit(FIRST)], stop_on_prepare_error=False)
 
     assert reply.is_error and body["error_code"] == "invalid_arguments"
-    assert body["excuted"] == [] and body["mutation_state"] == "not_started"
+    assert body["executed"] == [] and body["mutation_state"] == "not_started"
     assert body["error"]["message"] == "error.items[].reason을 참고하세요."
     item, = body["error"]["items"]
     assert item["object_id"] == FIRST and item["status"] == "not_attempted"
@@ -178,7 +178,7 @@ def test_invalid_target_reports_request_failure(monkeypatch, tmp_path, call_tool
     reply, body = call_tool(server, TOOL, edits=[edit("invalid")], stop_on_prepare_error=False)
 
     assert reply.is_error and body["error_code"] == "invalid_arguments"
-    assert body["excuted"] == [] and body["mutation_state"] == "not_started"
+    assert body["executed"] == [] and body["mutation_state"] == "not_started"
     assert body["error"]["items"] == []
     assert "nonempty object GUID" in body["error"]["message"]
     assert requests == []

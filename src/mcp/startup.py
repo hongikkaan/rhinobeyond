@@ -84,6 +84,7 @@ def create_server(
     _sync_capsule_library(features.retrieval_store, capsules)
 
     mcp = FastMCP("Almond")
+    mcp._mcp_server.description = "Almond는 Rhino 문서의 건축 설계·모델링·도면 작업과 분석·검증 도구를 제공합니다."
     boundary = PublicToolBoundary(response_mode=response_mode)
     mcp.add_middleware(boundary)
     for module in FEATURE_MODULES:

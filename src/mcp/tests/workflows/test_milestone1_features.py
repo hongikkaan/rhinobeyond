@@ -136,11 +136,11 @@ def test_drawing_07_export_layouts_pdf_managed_path_guard(tmp_path, monkeypatch,
     assert sent == []
 
     # Relative path resolves under ALMOND_ARTIFACT_DIR when inside .almond/produced.
-    monkeypatch.setenv("ALMOND_ARTIFACT_DIR", ".almond/produced/plan_1/Version_01")
+    monkeypatch.setenv("ALMOND_ARTIFACT_DIR", ".almond/produced/plan_1/01")
     resp, data = call_tool(server, "drawing_07-export_layouts_pdf", output_path="sheets.pdf")
     assert not resp.is_error
-    assert data["output_path"] == ".almond/produced/plan_1/Version_01/sheets.pdf"
-    assert (tmp_path / ".almond/produced/plan_1/Version_01/sheets.pdf").is_file()
+    assert data["output_path"] == ".almond/produced/plan_1/01/sheets.pdf"
+    assert (tmp_path / ".almond/produced/plan_1/01/sheets.pdf").is_file()
 
     # Without ALMOND_ARTIFACT_DIR, relative path resolves under ALMOND_CAPTURE_ROOT/../exports.
     monkeypatch.delenv("ALMOND_ARTIFACT_DIR")
@@ -153,7 +153,7 @@ def test_drawing_07_export_layouts_pdf_managed_path_guard(tmp_path, monkeypatch,
     # Explicit .almond/produced/ and .almond\tmp\ paths are preserved.
     monkeypatch.delenv("ALMOND_CAPTURE_ROOT")
     for rel, expected in (
-        (".almond/produced/plan_2/Version_01/final.pdf", ".almond/produced/plan_2/Version_01/final.pdf"),
+        (".almond/produced/plan_2/01/final.pdf", ".almond/produced/plan_2/01/final.pdf"),
         (r".almond\tmp\draft.pdf", ".almond/tmp/draft.pdf"),
     ):
         resp, data = call_tool(server, "drawing_07-export_layouts_pdf", output_path=rel)

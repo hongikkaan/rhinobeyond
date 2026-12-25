@@ -70,11 +70,13 @@ def validate_filters(filters):
             continue
         for side in ("include", "exclude"):
             mode = side + "_mode"
-            if len(sides.get(side, [])) > 1:
-                if mode not in sides:
-                    raise ValueError(f"Multiple filters.{key}.{side} values require {mode}=any or all.")
-            elif mode in sides:
-                raise ValueError(f"filters.{key}.{mode} is valid only with multiple {side} values.")
+            values = sides.get(side)
+            if values is None:
+                continue
+            if len(values) > 1 and mode not in sides:
+                raise ValueError(f"Multiple filters.{key}.{side} values require {mode}=any or all.")
+            if mode in sides and sides[mode] not in ("any", "all"):
+                raise ValueError(f"filters.{key}.{mode} must be 'any' or 'all'.")
     return result
 
 

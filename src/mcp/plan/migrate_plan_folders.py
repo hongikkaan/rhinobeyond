@@ -1,7 +1,7 @@
 """Explicit, backup-protected migration for Plan artifact folders and DB refs.
 
 Moves existing `.almond/produced/<legacy_dir>/vNN` (or Version_NN) folders into
-canonical hierarchical `.almond/produced/<ancestor_plan_ids...>/<plan_id>/Version_NN`
+canonical hierarchical `.almond/produced/<ancestor_plan_ids...>/<plan_id>/NN`
 using primary `parent_plan[0]` (cycle-safe), rewrites ALL DB path references across
 all `plan_versions`, optionally drops legacy `plan_revisions`, and verifies SQLite
 integrity + foreign keys.
@@ -24,8 +24,11 @@ from almond_mcp.plan.workspace import ARTIFACT_ROOT, version_folder_name
 from almond_mcp.store_common import _decode, _json, _utc_now
 
 
-def _canonical_plan_dirs(rows: list[sqlite3.Row]) -> dict[str, str]:
-    """Compute canonical hierarchical plan_id artifact_dir for every plan (primary parent_plan[0], cycle-safe)."""
+def _canonical_plan_dirs(
+    rows: list[sqlite3.Row],
+    primary_file_ids: dict[str, str] | None = None,
+) -> dict[str, str]:
+    """Compute canonical hierarchical [file_id/]<ancestor_plan_ids...>/<plan_id> artifact_dir."""
     by_id = {row["plan_id"]: row for row in rows}
     parents_of: dict[str, str] = {}
     for pid, row in by_id.items():
@@ -33,6 +36,7 @@ def _canonical_plan_dirs(rows: list[sqlite3.Row]) -> dict[str, str]:
         primary = next((p for p in plist if isinstance(p, str) and p in by_id and p != pid), "")
         parents_of[pid] = primary
 
+    file_ids = primary_file_ids or {}
     resolved: dict[str, str] = {}
     for pid in by_id:
         chain: list[str] = []
@@ -43,7 +47,9 @@ def _canonical_plan_dirs(rows: list[sqlite3.Row]) -> dict[str, str]:
             chain.append(cur)
             cur = parents_of.get(cur, "")
         chain.reverse()
-        resolved[pid] = ARTIFACT_ROOT + "/" + "/".join(chain)
+        root_fid = (file_ids.get(chain[0]) or "").strip()
+        base = f"{ARTIFACT_ROOT}/{root_fid}" if root_fid else ARTIFACT_ROOT
+        resolved[pid] = base + "/" + "/".join(chain)
     return resolved
 
 
@@ -84,8 +90,9 @@ def migrate_project_plans(
     db_path: str | Path | None = None,
     drop_legacy_revisions: bool = False,
     dry_run: bool = False,
+    backup: bool = True,
 ) -> dict:
-    """Safely migrate a project's Plan folders and DB refs into hierarchical plan_id/Version_NN layout."""
+    """Safely migrate a project's Plan folders and DB refs into hierarchical [<file_id>/]<plan_id>/NN layout."""
     root = Path(project_root).resolve()
     database = Path(db_path).resolve() if db_path else (root / ".almond" / "scene.sqlite3")
     if not database.is_file():
@@ -100,8 +107,20 @@ def migrate_project_plans(
             "SELECT plan_id, version_no, artifact_dir, input_refs_json, output_refs_json, artifact_refs_json "
             "FROM plan_versions ORDER BY plan_id, version_no"
         ).fetchall()
+        primary_file_ids: dict[str, str] = {}
+        pf_cols = {r[1] for r in con.execute("PRAGMA table_info(project_files)")}
+        if "file_id" in pf_cols:
+            for prow in con.execute(
+                """SELECT pf.plan_id, f.file_id
+                   FROM generation_plan_files pf
+                   JOIN project_files f ON f.file_name = pf.file_name
+                   WHERE f.file_id IS NOT NULL AND trim(f.file_id) != ''
+                   ORDER BY pf.plan_id, pf.position"""
+            ):
+                if prow["plan_id"] not in primary_file_ids:
+                    primary_file_ids[prow["plan_id"]] = str(prow["file_id"]).strip()
 
-    canonical_plans = _canonical_plan_dirs(plan_rows)
+    canonical_plans = _canonical_plan_dirs(plan_rows, primary_file_ids=primary_file_ids)
     # Build exact old -> new directory mappings (longest prefixes first so version dirs rewrite before parent dirs).
     version_moves: list[tuple[str, str, str, int]] = []  # (old_ver_dir, new_ver_dir, plan_id, version_no)
     plan_moves: list[tuple[str, str, str]] = []  # (old_plan_dir, new_plan_dir, plan_id)
@@ -146,11 +165,13 @@ def migrate_project_plans(
     if dry_run:
         return summary
 
-    # 1. Create timestamped SQLite backup first (per AGENTS.md DB align rule).
-    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    backup = database.with_name(f"{database.name}.bak-{stamp}")
-    shutil.copy2(database, backup)
-    summary["backup_path"] = str(backup)
+    # 1. Create timestamped SQLite backup first when requested (per AGENTS.md DB align rule).
+    backup_path: Path | None = None
+    if backup:
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        backup_path = database.with_name(f"{database.name}.bak-{stamp}")
+        shutil.copy2(database, backup_path)
+        summary["backup_path"] = str(backup_path)
 
     # 2. Two-phase filesystem move via staging directory so parent/child overlap never collides.
     produced_root = project_path(ARTIFACT_ROOT, base=root)
@@ -196,7 +217,7 @@ def migrate_project_plans(
             if dst.exists():
                 raise FileExistsError(f"Migration target already exists: {dst}")
             staged.rename(dst)
-            if dst.name.startswith("Version_"):
+            if dst.name.isdigit() or dst.name.startswith("Version_"):
                 summary["moved_version_folders"] += 1
 
         if stage_root.exists() and not any(stage_root.iterdir()):
@@ -253,24 +274,27 @@ def migrate_project_plans(
                 raise RuntimeError(f"SQLite verification failed: integrity={integrity}, fk={fk_issues}")
     except BaseException:
         # Best-effort restore from backup if DB was touched after partial move.
-        shutil.copy2(backup, database)
+        if backup_path is not None and backup_path.exists():
+            shutil.copy2(backup_path, database)
         raise
 
     return summary
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Migrate Plan artifact folders to hierarchical plan_id/Version_NN.")
+    parser = argparse.ArgumentParser(description="Migrate Plan artifact folders to hierarchical plan_id/NN.")
     parser.add_argument("project_root", help="Project root folder containing .almond/scene.sqlite3")
     parser.add_argument("--db", dest="db_path", default=None, help="Optional explicit SQLite DB path")
     parser.add_argument("--drop-revisions", action="store_true", help="Also drop legacy plan_revisions table")
     parser.add_argument("--dry-run", action="store_true", help="Inspect planned moves without modifying files or DB")
+    parser.add_argument("--no-backup", action="store_true", help="Skip creating a .bak SQLite backup before migration")
     args = parser.parse_args(argv)
     result = migrate_project_plans(
         args.project_root,
         db_path=args.db_path,
         drop_legacy_revisions=args.drop_revisions,
         dry_run=args.dry_run,
+        backup=not args.no_backup,
     )
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0

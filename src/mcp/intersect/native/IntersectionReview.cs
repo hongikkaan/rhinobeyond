@@ -200,7 +200,15 @@ namespace RhinoAlmondBridge
 
         static Bitmap Image(RhinoDoc doc)
         {
-            var captured = DocumentObservation.GetViewportImage(doc, "", 100, "", false, 1, "view", "", 640, 480);
+            int scalePercent = 100;
+            var vpSize = doc.Views.ActiveView?.MainViewport?.Size ?? Size.Empty;
+            if (vpSize.Width > 0 && vpSize.Height > 0)
+            {
+                double fitRatio = Math.Min(640.0 / vpSize.Width, 480.0 / vpSize.Height);
+                if (fitRatio < 1.0)
+                    scalePercent = Math.Max(1, Math.Min(100, (int)Math.Ceiling(fitRatio * 100.0)));
+            }
+            var captured = DocumentObservation.GetViewportImage(doc, "", scalePercent, "", false, 1, "view", "");
             if ((string)captured["status"] != "success") throw new InvalidOperationException((string)captured["message"] ?? "Capture failed.");
             return DecodeImage(captured);
         }
@@ -243,14 +251,31 @@ namespace RhinoAlmondBridge
             else
             {
                 graphics.DrawString("Context", font, Brushes.Black, 8, 2);
-                graphics.DrawImageUnscaled(context, 0, 24);
+                DrawAspectPreserving(graphics, context, new Rectangle(0, 24, 640, 480));
             }
-            if (detail != null) graphics.DrawImageUnscaled(detail, 640, 24);
+            if (detail != null) DrawAspectPreserving(graphics, detail, new Rectangle(640, 24, 640, 480));
             using var stream = new MemoryStream();
             combined.Save(stream, ImageFormat.Png);
             if (stream.Length > 4 * 1024 * 1024) throw new InvalidOperationException("Comparison PNG exceeds 4 MiB.");
             answer["image"] = new JObject { ["mime_type"] = "image/png", ["data"] = Convert.ToBase64String(stream.ToArray()),
                 ["width"] = 1280, ["height"] = 504 };
+        }
+
+        static void DrawAspectPreserving(Graphics graphics, Bitmap bitmap, Rectangle slot)
+        {
+            if (bitmap == null || bitmap.Width <= 0 || bitmap.Height <= 0) return;
+            if (bitmap.Width == slot.Width && bitmap.Height == slot.Height)
+            {
+                graphics.DrawImageUnscaled(bitmap, slot.X, slot.Y);
+                return;
+            }
+            double scale = Math.Min((double)slot.Width / bitmap.Width, (double)slot.Height / bitmap.Height);
+            int drawW = Math.Max(1, (int)Math.Round(bitmap.Width * scale));
+            int drawH = Math.Max(1, (int)Math.Round(bitmap.Height * scale));
+            int offsetX = slot.X + (slot.Width - drawW) / 2;
+            int offsetY = slot.Y + (slot.Height - drawH) / 2;
+            graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+            graphics.DrawImage(bitmap, new Rectangle(offsetX, offsetY, drawW, drawH));
         }
 
         static JObject Describe(RhinoDoc doc, IntersectionAnalysis.Member member, JObject request, out bool matches)

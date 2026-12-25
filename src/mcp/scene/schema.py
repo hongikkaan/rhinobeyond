@@ -40,6 +40,16 @@ def _initialize_meaning(connection):
         connection.execute('DROP VIEW IF EXISTS _component_records')
 
 
+def _is_legacy_file_id_pk(connection):
+    info = list(connection.execute('PRAGMA table_info(project_files)'))
+    return any(r['name'] == 'file_id' and r['pk'] for r in info)
+
+
+def _has_file_name_pk(connection):
+    info = list(connection.execute('PRAGMA table_info(project_files)'))
+    return any(r['name'] == 'file_name' and r['pk'] for r in info)
+
+
 def initialize_semantics(store, connection):
     if not connection.in_transaction:
         connection.execute('BEGIN IMMEDIATE')
@@ -57,9 +67,7 @@ def initialize_semantics(store, connection):
         raise RuntimeError('Mixed legacy and semantic schemas. Stop older clients and inspect the DB before continuing.')
     if not legacy and {'document_objects', 'scene_objects'} & tables:
         raise RuntimeError('Object tables without the legacy semantic registry cannot be migrated safely. Stop older clients and inspect the DB.')
-    if 'file_name' in {r['name'] for r in connection.execute('PRAGMA table_info(project_files)')} and 'file_id' not in {
-        r['name'] for r in connection.execute('PRAGMA table_info(project_files)')
-    }:
+    if _has_file_name_pk(connection) and not _is_legacy_file_id_pk(connection):
         _initialize_meaning(connection)
         initialize_file_views(connection)
         return
@@ -172,7 +180,7 @@ def initialize_parent_guards(connection, file_column):
 
 
 def initialize_file_relations(store,connection):
-    if 'file_id' not in {r['name'] for r in connection.execute('PRAGMA table_info(project_files)')}:
+    if not _is_legacy_file_id_pk(connection):
         return
     for table in ('scenes','generation_phases'):
         columns = {r['name'] for r in connection.execute(f'PRAGMA table_info({table})')}

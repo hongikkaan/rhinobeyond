@@ -57,6 +57,28 @@
     }
   },
   "construction_layer_root": "M",
+  "layer_and_material_rules": {
+    "material_layers": {
+      "pattern": "M::<category>::<material_id>",
+      "tool": "model_01-assign_material",
+      "semantics": "Material assignments bind Rhino render/material properties ByLayer and object display color ByMaterial; never apply ad-hoc RGB display color overrides."
+    },
+    "asset_layer": {
+      "pattern": "ASSETS::ASSETS",
+      "tool": "asset_02-place",
+      "semantics": "Placed catalog assets and furniture/fixture blocks live on ASSETS::ASSETS."
+    },
+    "drafting_layers": {
+      "patterns": ["D::*", "D::Clipping", "D::Text"],
+      "semantics": "Use D::* or Drawing Recipe layers (drawing_01-apply_style / drawing_06-generate_plan_section) for 2D drafting, clipping planes, annotations, and extracted PlanSection geometry."
+    },
+    "prohibited_layers": [
+      "GS_A_*",
+      "*_root"
+    ],
+    "classification_rule": "Do not create ad-hoc classification or organizational layers (such as GS_A_* or *_root). Encode architectural role and spatial membership via scene_* tools, structural_role, Floor, and model_02-update_metadata.",
+    "detail_tag_hygiene": "Never leave construction_detail, construction_system, or system_id tags on schematic massing or material-only geometry; clear bogus detail tags via model_02-update_metadata(clear_keys=[...])."
+  },
   "query_recipes": {
     "description": "Use inspect_02-get_objects filters.user_text with value_state='populated' or 'missing' to partition elements by actual modeling/detail stage.",
     "architectural_elements_material_only": {

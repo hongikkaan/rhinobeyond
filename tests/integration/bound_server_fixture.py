@@ -288,7 +288,8 @@ def native_transport(model, token, session):
                              "mutation_applied": scene_ids != before}
             case "get_rhino_objects" if operation.get("filters", {}).get("user_text"):
                 assert Path(operation["expected_model_path"]) == model and operation["scope"] == "document"
-                term, = operation["filters"]["user_text"]
+                user_text = operation["filters"]["user_text"]
+                term, = user_text["include"] if isinstance(user_text, dict) else user_text
                 assert term["key"] == "construction_detail"
                 selected = {"missing": METADATA_IDS[:1], "blank": METADATA_IDS[1:3], "populated": METADATA_IDS[3:]}
                 value = {"status": "success", "objects": [{"id": guid} for guid in selected[term["value_state"]]]}

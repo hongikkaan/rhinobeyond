@@ -75,16 +75,19 @@ def test_by_layer_with_optional_empty(call_tool, fields):
         assert "construction_system" not in evidence
 
 
-@pytest.mark.parametrize("missing", ["floor", "structural_role"])
-def test_assignment_requires_floor_and_role(missing, call_tool):
+@pytest.mark.parametrize("kwargs", [
+    {},
+    {"floor": ""},
+    {"structural_role": "preserve_existing"},
+])
+def test_assignment_defaults_floor_and_role_when_omitted(kwargs, call_tool):
     server, calls = assignment_server()
-    required_fields = {"floor": "", "structural_role": "preserve_existing"}
-    del required_fields[missing]
     reply, evidence = call_tool(server, "model_01-assign_material", guids=[GUID],
-                               material_id="oak", **required_fields)
-    assert reply.is_error
-    assert evidence["error_code"] == "invalid_arguments"
-    assert calls == []
+                               material_id="oak", **kwargs)
+    assert not reply.is_error and evidence["status"] == "executed", evidence
+    _, call = calls
+    assert '{ "structural_role", "" }' in call["script"]
+    assert '{ "Floor", "" }' in call["script"]
 
 @pytest.mark.parametrize(("floor", "native_floors"), [
     (["2F", "지상 3층"], r'new string[] { "2F", "\uc9c0\uc0c1 3\uce35" }'),

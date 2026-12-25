@@ -1,5 +1,6 @@
 """Save, update, or delete Rhino Named Views through a strict Bridge route."""
 import json
+import math
 from uuid import UUID
 
 from fastmcp.tools import ToolResult
@@ -29,7 +30,7 @@ def _error(code, detail, applied=False):
     )
 
 
-def execute(send, name, *, overwrite=True, delete=False, viewport_id="", expected_model_path=""):
+def execute(send, name, *, overwrite=True, delete=False, viewport_id="", aspect_ratio=None, expected_model_path=""):
     try:
         if not isinstance(name, str) or not name.strip():
             raise ValueError("name must be a non-empty Named View name.")
@@ -43,6 +44,11 @@ def execute(send, name, *, overwrite=True, delete=False, viewport_id="", expecte
         clean_viewport = viewport_id.strip()
         if delete and clean_viewport:
             raise ValueError("viewport_id cannot be supplied when delete is true.")
+        if aspect_ratio is not None:
+            if delete:
+                raise ValueError("aspect_ratio cannot be supplied when delete is true.")
+            if type(aspect_ratio) not in (int, float) or not math.isfinite(aspect_ratio) or not (0.5 <= float(aspect_ratio) <= 2.5):
+                raise ValueError("aspect_ratio must be a finite number between 0.5 and 2.5.")
         request = {
             "type": "save_named_view",
             "name": clean_name,
@@ -55,6 +61,8 @@ def execute(send, name, *, overwrite=True, delete=False, viewport_id="", expecte
             if parsed.int == 0:
                 raise ValueError("viewport_id cannot be an empty GUID.")
             request["viewport_id"] = str(parsed)
+        if aspect_ratio is not None:
+            request["aspect_ratio"] = float(aspect_ratio)
         payload = json.dumps(request, allow_nan=False).encode("utf-8")
     except (ValueError, TypeError, AttributeError) as exc:
         return _error("invalid_arguments", str(exc))

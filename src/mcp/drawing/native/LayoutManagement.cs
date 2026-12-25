@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using Newtonsoft.Json.Linq;
@@ -180,9 +181,9 @@ namespace RhinoAlmondBridge
                 return (w, h);
             }
 
-            // Default for create when no preset/dimensions specified: A3 landscape or portrait.
-            var a3 = PaperPresets["A3"];
-            return orientation == "portrait" ? (a3.ShortMm, a3.LongMm) : (a3.LongMm, a3.ShortMm);
+            // Default for create when no preset/dimensions specified: A4 landscape or portrait.
+            var a4 = PaperPresets["A4"];
+            return orientation == "portrait" ? (a4.ShortMm, a4.LongMm) : (a4.LongMm, a4.ShortMm);
         }
 
         private static bool PageSizeMatches(RhinoPageView page, double targetWMm, double targetHMm, double pageMm)
@@ -194,7 +195,7 @@ namespace RhinoAlmondBridge
                 Math.Abs(actualHMm - targetHMm) <= 0.5;
         }
 
-        private static void ApplyAndVerifyPageSize(
+        private static bool TrySetPageSize(
             RhinoDoc doc, RhinoPageView page, double targetWMm, double targetHMm, double pageMm, bool applyDirectFirst)
         {
             double targetWidth = targetWMm / pageMm;
@@ -204,28 +205,251 @@ namespace RhinoAlmondBridge
                 page.PageWidth = targetWidth;
                 page.PageHeight = targetHeight;
             }
-            if (!PageSizeMatches(page, targetWMm, targetHMm, pageMm))
+            if (PageSizeMatches(page, targetWMm, targetHMm, pageMm))
+                return true;
+
+            if (!applyDirectFirst)
             {
-                if (!applyDirectFirst)
-                {
-                    page.PageWidth = targetWidth;
-                    page.PageHeight = targetHeight;
-                }
-                if (!PageSizeMatches(page, targetWMm, targetHMm, pageMm))
-                {
-                    doc.Views.ActiveView = page;
-                    page.SetPageAsActive();
-                    page.PageWidth = targetWidth;
-                    page.PageHeight = targetHeight;
-                }
+                page.PageWidth = targetWidth;
+                page.PageHeight = targetHeight;
+                if (PageSizeMatches(page, targetWMm, targetHMm, pageMm))
+                    return true;
             }
-            if (!PageSizeMatches(page, targetWMm, targetHMm, pageMm))
+
+            doc.Views.ActiveView = page;
+            page.SetPageAsActive();
+            page.PageWidth = targetWidth;
+            page.PageHeight = targetHeight;
+            doc.Views.Redraw();
+            if (PageSizeMatches(page, targetWMm, targetHMm, pageMm))
+                return true;
+
+            // Some printer-backed Rhino 8 layouts accept PageWidth/PageHeight only after an active redraw.
+            page.PageWidth = targetWidth;
+            page.PageHeight = targetHeight;
+            doc.Views.Redraw();
+            return PageSizeMatches(page, targetWMm, targetHMm, pageMm);
+        }
+
+        private static void ApplyAndVerifyPageSize(
+            RhinoDoc doc, RhinoPageView page, double targetWMm, double targetHMm, double pageMm, bool applyDirectFirst)
+        {
+            if (!TrySetPageSize(doc, page, targetWMm, targetHMm, pageMm, applyDirectFirst))
             {
                 double actualWMm = page.PageWidth * pageMm;
                 double actualHMm = page.PageHeight * pageMm;
                 throw new InvalidOperationException(
                     $"Rhino did not apply the requested layout dimensions (expected {targetWMm:0.###}x{targetHMm:0.###} mm, got {actualWMm:0.###}x{actualHMm:0.###} mm).");
             }
+        }
+
+        private static RhinoPageView TryCreateLayoutDirectOrDuplicate(
+            RhinoDoc doc, RhinoView previousView, string targetName, double wMm, double hMm, double pageMm,
+            ref RhinoPageView createdPage, out double mismatchedWMm, out double mismatchedHMm)
+        {
+            var page = doc.Views.AddPageView(targetName, wMm / pageMm, hMm / pageMm);
+            if (page == null)
+                throw new InvalidOperationException("Rhino could not create the layout.");
+            createdPage = page;
+            if (TrySetPageSize(doc, page, wMm, hMm, pageMm, applyDirectFirst: false))
+            {
+                mismatchedWMm = page.PageWidth * pageMm;
+                mismatchedHMm = page.PageHeight * pageMm;
+                return page;
+            }
+
+            mismatchedWMm = page.PageWidth * pageMm;
+            mismatchedHMm = page.PageHeight * pageMm;
+            ActivateFallbackViewBeforeClose(doc, page, previousView);
+            if (!page.Close())
+                throw new InvalidOperationException("Rhino created a layout with mismatched dimensions and could not close it.");
+            createdPage = null;
+
+            // (a) Duplicate an existing layout in this document that already has the target paper size.
+            var matchingExisting = Pages(doc).FirstOrDefault(p => PageSizeMatches(p, wMm, hMm, pageMm));
+            if (matchingExisting != null)
+            {
+                var duplicated = matchingExisting.Duplicate(false);
+                if (duplicated != null)
+                {
+                    createdPage = duplicated;
+                    duplicated.PageName = targetName;
+                    if (PageSizeMatches(duplicated, wMm, hMm, pageMm) ||
+                        TrySetPageSize(doc, duplicated, wMm, hMm, pageMm, applyDirectFirst: false))
+                    {
+                        return duplicated;
+                    }
+                    mismatchedWMm = duplicated.PageWidth * pageMm;
+                    mismatchedHMm = duplicated.PageHeight * pageMm;
+                    ActivateFallbackViewBeforeClose(doc, duplicated, previousView);
+                    if (!duplicated.Close())
+                        throw new InvalidOperationException("Rhino duplicated a layout with mismatched dimensions and could not close it.");
+                    createdPage = null;
+                }
+            }
+            return null;
+        }
+
+        private static RhinoPageView TryImportCleanSeedLayout(
+            RhinoDoc doc, RhinoView previousView, string targetName, double wMm, double hMm, double pageMm,
+            ref RhinoPageView createdPage, ref double mismatchedWMm, ref double mismatchedHMm, out string diagnostic)
+        {
+            // Must run OUTSIDE an active BeginUndoRecord so RhinoApp.RunScript("_-ImportLayout") is never blocked by Undo scope.
+            // Never fall back to interactive _-Layout macro (which can hang Rhino at Width/Height prompt).
+            // Generate a clean temporary seed .3dm via RhinoDoc.CreateHeadless(null) at runtime so no static .3dm is embedded.
+            diagnostic = null;
+            string seedPath = null;
+            try
+            {
+                seedPath = Path.Combine(Path.GetTempPath(), $"rb-layout-seed-{Guid.NewGuid():N}.3dm");
+                using (var headless = RhinoDoc.CreateHeadless(null))
+                {
+                    if (headless == null)
+                    {
+                        diagnostic = "RhinoDoc.CreateHeadless(null) returned null.";
+                        return null;
+                    }
+                    headless.PageUnitSystem = doc.PageUnitSystem;
+                    var seedPage = headless.Views.AddPageView("_RhinoBeyondSeedLayout", wMm / pageMm, hMm / pageMm);
+                    if (seedPage == null)
+                    {
+                        diagnostic = "Could not add seed layout page to headless document.";
+                        return null;
+                    }
+                    var writeOptions = new Rhino.FileIO.FileWriteOptions
+                    {
+                        SuppressDialogBoxes = true,
+                        SuppressAllInput = true,
+                        UpdateDocumentPath = false
+                    };
+                    if (!headless.Write3dmFile(seedPath, writeOptions) || !File.Exists(seedPath))
+                    {
+                        diagnostic = "Failed to write temporary headless seed layout .3dm.";
+                        return null;
+                    }
+                }
+
+                var beforeIds = new HashSet<Guid>(Pages(doc).Select(p => p.MainViewport.Id));
+                string escapedPath = seedPath.Replace("\"", "\"\"");
+                bool scriptOk = RhinoApp.RunScript($"_-ImportLayout \"{escapedPath}\" 1 _EnterEnd", false);
+
+                var newPages = Pages(doc).Where(p => !beforeIds.Contains(p.MainViewport.Id)).ToArray();
+                var importedPage = newPages.FirstOrDefault(
+                        p => String.Equals(p.PageName, "_RhinoBeyondSeedLayout", StringComparison.OrdinalIgnoreCase))
+                    ?? (newPages.Length == 1 ? newPages[0] : null);
+                if (importedPage != null)
+                {
+                    createdPage = importedPage;
+                    importedPage.PageName = targetName;
+                    if (PageSizeMatches(importedPage, wMm, hMm, pageMm) ||
+                        TrySetPageSize(doc, importedPage, wMm, hMm, pageMm, applyDirectFirst: true))
+                    {
+                        return importedPage;
+                    }
+                    mismatchedWMm = importedPage.PageWidth * pageMm;
+                    mismatchedHMm = importedPage.PageHeight * pageMm;
+                    diagnostic = $"Imported seed layout remained {mismatchedWMm:0.###}x{mismatchedHMm:0.###} mm (scriptOk={scriptOk}).";
+                }
+                else
+                {
+                    diagnostic = $"_-ImportLayout produced {newPages.Length} new pages (scriptOk={scriptOk}).";
+                }
+
+                foreach (var leftover in newPages)
+                {
+                    ActivateFallbackViewBeforeClose(doc, leftover, previousView);
+                    leftover.Close();
+                }
+                createdPage = null;
+                return null;
+            }
+            catch (Exception ex)
+            {
+                diagnostic = $"Clean seed layout import failed: {ex.Message}";
+                return null;
+            }
+            finally
+            {
+                if (seedPath != null && File.Exists(seedPath))
+                {
+                    try { File.Delete(seedPath); }
+                    catch { /* Best-effort cleanup of temp seed file. */ }
+                }
+            }
+        }
+
+        private static int MigratePageElementsToNewLayout(
+            RhinoDoc doc, RhinoPageView oldPage, RhinoPageView newPage, double pageMm)
+        {
+            var oldPageVpId = oldPage.MainViewport.Id;
+            var newPageVpId = newPage.MainViewport.Id;
+            var allClips = AllClippingPlanes(doc);
+            int migrated = 0;
+
+            foreach (var oldDetail in (oldPage.GetDetailViews() ?? Array.Empty<DetailViewObject>()).ToArray())
+            {
+                if (oldDetail == null || oldDetail.IsDeleted || oldDetail.DetailGeometry == null || oldDetail.Viewport == null)
+                    continue;
+                var box = oldDetail.DetailGeometry.GetBoundingBox(true);
+                if (!box.IsValid || box.Max.X <= box.Min.X || box.Max.Y <= box.Min.Y)
+                    continue;
+                var newDetail = newPage.AddDetailView(
+                    oldDetail.Name ?? "",
+                    new Point2d(box.Min.X, box.Min.Y),
+                    new Point2d(box.Max.X, box.Max.Y),
+                    DefinedViewportProjection.Top);
+                if (newDetail == null)
+                    throw new InvalidOperationException($"Could not migrate detail '{oldDetail.Name ?? oldDetail.Id.ToString("D")}' to resized layout.");
+                var newDetailId = newDetail.Id;
+                var oldVp = oldDetail.Viewport;
+                var oldGeom = oldDetail.DetailGeometry;
+
+                newDetail.Viewport.SetViewProjection(new ViewportInfo(oldVp), true);
+                if (oldVp.DisplayMode != null)
+                    newDetail.Viewport.DisplayMode = oldVp.DisplayMode;
+                newDetail.CommitViewportChanges();
+                newDetail = doc.Objects.FindId(newDetailId) as DetailViewObject ?? newDetail;
+
+                if (oldGeom.IsParallelProjection && Double.IsFinite(oldGeom.PageToModelRatio) && oldGeom.PageToModelRatio > 0)
+                {
+                    newDetail.DetailGeometry.SetScale(1.0 / oldGeom.PageToModelRatio, doc.ModelUnitSystem, 1.0, doc.PageUnitSystem);
+                }
+                newDetail.DetailGeometry.IsProjectionLocked = oldGeom.IsProjectionLocked;
+                newDetail.Attributes.LayerIndex = oldDetail.Attributes.LayerIndex;
+                newDetail.CommitChanges();
+                newDetail = doc.Objects.FindId(newDetailId) as DetailViewObject ?? newDetail;
+
+                var clipIds = new HashSet<Guid>(
+                    allClips.Where(c => !c.IsReference && DocumentObservation.ClipsViewport(c, oldVp)).Select(c => c.Id));
+                if (clipIds.Count > 0)
+                    ApplyClippingPlanes(doc, newDetail, clipIds);
+                migrated++;
+            }
+
+            var pageSettings = new ObjectEnumeratorSettings
+            {
+                NormalObjects = true,
+                HiddenObjects = true,
+                LockedObjects = true,
+                ReferenceObjects = false,
+                DeletedObjects = false,
+                IdefObjects = false
+            };
+            foreach (var obj in doc.Objects.GetObjectList(pageSettings).ToArray())
+            {
+                if (obj == null || obj.IsDeleted || obj is DetailViewObject)
+                    continue;
+                if (obj.Attributes.Space != ActiveSpace.PageSpace || obj.Attributes.ViewportId != oldPageVpId)
+                    continue;
+                var copy = obj.DuplicateGeometry();
+                if (copy == null)
+                    continue;
+                var attrs = obj.Attributes.Duplicate();
+                attrs.ViewportId = newPageVpId;
+                doc.Objects.Add(copy, attrs);
+                migrated++;
+            }
+            return migrated;
         }
 
         private static void ActivateFallbackViewBeforeClose(RhinoDoc doc, RhinoPageView closingPage, RhinoView preferredView = null)
@@ -320,16 +544,48 @@ namespace RhinoAlmondBridge
                     if (!Double.IsFinite(wMm / pageMm) || !Double.IsFinite(hMm / pageMm))
                         throw new ArgumentException("Paper dimensions exceed the document's coordinate range.");
 
+                    double mismatchedWMm = 0, mismatchedHMm = 0;
                     var response = JObject.FromObject(new ScriptExecutor().ExecuteAction(doc, () =>
                     {
                         started = true;
-                        var page = doc.Views.AddPageView(targetName, wMm / pageMm, hMm / pageMm);
+                        var page = TryCreateLayoutDirectOrDuplicate(
+                            doc, previousView, targetName, wMm, hMm, pageMm, ref createdPage,
+                            out mismatchedWMm, out mismatchedHMm);
                         if (page == null)
-                            throw new InvalidOperationException("Rhino could not create the layout.");
-                        createdPage = page;
-                        ApplyAndVerifyPageSize(doc, page, wMm, hMm, pageMm, applyDirectFirst: false);
+                            return new JObject { ["_needs_seed_import"] = true };
                         return LayoutSummary(page.MainViewport.Id, page.PageName, page.PageWidth * pageMm, page.PageHeight * pageMm);
                     }));
+                    bool needsSeedImport = (string)response["status"] == "success"
+                        && response["result_error"] == null
+                        && response["result"] is JObject resObj
+                        && resObj["_needs_seed_import"]?.Type == JTokenType.Boolean
+                        && (bool)resObj["_needs_seed_import"];
+                    if (needsSeedImport)
+                    {
+                        // Run _-ImportLayout outside BeginUndoRecord so Rhino 8 does not block or break Undo ownership.
+                        var imported = TryImportCleanSeedLayout(
+                            doc, previousView, targetName, wMm, hMm, pageMm,
+                            ref createdPage, ref mismatchedWMm, ref mismatchedHMm, out string seedDiagnostic);
+                        if (imported != null)
+                        {
+                            doc.Views.Redraw();
+                            return new JObject
+                            {
+                                ["status"] = "success",
+                                ["result"] = LayoutSummary(
+                                    imported.MainViewport.Id, imported.PageName,
+                                    imported.PageWidth * pageMm, imported.PageHeight * pageMm)
+                            };
+                        }
+                        string detail = String.IsNullOrEmpty(seedDiagnostic) ? "" : $" ({seedDiagnostic})";
+                        return new JObject
+                        {
+                            ["status"] = "error",
+                            ["error_code"] = "layout_management_error",
+                            ["message"] = $"Rhino did not apply the requested layout dimensions (expected {wMm:0.###}x{hMm:0.###} mm, got {mismatchedWMm:0.###}x{mismatchedHMm:0.###} mm).{detail}",
+                            ["mutation_state"] = "not_started"
+                        };
+                    }
                     if ((string)response["status"] != "success" || response["result_error"] != null)
                     {
                         string rollbackError = started
@@ -387,18 +643,77 @@ namespace RhinoAlmondBridge
                 if (!Double.IsFinite(newWMm / pageMm) || !Double.IsFinite(newHMm / pageMm))
                     throw new ArgumentException("Paper dimensions exceed the document's coordinate range.");
 
+                string targetFinalName = !String.IsNullOrWhiteSpace(newName) ? newName : oldName;
+                bool sizeChanged = Math.Abs(newWMm - oldWidth * pageMm) > 0.5 || Math.Abs(newHMm - oldHeight * pageMm) > 0.5;
                 var updateResponse = JObject.FromObject(new ScriptExecutor().ExecuteAction(doc, () =>
                 {
                     started = true;
                     if (!String.IsNullOrWhiteSpace(newName))
                         targetPage.PageName = newName;
-                    ApplyAndVerifyPageSize(doc, targetPage, newWMm, newHMm, pageMm, applyDirectFirst: true);
+                    if (sizeChanged && !TrySetPageSize(doc, targetPage, newWMm, newHMm, pageMm, applyDirectFirst: true))
+                        return new JObject { ["_needs_seed_replace"] = true };
                     return LayoutSummary(
                         targetPage.MainViewport.Id,
                         targetPage.PageName,
                         targetPage.PageWidth * pageMm,
                         targetPage.PageHeight * pageMm);
                 }));
+                bool needsSeedReplace = (string)updateResponse["status"] == "success"
+                    && updateResponse["result_error"] == null
+                    && updateResponse["result"] is JObject updObj
+                    && updObj["_needs_seed_replace"]?.Type == JTokenType.Boolean
+                    && (bool)updObj["_needs_seed_replace"];
+                if (needsSeedReplace)
+                {
+                    double mismatchedWMm = targetPage.PageWidth * pageMm;
+                    double mismatchedHMm = targetPage.PageHeight * pageMm;
+                    string tempSeedName = $"__rb_resize_{Guid.NewGuid():N}";
+                    var replacement = TryImportCleanSeedLayout(
+                        doc, previousView, tempSeedName, newWMm, newHMm, pageMm,
+                        ref createdPage, ref mismatchedWMm, ref mismatchedHMm, out string seedDiagnostic);
+                    if (replacement == null)
+                    {
+                        targetPage.PageName = oldName;
+                        string detail = String.IsNullOrEmpty(seedDiagnostic) ? "" : $" ({seedDiagnostic})";
+                        return new JObject
+                        {
+                            ["status"] = "error",
+                            ["error_code"] = "layout_management_error",
+                            ["message"] = $"Rhino did not apply the requested layout dimensions (expected {newWMm:0.###}x{newHMm:0.###} mm, got {mismatchedWMm:0.###}x{mismatchedHMm:0.###} mm).{detail}",
+                            ["mutation_state"] = "not_started"
+                        };
+                    }
+                    try
+                    {
+                        MigratePageElementsToNewLayout(doc, targetPage, replacement, pageMm);
+                        ActivateFallbackViewBeforeClose(doc, targetPage, replacement);
+                        if (!targetPage.Close())
+                            throw new InvalidOperationException("Could not close old locked layout after migrating elements.");
+                        replacement.PageName = targetFinalName;
+                        doc.Views.Redraw();
+                        return new JObject
+                        {
+                            ["status"] = "success",
+                            ["result"] = LayoutSummary(
+                                replacement.MainViewport.Id, replacement.PageName,
+                                replacement.PageWidth * pageMm, replacement.PageHeight * pageMm)
+                        };
+                    }
+                    catch (Exception migrateEx)
+                    {
+                        ActivateFallbackViewBeforeClose(doc, replacement, previousView);
+                        try { replacement.Close(); } catch { }
+                        createdPage = null;
+                        try { targetPage.PageName = oldName; } catch { }
+                        return new JObject
+                        {
+                            ["status"] = "error",
+                            ["error_code"] = "layout_management_error",
+                            ["message"] = $"Layout resize seed replacement failed cleanly without closing the original layout: {migrateEx.Message}",
+                            ["mutation_state"] = "not_started"
+                        };
+                    }
+                }
                 if ((string)updateResponse["status"] != "success" || updateResponse["result_error"] != null)
                 {
                     string rollbackError = started
@@ -623,6 +938,21 @@ namespace RhinoAlmondBridge
 
                 var viewInfo = ResolveNamedView(doc, namedViewText);
                 var displayMode = ResolveDisplayMode(displayModeText);
+                string defaultDisplayModeApplied = null;
+                string defaultDisplayModeWarning = null;
+                if (operation == "create" && displayMode == null && String.IsNullOrWhiteSpace(displayModeText) && hasClips && desiredClips.Count > 0)
+                {
+                    var agentSection = DisplayModeMenu.Resolve("AGENT_Section");
+                    if (agentSection != null && agentSection.DisplayAttributes.RealtimeDisplayId == Guid.Empty)
+                    {
+                        displayMode = agentSection;
+                        defaultDisplayModeApplied = "AGENT_Section";
+                    }
+                    else
+                    {
+                        defaultDisplayModeWarning = "AGENT_Section display mode is not installed in this Rhino; clipping detail kept Rhino default display mode.";
+                    }
+                }
                 previousView = doc.Views.ActiveView;
 
                 if (operation == "create")
@@ -680,7 +1010,16 @@ namespace RhinoAlmondBridge
                         {
                             detail = ApplyDetailLockState(doc, detail, detailId, locked.Value);
                         }
-                        return DetailResult(doc, page, detail, pageMm, skippedClips);
+                        var detailRes = DetailResult(doc, page, detail, pageMm, skippedClips);
+                        if (defaultDisplayModeApplied != null)
+                            detailRes["default_display_mode_applied"] = defaultDisplayModeApplied;
+                        if (defaultDisplayModeWarning != null)
+                        {
+                            var w = detailRes["warnings"] as JArray ?? new JArray();
+                            w.Add(defaultDisplayModeWarning);
+                            detailRes["warnings"] = w;
+                        }
+                        return detailRes;
                     }));
                     if ((string)response["status"] != "success" || response["result_error"] != null)
                     {
@@ -732,16 +1071,51 @@ namespace RhinoAlmondBridge
                         var oldBox = geometry.GetBoundingBox(true);
                         if (!oldBox.IsValid || oldBox.Max.X <= oldBox.Min.X || oldBox.Max.Y <= oldBox.Min.Y)
                             throw new InvalidOperationException("Detail has no valid paper boundary.");
-                        var anchor = new Plane(oldBox.Min, Vector3d.ZAxis);
-                        var size = Transform.Scale(anchor,
-                            (boundsMm[2] - boundsMm[0]) / pageMm / (oldBox.Max.X - oldBox.Min.X),
-                            (boundsMm[3] - boundsMm[1]) / pageMm / (oldBox.Max.Y - oldBox.Min.Y), 1.0);
-                        var move = Transform.Translation(
-                            boundsMm[0] / pageMm - oldBox.Min.X,
-                            boundsMm[1] / pageMm - oldBox.Min.Y, -oldBox.Min.Z);
-                        if (!geometry.Transform(move * size) || !detail.CommitChanges())
-                            throw new InvalidOperationException("Could not resize the detail boundary.");
-                        detail = doc.Objects.FindId(detailId) as DetailViewObject;
+                        double targetMinX = boundsMm[0] / pageMm;
+                        double targetMinY = boundsMm[1] / pageMm;
+                        double targetMaxX = boundsMm[2] / pageMm;
+                        double targetMaxY = boundsMm[3] / pageMm;
+                        const double boundaryTol = 1e-4;
+                        bool sameBounds =
+                            Math.Abs(oldBox.Min.X - targetMinX) <= boundaryTol &&
+                            Math.Abs(oldBox.Min.Y - targetMinY) <= boundaryTol &&
+                            Math.Abs(oldBox.Max.X - targetMaxX) <= boundaryTol &&
+                            Math.Abs(oldBox.Max.Y - targetMaxY) <= boundaryTol;
+                        if (!sameBounds)
+                        {
+                            var anchor = new Plane(oldBox.Min, Vector3d.ZAxis);
+                            var size = Transform.Scale(anchor,
+                                (targetMaxX - targetMinX) / (oldBox.Max.X - oldBox.Min.X),
+                                (targetMaxY - targetMinY) / (oldBox.Max.Y - oldBox.Min.Y), 1.0);
+                            var move = Transform.Translation(
+                                targetMinX - oldBox.Min.X,
+                                targetMinY - oldBox.Min.Y, -oldBox.Min.Z);
+                            var xform = move * size;
+                            Guid transformedId = doc.Objects.Transform(detailId, xform, true);
+                            if (transformedId == Guid.Empty)
+                            {
+                                detail = doc.Objects.FindId(detailId) as DetailViewObject;
+                                if (detail == null || !detail.DetailGeometry.Transform(xform) || !detail.CommitChanges())
+                                    throw new InvalidOperationException("Could not resize the detail boundary.");
+                            }
+                            else
+                            {
+                                detailId = transformedId;
+                            }
+                            detail = doc.Objects.FindId(detailId) as DetailViewObject;
+                            if (detail == null)
+                                throw new InvalidOperationException("Detail disappeared after boundary resize.");
+                            var newBox = detail.DetailGeometry.GetBoundingBox(true);
+                            double verifyTol = Math.Max(1e-2, 0.05 / pageMm);
+                            if (!newBox.IsValid ||
+                                Math.Abs(newBox.Min.X - targetMinX) > verifyTol ||
+                                Math.Abs(newBox.Min.Y - targetMinY) > verifyTol ||
+                                Math.Abs(newBox.Max.X - targetMaxX) > verifyTol ||
+                                Math.Abs(newBox.Max.Y - targetMaxY) > verifyTol)
+                            {
+                                throw new InvalidOperationException("Detail boundary resize did not reach the requested bounds.");
+                            }
+                        }
                     }
                     if (viewInfo != null)
                     {

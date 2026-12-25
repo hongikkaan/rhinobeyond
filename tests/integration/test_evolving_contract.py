@@ -1,6 +1,7 @@
 """Check the changed contracts through both real stdio entrypoints."""
 import asyncio
 import json
+import subprocess
 from uuid import UUID
 
 import pytest
@@ -75,42 +76,42 @@ async def _plan(call):
     goal = "Review the entrance"
     file_name = "disposable.3dm"
     await call("context_05-upsert_project_file", file_name=file_name)
-    result = await call("plan_02-create", request={
-        "target": "plan", "title": "Entrance", "grounding": grounding, "goal": goal, "file_name": [file_name],
-    })
+    result = await call("plan_02-create", target="plan", title="Entrance",
+                        grounding=grounding, goal=goal, file_name=[file_name])
     assert "plan" in result, result
     plan = {"plan_id": result["plan"]["plan_id"]}
     v1 = await call("plan_03-set_working", **plan)
     assert v1["working"] is True and v1["version_no"] == 1
-    assert v1["artifact_dir"].endswith("/Version_01") or v1["artifact_dir"].endswith("\\Version_01")
+    assert v1["artifact_dir"].endswith("/01") or v1["artifact_dir"].endswith("\\01")
     observed = await call("context_04-get_project_info", option=["current_working_plan"], include_ids=True)
     assert observed["current_working_plan"]["plan"]["id"] == plan["plan_id"]
     assert observed["current_working_plan"]["version_no"] == 1
-    before = await call("plan_05-get", request={"target": "plan", **plan, "include_details": True})
+    before = await call("plan_05-get", target="plan", **plan, include_details=True)
     assert before["plan"]["grounding"] == grounding and before["plan"]["goal"] == goal
 
     notes = {"takeaways": "  볼트 M16\n ", "design_rationale": "Existing wall.\n\tKeep."}
-    updated = await call("plan_12-update", request={"target": "plan", **plan, **notes})
+    updated = await call("plan_12-update", target="plan", **plan, **notes)
     assert updated["status"] == "updated"
 
     feedback = "Correct the entrance labels"
     v2 = await call("plan_03-set_working", **plan, mode="next_version", feedback=feedback)
     assert v2["version_no"] == 2 and v2["goal"] == goal and v2["feedback"] == ""
-    old = await call("plan_05-get", request={"target": "plan", **plan, "version_no": 1, "include_details": True})
+    old = await call("plan_05-get", target="plan", **plan, version_no=1, include_details=True)
     assert old["read_only"] is True
     assert old["plan"]["feedback"] == feedback
     assert all(old["plan"][key] == value for key, value in notes.items())
 
     # The client records an agreed change on the current version before opening v3.
     updated_goal = "Review accessible approaches to both entrances"
-    changed = await call("plan_12-update", request={"target": "plan", **plan, "goal": updated_goal})
+    changed = await call("plan_12-update", target="plan", **plan, goal=updated_goal)
     assert changed["status"] == "updated"
     v3 = await call("plan_03-set_working", **plan, mode="next_version", feedback="Include the east entrance")
     assert v3["goal"] == updated_goal and v3["version_no"] == 3
     assert v3["plan_artifact_dir"] == v2["plan_artifact_dir"]
+    # Legacy {"request": {...}} wrapper remains accepted at the public boundary.
     saved = await call("plan_05-get", request={"target": "plan", **plan})
     assert saved["file_name"] == [file_name]
-    versions = await call("plan_08-list", request={"target": "version", **plan})
+    versions = await call("plan_08-list", target="version", **plan)
     assert [item["version_no"] for item in versions["versions"]] == [1, 2, 3]
 
 
@@ -166,6 +167,8 @@ def test_evolving_contract_roundtrip(tmp_path, route, bound_stdio):
             assert applied["status"] == "executed" and applied["rhino_material_name"] == "Oak"
             assert applied["applied_guids"] == [ASSET_INSTANCE]
             assert applied["material_metadata_attached"] is True and "result" not in applied
+            applied_defaults = await call("model_01-assign_material", material_id="wood-oak", guids=[ASSET_INSTANCE])
+            assert applied_defaults["status"] == "executed" and applied_defaults["applied_guids"] == [ASSET_INSTANCE]
             for query, expected in [("wood-oak", ["wood-oak"]), ("not-in-fixture", [])]:
                 result = await call("model_04-list_materials", query=query)
                 assert "status" not in result
@@ -184,6 +187,13 @@ def test_evolving_contract_roundtrip(tmp_path, route, bound_stdio):
                 body = await call("inspect_02-get_objects", scope="document", include_ids=True,
                                   filters={"user_text": [{"key": "construction_detail", "value_state": state}]})
                 assert body["objects"] == [{"id": guid} for guid in guids]
+            single_mode = await call(
+                "inspect_02-get_objects",
+                scope="document",
+                include_ids=True,
+                filters={"user_text": {"include": [{"key": "construction_detail", "value_state": "populated"}], "include_mode": "all"}},
+            )
+            assert single_mode["objects"] == [{"id": guid} for guid in METADATA_IDS[3:]]
 
     asyncio.run(check())
 
@@ -221,3 +231,15 @@ def test_first_material_guide(tmp_path, route, manifest_state, bound_stdio):
                 assert manifest.read_text(encoding="utf-8") == original
 
     asyncio.run(check())
+
+
+def test_tracked_repo_has_no_typo_for_executed():
+    tracked = subprocess.check_output(["git", "ls-files"], cwd=ROOT, text=True).splitlines()
+    needle = b"exc" + b"uted"
+    hits = [
+        rel for rel in tracked
+        if not rel.startswith("src/rhp/RhinoTerminal/data/sdk/")
+        and (ROOT / rel).is_file()
+        and needle in (ROOT / rel).read_bytes().lower()
+    ]
+    assert hits == []

@@ -70,10 +70,10 @@ def _item_error(object_id, status, reason):
 
 def _receipt(executed, errors, code=None):
     if not errors:
-        return dict(status="success", excuted=executed, mutation_state="applied")
+        return dict(status="success", executed=executed, mutation_state="applied")
     unknown = any(item["status"] == "unknown" for item in errors)
     attempted = any(item["status"] == "failed" for item in errors)
-    return dict(status="error", excuted=executed, error_code=code,
+    return dict(status="error", executed=executed, error_code=code,
                 mutation_state="unknown" if unknown else "partial" if executed else "not_started",
                 requires_reconciliation=unknown or attempted,
                 error=dict(message="error.items[].reason을 참고하세요.", items=errors))
@@ -101,7 +101,7 @@ def _known_targets(edits):
 def invalid_arguments(edits, reason):
     targets = _known_targets(edits)
     if not targets:
-        return dict(status="error", excuted=[], error_code="invalid_arguments", mutation_state="not_started",
+        return dict(status="error", executed=[], error_code="invalid_arguments", mutation_state="not_started",
                     requires_reconciliation=False, error=dict(message=reason, items=[]))
     return _batch_error(targets, "invalid_arguments", "not_attempted", reason)
 
@@ -110,7 +110,7 @@ def unconfirmed(edits, reason):
     """The caller lost the worker receipt after dispatch."""
     targets = _known_targets(edits)
     if not targets:
-        return dict(status="error", excuted=[], error_code="face_edit_unconfirmed",
+        return dict(status="error", executed=[], error_code="face_edit_unconfirmed",
                     mutation_state="unknown", requires_reconciliation=True,
                     error=dict(message=_reobserve_reason(reason), items=[]))
     return _batch_error(targets, "face_edit_unconfirmed", "unknown", reason)

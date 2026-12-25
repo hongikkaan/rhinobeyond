@@ -111,11 +111,14 @@ def _declared_files(texts, names):
     return declared, excluded
 
 
+def _is_legacy_file_id_pk(connection):
+    return any(row["name"] == "file_id" and row["pk"] for row in connection.execute("PRAGMA table_info(project_files)"))
+
+
 def _prepare_legacy_phase_files(connection):
     # The oldest schema stored a single ID; later stores used ordered IDs
     # or filenames. Normalize that evidence before replacing the catalog key.
-    columns = {r[1] for r in connection.execute('PRAGMA table_info(project_files)')}
-    key, singular = ('file_id', 'project_file_id') if 'file_id' in columns else ('file_name', 'file_name')
+    key, singular = ('file_id', 'project_file_id') if _is_legacy_file_id_pk(connection) else ('file_name', 'file_name')
     connection.execute(f'''CREATE TABLE IF NOT EXISTS generation_phase_files(
         phase_id TEXT NOT NULL REFERENCES generation_phases(phase_id) ON DELETE CASCADE,
         {key} TEXT NOT NULL REFERENCES project_files({key}) ON DELETE RESTRICT,
@@ -128,7 +131,7 @@ def _prepare_legacy_phase_files(connection):
 
 def check_file_name_collisions(connection):
     columns = {row["name"] for row in connection.execute("PRAGMA table_info(project_files)")}
-    legacy_keys = "file_id" in columns
+    legacy_keys = _is_legacy_file_id_pk(connection)
     files = {}
     if legacy_keys:
         has_locations = connection.execute("SELECT 1 FROM sqlite_master WHERE name='_project_file_locations'").fetchone()
@@ -184,11 +187,12 @@ def migrate_project_file_keys(connection):
     _replace(connection, "project_files", """
         file_name TEXT PRIMARY KEY NOT NULL COLLATE NOCASE CHECK(length(trim(file_name))>0 AND file_name NOT IN ('.','..')
             AND instr(file_name,'/')=0 AND instr(file_name,char(92))=0 AND instr(file_name,':')=0),
+        file_id TEXT UNIQUE,
         description TEXT,
         registered INTEGER NOT NULL CHECK(registered IN (0,1)),
         required_attachments_json TEXT NOT NULL DEFAULT '[]',
         notes TEXT
-    """, f"SELECT file_name,{description},1,{required_attachments_json},{notes} FROM project_files", before_drop=lambda: _copy_relations(connection))
+    """, f"SELECT file_name,COALESCE(NULLIF(trim(file_id),''),lower(hex(randomblob(16)))),{description},1,{required_attachments_json},{notes} FROM project_files", before_drop=lambda: _copy_relations(connection))
     initialize_file_views(connection)
 
 

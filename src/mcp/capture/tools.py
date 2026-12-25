@@ -39,7 +39,7 @@ def _validate_delivery_options(save_mode: str, file_name: str, include_image: bo
 
 
 def _capture_result(response: dict, scale_percent: int, include_usage: bool,
-                    *, kind: str = "viewport", requested_size: tuple[int, int] | None = None,
+                    *, kind: str = "viewport",
                     save_mode: str = "temp", file_name: str = "", include_image: bool = False) -> ToolResult:
     if response.get("status") != "success":
         response.pop("image", None)
@@ -60,8 +60,6 @@ def _capture_result(response: dict, scale_percent: int, include_usage: bool,
             raise ValueError("The captured PNG is empty or exceeds 4 MiB.")
         dimensions = (captured["width"], captured["height"])
         source = (captured["source_width"], captured["source_height"])
-        if requested_size is not None and (dimensions != requested_size or source != requested_size):
-            raise ValueError("Captured dimensions do not match the explicit requested pixels.")
         if (any(type(value) is not int or value < 1 for value in (*dimensions, *source)) or
                 dimensions[0] * dimensions[1] > 16 * 1024 * 1024 or
                 dimensions != tuple(max(1, value * scale_percent // 100) for value in source)):
@@ -144,7 +142,6 @@ def register(mcp, context):
                                 include_usage: StrictBool = False, display_mode: str = "",
                                 labels: StrictBool = False, depth: StrictInt = 1,
                                 max_labels: StrictInt | None = None,
-                                width: StrictInt | None = None, height: StrictInt | None = None,
                                 expected_model_path: str = "",
                                 save_mode: Literal["temp", "save"] = "temp",
                                 file_name: str = "",
@@ -154,12 +151,11 @@ def register(mcp, context):
         result = view_capture.execute(
             context._send_and_receive, "get_current_viewcapture", target_kind=target_kind, target_ids=target_ids,
             isolate=isolate, scale_percent=scale_percent, include_usage=include_usage, display_mode=display_mode,
-            labels=labels, depth=depth, max_labels=max_labels, width=width, height=height,
+            labels=labels, depth=depth, max_labels=max_labels,
             expected_model_path=expected_model_path,
             retrieval_store=getattr(context, "retrieval_store", None),
         )
         return _capture_result(result, scale_percent, include_usage,
-                               requested_size=(width, height) if width is not None and height is not None else None,
                                save_mode=save_mode, file_name=file_name, include_image=include_image)
 
     @public_tool(mcp, "capture_04-defined_view", standalone=needs_document, annotations={'readOnlyHint': False, 'destructiveHint': False})
@@ -167,7 +163,6 @@ def register(mcp, context):
                                 include_usage: StrictBool = False, display_mode: str = "",
                                 labels: StrictBool = False, depth: StrictInt = 1,
                                 max_labels: StrictInt | None = None,
-                                width: StrictInt | None = None, height: StrictInt | None = None,
                                 expected_model_path: str = "",
                                 save_mode: Literal["temp", "save"] = "temp",
                                 file_name: str = "",
@@ -176,10 +171,9 @@ def register(mcp, context):
             return invalid
         result = view_capture.execute(context._send_and_receive, "get_defined_viewcapture", target_kind=target_kind, target=target,
                          scale_percent=scale_percent, include_usage=include_usage, display_mode=display_mode,
-                         labels=labels, depth=depth, max_labels=max_labels, width=width, height=height,
+                         labels=labels, depth=depth, max_labels=max_labels,
                          expected_model_path=expected_model_path)
         return _capture_result(result, scale_percent, include_usage,
-                               requested_size=(width, height) if width is not None and height is not None else None,
                                save_mode=save_mode, file_name=file_name, include_image=include_image)
 
     @public_tool(mcp, "capture_05-zoom_image", annotations={'readOnlyHint': True, 'destructiveHint': False, 'openWorldHint': False})
@@ -190,6 +184,9 @@ def register(mcp, context):
         regions: list[dict] | None = None,
         grid_overlay: StrictBool = False,
         max_dimension: StrictInt = 1280,
+        page: StrictInt | None = None,
+        pages: list[StrictInt] | None = None,
+        dpi: StrictInt | None = None,
         save_mode: Literal["temp", "save"] = "temp",
         file_name: str = "",
         include_image: StrictBool = False,
@@ -201,6 +198,9 @@ def register(mcp, context):
             regions=regions,
             grid_overlay=grid_overlay,
             max_dimension=max_dimension,
+            page=page,
+            pages=pages,
+            dpi=dpi,
             save_mode=save_mode,
             file_name=file_name,
             include_image=include_image,
@@ -209,17 +209,29 @@ def register(mcp, context):
     @public_tool(mcp, "view_01-manipulate", standalone=needs_document, annotations={"readOnlyHint": False, "destructiveHint": False,
                                                   "idempotentHint": False})
     def manipulate_view(
-        operation: Literal["rotate", "zoom"],
+        operation: Literal["rotate", "zoom", "set_camera", "move", "restore_named_view"],
         mode: Literal["look", "orbit"] = None,
         yaw_deg: StrictFloat = None,
         pitch_deg: StrictFloat = None,
         factor: StrictFloat = None,
+        camera_location: list[StrictFloat | StrictInt] | None = None,
+        camera_target: list[StrictFloat | StrictInt] | None = None,
+        camera_up: list[StrictFloat | StrictInt] | None = None,
+        lens_mm: StrictFloat | StrictInt | None = None,
+        forward: StrictFloat | StrictInt | None = None,
+        right: StrictFloat | StrictInt | None = None,
+        up: StrictFloat | StrictInt | None = None,
+        named_view: str | None = None,
         expected_viewport_id: str = None,
         expected_model_path: str = None,
     ) -> ToolResult:
         return manipulation.execute(
             context._send_and_receive, operation, mode=mode, yaw_deg=yaw_deg,
-            pitch_deg=pitch_deg, factor=factor, expected_viewport_id=expected_viewport_id,
+            pitch_deg=pitch_deg, factor=factor,
+            camera_location=camera_location, camera_target=camera_target,
+            camera_up=camera_up, lens_mm=lens_mm,
+            forward=forward, right=right, up=up, named_view=named_view,
+            expected_viewport_id=expected_viewport_id,
             expected_model_path=expected_model_path,
         )
 
@@ -229,6 +241,7 @@ def register(mcp, context):
         overwrite: StrictBool = True,
         delete: StrictBool = False,
         viewport_id: str = "",
+        aspect_ratio: StrictFloat | StrictInt | None = None,
         expected_model_path: str = "",
     ) -> ToolResult:
         return named_view.execute(
@@ -237,5 +250,6 @@ def register(mcp, context):
             overwrite=overwrite,
             delete=delete,
             viewport_id=viewport_id,
+            aspect_ratio=aspect_ratio,
             expected_model_path=expected_model_path,
         )

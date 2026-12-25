@@ -105,13 +105,16 @@ namespace RhinoAlmondBridge
                             continue;
                         }
                         if (!(StandardLayer(specification) ? standardOverwrite : overwrite))
-                            conflicts.Add(specification.Path);
+                        {
+                            var diffs = DescribeLayerDiff(doc, existing, specification, linetypeIndices[name] is int expIdx ? expIdx : -1);
+                            conflicts.Add(diffs.Count > 0 ? $"{specification.Path} ({string.Join("; ", diffs)})" : specification.Path);
+                        }
                     }
                     updates.Add(specification);
                 }
                 if (conflicts.Count != 0)
                 {
-                    result.Message = $"Existing definitions differ: {string.Join(", ", conflicts)}. No changes made. Use overwrite=true to replace them.";
+                    result.Message = $"Existing definitions differ: {string.Join(", ", conflicts)}. No changes made. Inspect the reported differences first: keep intentional project definitions, or call drawing_01-apply_style tool with overwrite=true only to replace stale defaults.";
                     return result;
                 }
 
@@ -301,6 +304,29 @@ namespace RhinoAlmondBridge
                 && layer.PlotColor.ToArgb() == ReadColor(specification.PlotColor, color).ToArgb()
                 && Math.Abs(layer.PlotWeight - Math.Max(0, specification.PlotWeightMm)) < 1e-6
                 && layer.LinetypeIndex == index;
+        }
+
+        private static List<string> DescribeLayerDiff(RhinoDoc doc, Layer layer, DrawingLayerSpecification specification, int expectedIndex)
+        {
+            var diffs = new List<string>();
+            var expectedColor = ReadColor(specification.Color, Color.Black);
+            var expectedPlotColor = ReadColor(specification.PlotColor, expectedColor);
+            double expectedWeight = Math.Max(0, specification.PlotWeightMm);
+            if (layer.Color.ToArgb() != expectedColor.ToArgb())
+                diffs.Add($"color RGB({layer.Color.R},{layer.Color.G},{layer.Color.B}) -> RGB({expectedColor.R},{expectedColor.G},{expectedColor.B})");
+            if (layer.PlotColor.ToArgb() != expectedPlotColor.ToArgb())
+                diffs.Add($"plot_color RGB({layer.PlotColor.R},{layer.PlotColor.G},{layer.PlotColor.B}) -> RGB({expectedPlotColor.R},{expectedPlotColor.G},{expectedPlotColor.B})");
+            if (Math.Abs(layer.PlotWeight - expectedWeight) >= 1e-6)
+                diffs.Add($"plot_weight_mm {layer.PlotWeight:0.###} -> {expectedWeight:0.###}");
+            if (layer.LinetypeIndex != expectedIndex)
+            {
+                string actualLt = layer.LinetypeIndex >= 0 && layer.LinetypeIndex < doc.Linetypes.Count
+                    ? (doc.Linetypes[layer.LinetypeIndex]?.Name ?? layer.LinetypeIndex.ToString())
+                    : layer.LinetypeIndex.ToString();
+                string expectedLt = LinetypeName(specification.Linetype);
+                diffs.Add($"linetype {actualLt} -> {expectedLt}");
+            }
+            return diffs;
         }
 
         private static bool PatternMatches(Linetype pattern, DrawingLinetypeDefinition definition)

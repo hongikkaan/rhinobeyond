@@ -32,7 +32,7 @@ def test_face_edit_stdio(bound_stdio):
                 assert result.content == []
                 body = result.structured_content
                 Draft202012Validator(tool.output_schema).validate(body)
-                assert body["excuted"] == ([] if stop else [VALID])
+                assert body["executed"] == ([] if stop else [VALID])
                 assert body["error"]["items"][-1] == {
                     "object_id": STALE, "status": "rejected", "reason": STALE_REASON,
                 }

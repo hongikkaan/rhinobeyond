@@ -56,7 +56,7 @@ namespace RhinoAlmondBridge
             };
             if (!new[]{"native","karamba"}.Contains(value.Engine)) throw new InvalidDataException("Choose the native or Karamba engine.");
             if (!new[]{"beam","frame","truss","shell","canopy","gridshell","membrane","highrise"}.Contains(value.Structure) ||
-                !new[]{"Steel","S235","S355","Concrete","C30/37","Wood","C24","Aluminium","Aluminum"}.Contains(value.Material))
+                !new[]{"Steel","S235","S355","Concrete","C30/37","Wood","Timber","C24","Aluminium","Aluminum","AlMgSi"}.Contains(value.Material))
                 throw new InvalidDataException("Choose a supported structure and material.");
             if (value.Engine=="native" && !new[]{"beam","frame","truss"}.Contains(value.Structure))
                 throw new InvalidDataException("The native engine analyses line members (beam, frame, truss). Choose Karamba for shells.");

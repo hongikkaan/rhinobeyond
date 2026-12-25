@@ -13,6 +13,11 @@ from .output import validation_display, validation_result
 from . import asset_loads, native_structure, replay, structure_study
 
 KARAMBA_ONLY_TYPES = ("shell", "gridshell", "membrane")
+STRUCTURE_TYPES = ("beam", "frame", "truss", "shell", "canopy", "gridshell", "membrane", "highrise")
+ENGINES = ("auto", "native", "karamba")
+MATERIALS = ("Steel", "S235", "S355", "Concrete", "C30/37", "Wood", "Timber", "C24", "Aluminium", "Aluminum", "AlMgSi")
+COLOR_BY_OPTIONS = ("displacement", "utilization")
+VIEW_OPTIONS = ("deflection", "buckling")
 DRAWN_STATES = {"pass", "fail", "indicative"}
 OMITTED_SCALE = object()
 _SHELL_REJECTION = "unsupported_shell"  # StructureModelExport's internal reason.
@@ -48,13 +53,14 @@ def _is_shell_rejection(issues, guids):
     return True
 
 
-def _review_profile(design_basis, design_code, uls_combination, connections, stability):
+def _review_profile(design_basis, design_code, uls_combination, connections, stability, fabrication="cold_formed"):
     """Resolve the design inputs shared by a new validation and a new overlay."""
     code = native_structure.design_profile(design_basis, design_code, uls=uls_combination)
-    if (connections or "rigid").lower() not in native_structure.CONNECTIONS:
+    if connections not in native_structure.CONNECTIONS:
         raise ValueError("connections must be 'rigid' or 'simple'.")
-    if (stability or "auto").lower() not in ("auto", "off"):
+    if stability not in ("auto", "off"):
         raise ValueError("stability must be 'auto' or 'off'.")
+    native_structure._fabrication(fabrication)
     return code
 
 
@@ -83,12 +89,21 @@ def register(mcp, context):
         detail: bool = False,
         fabrication: str = "cold_formed",
     ) -> str:
-        engine = (engine or "auto").lower()
-        if engine not in ("auto", "native", "karamba"):
-            return json.dumps(error_payload("engine must be 'auto', 'native' or 'karamba'."))
+        if engine not in ENGINES:
+            return json.dumps(error_payload("engine must be 'auto', 'native' or 'karamba'.",
+                                            error_code="invalid_arguments"))
 
         def present(result):
             return json.dumps(validation_display(result, engine))
+
+        if structure_type not in STRUCTURE_TYPES:
+            return present(error_payload(
+                f"structure_type must be one of: {', '.join(STRUCTURE_TYPES)}.",
+                error_code="invalid_arguments"))
+        if material not in MATERIALS:
+            return present(error_payload(
+                f"material must be one of: {', '.join(MATERIALS)}.",
+                error_code="invalid_arguments"))
 
         request = {
             "type": "validate",
@@ -116,9 +131,10 @@ def register(mcp, context):
         if err:
             return present(error_payload(err))
         try:
-            code = _review_profile(design_basis, design_code, uls_combination, connections, stability)
+            code = _review_profile(design_basis, design_code, uls_combination, connections, stability,
+                                   fabrication=fabrication)
         except ValueError as e:
-            return present(error_payload(str(e)))
+            return present(error_payload(str(e), error_code="invalid_arguments"))
         if asset_loads:
             if engine == "karamba":
                 return present(error_payload("asset_loads needs the native engine (engine='auto' or 'native')."))
@@ -359,13 +375,16 @@ def register(mcp, context):
         run_id: int | None = None,
     ) -> str:
         nonlocal overlay
-        view = (view or "deflection").lower()
+        if view not in VIEW_OPTIONS:
+            return json.dumps(error_payload("view must be 'deflection' or 'buckling'.",
+                                            error_code="invalid_arguments"))
         if run_id is not None and (run_id < 1 or guids is not None or clear or not reanalyze):
             return json.dumps(error_payload("Provide a positive run_id alone to replay, without guids, clear or reanalyze:false."))
         if not clear and reanalyze and run_id is None and not guids:
             return json.dumps(error_payload("Provide the curve (and support point) GUIDs to analyse."))
-        if color_by is not None and color_by not in ("displacement", "utilization"):
-            return json.dumps(error_payload("color_by must be 'displacement' or 'utilization'."))
+        if color_by is not None and color_by not in COLOR_BY_OPTIONS:
+            return json.dumps(error_payload("color_by must be 'displacement' or 'utilization'.",
+                                            error_code="invalid_arguments"))
         display = {"color_by": color_by, "reveal": None if reveal is None else max(0.0, min(1.0, reveal)),
                    "physics": physics, "title": title or None, "display_guids": display_guids}
         display = {key: value for key, value in display.items() if value is not None}
@@ -379,16 +398,29 @@ def register(mcp, context):
             return _present_overlay(draw, 30.0, overlay.get("report"))
         if run_id is not None:
             return _show_saved_run(run_id, view, display)
-        engine = (engine or "auto").lower()
-        if engine not in ("auto", "native", "karamba"):
-            return json.dumps(error_payload("engine must be 'auto', 'native' or 'karamba'."))
+        if engine not in ENGINES:
+            return json.dumps(error_payload("engine must be 'auto', 'native' or 'karamba'.",
+                                            error_code="invalid_arguments"))
+        if not clear and material not in MATERIALS:
+            return json.dumps(error_payload(
+                f"material must be one of: {', '.join(MATERIALS)}.",
+                error_code="invalid_arguments"))
         code = design_code
+        if not clear and reanalyze:
+            try:
+                code = _review_profile(design_basis, code, uls_combination, connections, stability,
+                                       fabrication=fabrication)
+                if view == "buckling" and engine == "karamba":
+                    raise ValueError("view='buckling' needs the native engine.")
+            except ValueError as e:
+                return json.dumps(error_payload(str(e), error_code="invalid_arguments"))
         if deflection_limit_ratio is None:
             try:
-                code = native_structure.design_profile(design_basis, code)
+                if not isinstance(code, native_structure.dc.Profile):
+                    code = native_structure.design_profile(design_basis, code)
                 deflection_limit_ratio = code.deflection_limit_ratio
             except ValueError as e:
-                return json.dumps(error_payload(str(e)))
+                return json.dumps(error_payload(str(e), error_code="invalid_arguments"))
         request = {
             "type": "structure_view",
             "guids": guids or [],
@@ -413,14 +445,6 @@ def register(mcp, context):
             floor, err = _floor_spec(floor_load_kn_m2, floor_dead_kn_m2, engine)
             if err:
                 return json.dumps(error_payload(err))
-            try:
-                code = _review_profile(design_basis, code, uls_combination, connections, stability)
-                if (view or "deflection").lower() not in ("deflection", "buckling"):
-                    raise ValueError("view must be 'deflection' or 'buckling'.")
-                if (view or "").lower() == "buckling" and engine == "karamba":
-                    raise ValueError("view='buckling' needs the native engine.")
-            except ValueError as e:
-                return json.dumps(error_payload(str(e)))
         if asset_loads and not clear and reanalyze:
             if engine == "karamba":
                 return json.dumps(error_payload("asset_loads needs the native engine (engine='auto' or 'native')."))

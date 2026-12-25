@@ -14,6 +14,14 @@ from .inputs import validate_floor, validate_inputs
 
 # Allow only a few floating-point steps from geometry and unit conversion.
 AREA_ROUNDOFF_STEPS = 8
+OCCUPANCIES = (
+    "business",
+    "assembly_unconcentrated",
+    "classroom",
+    "residential",
+    "mercantile",
+    "storage",
+)
 
 
 def _review_status(checks):
@@ -46,6 +54,10 @@ def register(mcp, context):
         if not rules:
             return json.dumps(error_payload("egress_rules missing from the construction manifest."))
         try:
+            if occupancy not in OCCUPANCIES:
+                raise ValueError(
+                    f"Unknown occupancy '{occupancy}'. Allowed: {', '.join(OCCUPANCIES)}."
+                )
             validate_inputs(exits, stories, net_area_m2, travel_distances_m, dead_end_m, no_dead_end)
             validate_floor(floor_name, floor_elevation_mm)
             footprint, source, gross_m2, diagonal_m = floor_footprint(plate_bounds_mm, plate_polygon_mm)

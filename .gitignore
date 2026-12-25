@@ -10,6 +10,15 @@ wheels/
 *.sqlite3-shm
 *.sqlite3-wal
 
+# Local hatch definitions (not distributed)
+/src/mcp/drawing/patterns/HATCH-SETS.pat
+/src/mcp/drawing/patterns/Insulation_00.pat
+/src/mcp/drawing/patterns/Insulation_02.pat
+/src/mcp/drawing/patterns/Insulation_03.pat
+/src/mcp/drawing/patterns/squre-pipe-2.pat
+/src/mcp/drawing/patterns/squre-pipe.pat
+/src/mcp/drawing/patterns/wire-mesh.pat
+
 # Virtual environments
 .venv
 

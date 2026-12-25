@@ -21,23 +21,21 @@ namespace RhinoAlmondBridge
 
         internal static string HandleViewportImage(RhinoDoc doc, JObject request)
         {
-            int scalePercent, depth, width, height, maxLabels;
+            int scalePercent, depth, maxLabels;
             bool labels;
+            if (request["width"] != null || request["height"] != null)
+                return Error("invalid_arguments", "Explicit width and height are not supported for viewport captures to prevent aspect-ratio distortion; use scale_percent instead.").ToString(Formatting.None);
             if (!ReadInteger(request, "scale_percent", 75, 1, 100, out scalePercent) ||
                 !ReadInteger(request, "depth", 1, 1, 8, out depth) ||
                 !ReadInteger(request, "max_labels", ObservationEntities.DefaultMaxLabels, 1, ObservationEntities.MaxAllowedLabels, out maxLabels) ||
-                !ReadInteger(request, "width", 0, 128, 2048, out width) ||
-                !ReadInteger(request, "height", 0, 128, 2048, out height) ||
                 !ReadBoolean(request, "labels", true, out labels) ||
                 (request["view"] != null && request["view"].Type != JTokenType.String) ||
                 new[] { "display_mode", "target_kind", "target_id" }.Any(key => request[key] != null && request[key].Type != JTokenType.String) ||
                 request["max_width"] != null || request["max_height"] != null)
                 return Error("invalid_arguments", "Use view (empty, 'a', or a GUID) and integer scale_percent from 1 through 100.").ToString(Formatting.None);
-            if ((width == 0) != (height == 0) || (width != 0 && scalePercent != 100))
-                return Error("invalid_arguments", "Explicit width and height require both dimensions and scale_percent=100.").ToString(Formatting.None);
             return GetViewportImage(doc, (string)request["view"] ?? "", scalePercent,
                 (string)request["display_mode"] ?? "", labels, depth,
-                (string)request["target_kind"] ?? "view", (string)request["target_id"] ?? "", width, height, "", maxLabels).ToString(Formatting.None);
+                (string)request["target_kind"] ?? "view", (string)request["target_id"] ?? "", 0, 0, "", maxLabels).ToString(Formatting.None);
         }
 
         /// <summary>
@@ -62,9 +60,8 @@ namespace RhinoAlmondBridge
                 return Error("invalid_arguments", "Use view (empty, 'a', or a GUID) and integer scale_percent from 1 through 100.");
             if (doc == null)
                 return Error("no_document", "No Rhino document is available.");
-            bool explicitSize = width != 0 || height != 0;
-            if (explicitSize && (width < 128 || width > 2048 || height < 128 || height > 2048 || scalePercent != 100 || selector == "a"))
-                return Error("invalid_arguments", "Explicit width/height must both be 128..2048 with scale_percent=100, and cannot list views.");
+            if (width != 0 || height != 0)
+                return Error("invalid_arguments", "Explicit width and height are not supported for viewport captures to prevent aspect-ratio distortion; use scale_percent instead.");
 
             var stage = "observation_failed";
             try
@@ -99,8 +96,6 @@ namespace RhinoAlmondBridge
                 var activeState = ImageViewState(activeView);
                 var targetState = view == null ? null : ImageViewState(view);
                 var page = view as RhinoPageView;
-                if (page != null && explicitSize)
-                    return Error("unsupported_capture_size", "Layout output preserves its 144 dpi paper contract; use scale_percent instead of explicit pixels.");
                 if (page != null && displayMode != "")
                     return Error("unsupported_display_mode", "Layout captures preserve each detail's display mode; capture a model viewport or Named View to override it.");
                 DisplayModeDescription mode = null;
@@ -118,20 +113,25 @@ namespace RhinoAlmondBridge
                 if (mode != null && mode.DisplayAttributes.RealtimeDisplayId != Guid.Empty)
                     return Error("unsupported_display_mode", "Realtime display modes require an asynchronous render; choose a raster mode from the View Display Mode Menu.");
                 Size sourceSize;
-                if (explicitSize)
-                    sourceSize = new Size(width, height);
-                else if (page != null)
+                if (page != null)
                 {
                     // Paper dimensions at the default Layout DPI define 100%, independent of layout zoom.
                     using (var settings = new ViewCaptureSettings(page, RasterCaptureDpi))
                         sourceSize = settings.MediaSize;
+                    if ((sourceSize.Width <= 0 || sourceSize.Height <= 0) &&
+                        Double.IsFinite(page.PageWidth) && Double.IsFinite(page.PageHeight) &&
+                        page.PageWidth > 0 && page.PageHeight > 0)
+                    {
+                        double toInches = (doc.PageUnitSystem == UnitSystem.None || doc.PageUnitSystem == UnitSystem.Unset || doc.PageUnitSystem == UnitSystem.CustomUnits)
+                            ? (1.0 / 25.4) : RhinoMath.UnitScale(doc.PageUnitSystem, UnitSystem.Inches);
+                        sourceSize = new Size(
+                            Math.Max(1, (int)Math.Round(page.PageWidth * toInches * RasterCaptureDpi)),
+                            Math.Max(1, (int)Math.Round(page.PageHeight * toInches * RasterCaptureDpi)));
+                    }
                 }
                 else if (namedView != null)
                 {
-                    var port = namedView.Viewport.GetScreenPort();
-                    sourceSize = new Size(Math.Abs(port.Width), Math.Abs(port.Height));
-                    if (sourceSize.Width == 0 || sourceSize.Height == 0)
-                        sourceSize = activeView.ActiveViewport.Size;
+                    sourceSize = ResolveNamedViewSourceSize(namedView.Viewport, activeView.ActiveViewport.Size);
                 }
                 else
                     sourceSize = view == null ? activeView.ActiveViewport.Size : view.MainViewport.Size;
@@ -289,6 +289,7 @@ namespace RhinoAlmondBridge
                     if (pipeline == null || (!pipeline.IsOpen && !pipeline.Open()))
                         throw new InvalidOperationException("Could not initialize the independent capture pipeline.");
                     if (mode != null) DisplayModeMenu.VerifyApplied(viewport, mode);
+                    FitBitmapAspect(viewport, size);
                     var bitmap = DisplayPipeline.DrawToBitmap(viewport, size.Width, size.Height);
                     if (bitmap != null && labels)
                         labelsLegend = ObservationEntities.DrawLabels(doc, bitmap, viewport,
@@ -309,6 +310,8 @@ namespace RhinoAlmondBridge
                 settings.Document = doc;
                 settings.RasterMode = true;
                 settings.ViewArea = ViewCaptureSettings.ViewAreaMapping.View;
+                settings.HorizontalScale = 1.0;
+                settings.VerticalScale = 1.0;
                 settings.OutputColor = ViewCaptureSettings.ColorMode.DisplayColor;
                 settings.UsePrintWidths = false;
                 settings.ApplyDisplayModeThicknessScales = true;
@@ -355,6 +358,71 @@ namespace RhinoAlmondBridge
             if (capture == null)
                 throw new NotSupportedException("This RhinoCommon version does not support raster capture with explicit output appearance.");
             return (Bitmap)capture.Invoke(null, new object[] { settings, true, false });
+        }
+
+        internal static Size ResolveNamedViewSourceSize(ViewportInfo namedViewport, Size fallbackSize)
+        {
+            var port = namedViewport.GetScreenPort();
+            var baseSize = new Size(Math.Abs(port.Width), Math.Abs(port.Height));
+            if (baseSize.Width <= 0 || baseSize.Height <= 0)
+                baseSize = fallbackSize;
+            if (baseSize.Width <= 0 || baseSize.Height <= 0)
+                return baseSize;
+
+            double frustumAspect = Double.NaN;
+            if (namedViewport.GetFrustum(out double left, out double right, out double bottom, out double top,
+                out _, out _) && right > left && top > bottom)
+            {
+                frustumAspect = (right - left) / (top - bottom);
+            }
+            else if (Double.IsFinite(namedViewport.FrustumAspect) && namedViewport.FrustumAspect > 0)
+            {
+                frustumAspect = namedViewport.FrustumAspect;
+            }
+
+            return FitSizeToAspect(baseSize, frustumAspect);
+        }
+
+        internal static Size FitSizeToAspect(Size baseSize, double targetAspect)
+        {
+            if (baseSize.Width <= 0 || baseSize.Height <= 0 ||
+                !Double.IsFinite(targetAspect) || targetAspect <= 0)
+                return baseSize;
+
+            double baseAspect = (double)baseSize.Width / baseSize.Height;
+            if (Math.Abs(baseAspect - targetAspect) / targetAspect <= 1e-3)
+                return baseSize;
+
+            int longSide = Math.Max(baseSize.Width, baseSize.Height);
+            if (targetAspect >= 1.0)
+                return new Size(longSide, Math.Max(1, (int)Math.Round(longSide / targetAspect)));
+            return new Size(Math.Max(1, (int)Math.Round(longSide * targetAspect)), longSide);
+        }
+
+        internal static void FitBitmapAspect(RhinoViewport viewport, Size size)
+        {
+            if (size.Width <= 0 || size.Height <= 0)
+                throw new InvalidOperationException("Capture bitmap size must be positive.");
+            using (var projection = new ViewportInfo(viewport))
+            {
+                if (!projection.GetFrustum(out double left, out double right, out double bottom, out double top,
+                    out double near, out double far))
+                    throw new InvalidOperationException("Could not read the detached capture frustum.");
+
+                double width = right - left;
+                double height = top - bottom;
+                if (!Double.IsFinite(width) || !Double.IsFinite(height) || width <= 0 || height <= 0)
+                    throw new InvalidOperationException("The detached capture frustum has invalid dimensions.");
+
+                double aspect = (double)size.Width / size.Height;
+                // Pad the shorter dimension symmetrically to preserve framing and 1:1 pixel scale without stretching.
+                double horizontalPadding = Math.Max(0, height * aspect - width) * 0.5;
+                double verticalPadding = Math.Max(0, width / aspect - height) * 0.5;
+                if (!projection.SetFrustum(left - horizontalPadding, right + horizontalPadding,
+                    bottom - verticalPadding, top + verticalPadding, near, far) ||
+                    !viewport.SetViewProjection(projection, false))
+                    throw new InvalidOperationException("Could not fit the detached capture frustum to the bitmap aspect ratio.");
+            }
         }
 
         internal sealed class CaptureViewportControl : RhinoWindows.Forms.Controls.ViewportControl

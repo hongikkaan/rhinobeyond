@@ -145,6 +145,14 @@ def _bound_input(contract):
     return schema
 
 
+_LEGACY_PLAN_REQUEST_TOOLS = frozenset({
+    "plan_02-create",
+    "plan_05-get",
+    "plan_08-list",
+    "plan_12-update",
+})
+
+
 class PublicToolBoundary(Middleware):
     """Check wire arguments before the document runtime translates paths or creates files."""
 
@@ -157,8 +165,19 @@ class PublicToolBoundary(Middleware):
         name = context.message.name
         if name not in self.validators:
             return await call_next(context)
+        arguments = context.message.arguments
+        if (
+            name in _LEGACY_PLAN_REQUEST_TOOLS
+            and isinstance(arguments, dict)
+            and set(arguments) == {"request"}
+            and isinstance(arguments["request"], dict)
+        ):
+            arguments = dict(arguments["request"])
+            context = context.copy(
+                message=context.message.model_copy(update={"arguments": arguments})
+            )
         validator = self.validators[name]
-        failure = next(validator.iter_errors(context.message.arguments or {}), None)
+        failure = next(validator.iter_errors(arguments or {}), None)
         if failure:
             body = error_payload(f"{failure.json_path}: {failure.message}", error_code="invalid_arguments")
             if name.startswith("asset_"):

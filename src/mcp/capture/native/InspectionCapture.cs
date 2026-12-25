@@ -325,6 +325,8 @@ namespace RhinoAlmondBridge
 
         static void FitBitmapAspect(RhinoViewport viewport, Size size)
         {
+            if (size.Width <= 0 || size.Height <= 0)
+                throw new InvalidOperationException("Detached capture tile size must be positive.");
             using var projection = new ViewportInfo(viewport);
             if (!projection.GetFrustum(out double left, out double right, out double bottom, out double top,
                 out double near, out double far))
@@ -332,6 +334,8 @@ namespace RhinoAlmondBridge
 
             double width = right - left;
             double height = top - bottom;
+            if (!Double.IsFinite(width) || !Double.IsFinite(height) || width <= 0 || height <= 0)
+                throw new InvalidOperationException("The detached capture frustum has invalid dimensions.");
             double aspect = (double)size.Width / size.Height;
             // Pad the shorter dimension to keep the requested framing and equal pixel scale.
             double horizontalPadding = Math.Max(0, height * aspect - width) * 0.5;

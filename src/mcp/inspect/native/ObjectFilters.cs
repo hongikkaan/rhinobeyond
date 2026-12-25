@@ -9,6 +9,23 @@ namespace RhinoAlmondBridge
 {
     public static partial class ObjectObservation
     {
+        private static readonly Dictionary<string, string> ObjectTypeAliases =
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["ClippingPlane"] = nameof(ObjectType.ClipPlane),
+                ["Block"] = nameof(ObjectType.InstanceReference),
+                ["Text"] = nameof(ObjectType.Annotation),
+            };
+
+        internal static string ResolveObjectTypeFilter(HashSet<string> types, string value)
+        {
+            if (ObjectTypeAliases.TryGetValue(value, out var mapped) && types.Contains(mapped))
+                return mapped;
+            if (types.Contains(value))
+                return value;
+            throw new ArgumentException($"Unknown filters.object_type: {value}.");
+        }
+
         static bool IsNamedFilter(string key) => key == "layer" || key == "name" || key == "object_type" ||
             key == "block" || key == "group" || key == "material";
 
@@ -70,6 +87,9 @@ namespace RhinoAlmondBridge
             }
         }
 
+        internal static List<Func<RhinoObject, bool>> NamedFilters(RhinoDoc doc, JObject filters) =>
+            NamedFilters(doc, filters, null);
+
         static List<Func<RhinoObject, bool>> NamedFilters(RhinoDoc doc, JObject filters, ObservedGroups groups)
         {
             var predicates = new List<Func<RhinoObject, bool>>();
@@ -105,7 +125,7 @@ namespace RhinoAlmondBridge
                         break;
                     case "object_type":
                         var types = new HashSet<string>(Enum.GetNames(typeof(ObjectType)), StringComparer.OrdinalIgnoreCase);
-                        resolve = value => types.Contains(value) ? value : throw new ArgumentException($"Unknown filters.object_type: {value}.");
+                        resolve = value => ResolveObjectTypeFilter(types, value);
                         getValue = obj => obj.ObjectType.ToString();
                         break;
                     default:

@@ -30,7 +30,7 @@ namespace RhinoAlmondBridge
         /// <summary>Conditioned geometry (document units) from ModelConditioner.</summary>
         public ConditionedModel Conditioned { get; set; }
 
-        /// <summary>Material name: Steel/S235, S355, Concrete/C30/37, Wood/C24, Aluminium.</summary>
+        /// <summary>Material name: Steel/S235, S355, Concrete/C30/37, Wood/Timber/C24, Aluminium/Aluminum/AlMgSi.</summary>
         public string MaterialName { get; set; } = "Steel";
 
         /// <summary>Total imposed load in kN, split across free nodes, acting in -Z.</summary>
@@ -160,9 +160,11 @@ namespace RhinoAlmondBridge
             { "Concrete",  new MaterialDef { Family="Concrete", Name="C30/37", E=3300,  G12=1375, G3=1375, Gamma=25.0, Ft=0.29, Fc=-3.0,  AlphaT=1.0e-5, YieldMPa=30  } },
             { "C30/37",    new MaterialDef { Family="Concrete", Name="C30/37", E=3300,  G12=1375, G3=1375, Gamma=25.0, Ft=0.29, Fc=-3.0,  AlphaT=1.0e-5, YieldMPa=30  } },
             { "Wood",      new MaterialDef { Family="Wood",     Name="C24",    E=1100,  G12=69,   G3=69,   Gamma=4.2,  Ft=1.4,  Fc=-2.1,  AlphaT=5.0e-6, YieldMPa=24  } },
+            { "Timber",    new MaterialDef { Family="Wood",     Name="C24",    E=1100,  G12=69,   G3=69,   Gamma=4.2,  Ft=1.4,  Fc=-2.1,  AlphaT=5.0e-6, YieldMPa=24  } },
             { "C24",       new MaterialDef { Family="Wood",     Name="C24",    E=1100,  G12=69,   G3=69,   Gamma=4.2,  Ft=1.4,  Fc=-2.1,  AlphaT=5.0e-6, YieldMPa=24  } },
             { "Aluminium", new MaterialDef { Family="Aluminium", Name="AlMgSi", E=7000, G12=2700, G3=2700, Gamma=27.0, Ft=27.0, Fc=-27.0, AlphaT=2.3e-5, YieldMPa=270 } },
             { "Aluminum",  new MaterialDef { Family="Aluminium", Name="AlMgSi", E=7000, G12=2700, G3=2700, Gamma=27.0, Ft=27.0, Fc=-27.0, AlphaT=2.3e-5, YieldMPa=270 } },
+            { "AlMgSi",    new MaterialDef { Family="Aluminium", Name="AlMgSi", E=7000, G12=2700, G3=2700, Gamma=27.0, Ft=27.0, Fc=-27.0, AlphaT=2.3e-5, YieldMPa=270 } },
         };
 
         /// <summary>Yield strength (MPa) for the given material name, for checks.</summary>

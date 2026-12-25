@@ -1,6 +1,6 @@
 # 현행 툴 선언
 
-이 문서는 공개 도구의 단일 원본이다. beyond는 도구 77개, RhinoTerminal은 연결 관리 도구 5개를 제외한 72개를 제공한다. RhinoTerminal은 현재 문서에 연결되어 있어 `connection_id`를 받지 않는다. 실제 두 경로의 스키마는 [런타임 선언 스냅샷](tests/integration/tool_catalogs.md)에서 확인한다. [원본 편집·생성 절차](tests/README.md#공개-선언-편집과-생성)를 따른다.
+이 문서는 공개 도구의 단일 원본이다. beyond는 도구 78개, RhinoTerminal은 연결 관리 도구 5개를 제외한 73개를 제공한다. RhinoTerminal은 현재 문서에 연결되어 있어 `connection_id`를 받지 않는다. 실제 두 경로의 스키마는 [런타임 선언 스냅샷](tests/integration/tool_catalogs.md)에서 확인한다. [원본 편집·생성 절차](tests/README.md#공개-선언-편집과-생성)를 따른다.
 
 `connection_id`는 `connect_02-session` 또는 `connect_03-start_session`에서 받는다. 이 인자를 받는 도구에는 다음 공통 입력 제약이 적용된다.
 
@@ -28,6 +28,38 @@ type PlacementDestination = { space: "ModelSpace"; layout_id?: never } | {
   // PageSpace에서만 필수인 Layout MainViewport GUID. Detail ID는 사용하지 않는다.
   layout_id: string;
 };
+
+type StructuralRole = "column" | "beam" | "frame" | "support" | "floor" | "wall" | "roof" | "foundation";
+
+type PolicyName = "basic" | "metadata" | "about-rhino" | "script_preset" | "rhinocode";
+
+type RegionPreset = "full" | "top_left" | "top_right" | "bottom_left" | "bottom_right" | "center";
+
+type CaptureZoomRegion =
+  | { crop_box: [number, number, number, number]; region?: never; label?: string }
+  | { region: RegionPreset; crop_box?: never; label?: string };
+
+type AnalysisConnections = "rigid" | "simple";
+
+type AnalysisDesignBasis = "en1990" | "unfactored";
+
+type AnalysisEngine = "auto" | "native" | "karamba";
+
+type AnalysisFabrication = "cold_formed" | "hot_finished";
+
+type AnalysisMaterial = "Steel" | "S235" | "S355" | "Concrete" | "C30/37" | "Wood" | "Timber" | "C24" | "Aluminium" | "Aluminum" | "AlMgSi";
+
+type AnalysisStability = "auto" | "off";
+
+type AnalysisUlsCombination = "6.10" | "6.10ab";
+
+type AnalysisStructureType = "beam" | "frame" | "truss" | "shell" | "canopy" | "gridshell" | "membrane" | "highrise";
+
+type AnalysisColorBy = "displacement" | "utilization";
+
+type AnalysisView = "deflection" | "buckling";
+
+type EgressOccupancy = "business" | "assembly_unconcentrated" | "classroom" | "residential" | "mercantile" | "storage";
 ```
 
 ## connect
@@ -46,6 +78,11 @@ declare const tools: {
       host_id?: string;
       connection_id?: string;
       reason?: string;
+      owner_client?: string;
+      owner_pid?: Integer;
+      owner_busy?: boolean;
+      owner_idle_seconds?: number;
+      takeover_eligible?: boolean;
     }>;
   }>>;
 };
@@ -53,7 +90,7 @@ declare const tools: {
 
 ### connect_02-session
 
-connect_01-list_up tool에서 고른 문서의 host_id와 model_path로 연결한다. 같은 문서에 이미 연결되어 있으면 기존 connection_id를 반환한다.
+connect_01-list_up tool에서 고른 문서의 host_id와 model_path로 연결한다. 같은 문서에 이미 연결되어 있으면 기존 connection_id를 반환한다. 대상이 유휴 상태의 `in_use`(`owner_busy=false`)일 때 `takeover=true`로 안전하게 인계받을 수 있다(작업 중 `owner_busy=true`는 거부).
 
 ```ts
 type ConnectedSession = {
@@ -66,13 +103,15 @@ declare const tools: {
   mcp__rhino__connect_02_session(args: {
     host_id: string;
     model_path: string;
+    // true면 다른 클라이언트가 유휴(owner_busy=false) 점유 중일 때 안전하게 인계받는다(작업 중이면 거부). · 기본값 false
+    takeover?: boolean;
   }): Promise<CallToolResult<ConnectedSession>>;
 };
 ```
 
 ### connect_03-start_session
 
-저장된 .3dm을 새 Rhino 창에서 연다. 시작을 기다리는 중이면 같은 경로와 request_id로 조회한다. 독립 실행이 거부되면 Rhino에서 파일을 열고 almondconnect를 실행한다.
+저장된 .3dm을 새 Rhino 창에서 연다. 시작을 기다리는 중이면 같은 경로와 request_id로 조회한다. 독립 실행이 거부되면 Rhino에서 파일을 직접 연 뒤 connect_01-list_up tool과 connect_02-session tool로 연결한다.
 
 ```ts
 declare const tools: {
@@ -142,32 +181,46 @@ declare const tools: {
 
 ### context_01-get_policy
 
-Rhino 기술 자료를 조회한다. `basic`(기본값)은 공통 도구명과 자료 목록, `metadata`는 메타데이터 키·저장 위치·값 형식, `rhino_scripting`은 스크립팅 문서, `rhinocode`는 실행 지침이다.
+Rhino 기술 자료를 조회한다. `basic`(기본값)은 공개 도구명(`beyond`는 `connect_*` 포함)·한줄 요약(`tools_summary`)과 자료 목록, `metadata`는 메타데이터 키·저장 위치·값 형식·레이어/재질 규칙, `about-rhino`는 Rhino의 Group·Block·편집 맥락과 작업 활용, `script_preset`은 작업 유형별 검증된 RhinoCode 스크립트 프리셋과 입력 규격, `rhinocode`는 RhinoCode 코드·커맨드 실행·RhinoCommon/rhinoscriptsyntax 참고 지침이다.
 
-새 세션에서 첫 설계 판단 전에 `fundamental`의 두 지침을 각각 조회한다. `framework`와 `workflow`는 작업에 맞게 조회한다. `policy`, `fundamental`, `framework`, `workflow` 중 한 항목만 지정한다. 원문과 출처·해시를 반환하며, 해당 그림은 같은 응답에 첨부한다.
+단일 조회(`policy`) 또는 일괄 조회(`policies`, `1`개 이상) 중 하나만 지정한다(둘 다 생략하면 `policy="basic"`). 원문 또는 구조화 JSON과 `source_refs`·`guide_version`을 반환한다.
 
 ```ts
-type PolicyName = "basic" | "metadata" | "rhino_scripting" | "rhinocode";
-type FundamentalName = "drawing-analysis" | "space-and-assembly";
-type FrameworkName = "defining-goal" | "about-rhino" | "glossary";
-type WorkflowName = "inspection" | "drawing" | "construction_detail" | "feedback_reporting" | "db_metadata_align" | "document_align";
 type SourceRef = { path: string; sha256: string };
 type PolicyContent =
-  | { selected_policy: "basic"; available_policies: Record<PolicyName, string>; tools: string[] }
+  | {
+      selected_policy: "basic";
+      available_policies: Record<PolicyName, string>;
+      tools: string[];
+      tools_summary: Record<string, string>;
+    }
   | { selected_policy: "metadata"; policy: Record<string, unknown>; source_refs: SourceRef[] }
-  | { selected_policy: "rhino_scripting"; scripting_skill: { sources: Array<SourceRef & { text: string }> } }
+  | { selected_policy: "about-rhino"; text: string; source_refs: SourceRef[] }
+  | { selected_policy: "script_preset"; text: string; source_refs: SourceRef[] }
   | { selected_policy: "rhinocode"; text: string; source_refs: SourceRef[] };
 
 declare const tools: {
-  mcp__rhino__context_01_get_policy(args: {
-    policy?: PolicyName;
-    fundamental?: FundamentalName;
-    framework?: FrameworkName;
-    workflow?: WorkflowName;
-  }): Promise<CallToolResult<({ guide_version: string } & PolicyContent) |
-    { guide_version: string; selected_guide: { fundamental: FundamentalName } | { framework: FrameworkName } | { workflow: WorkflowName }; text: string; source_refs: SourceRef[] } |
-    { status: "error"; error_code: "invalid_arguments"; message: string }>>;
+  mcp__rhino__context_01_get_policy(args: ConditionalInput<
+    | { policy?: PolicyName; policies?: never }
+    | { policies: PolicyName[]; policy?: never }
+  >): Promise<CallToolResult<
+    | ({ guide_version: string } & PolicyContent)
+    | {
+        guide_version: string;
+        selected_policies: PolicyName[];
+        policies: Partial<Record<PolicyName, PolicyContent>>;
+      }
+    | { status: "error"; error_code: "invalid_arguments"; message: string }
+  >>;
 };
+```
+
+**입력 제약**
+
+```json
+{
+  "/policies": {"minItems": 1}
+}
 ```
 
 ### context_04-get_project_info
@@ -198,6 +251,7 @@ declare const tools: {
       // Plan·Scene에서 참조하는 프로젝트 등록 파일.
       files: Array<{
         file_name: string;
+        file_id?: string;
         description: string | null;
         required_attachments: string[];
         notes: string | null;
@@ -258,6 +312,7 @@ declare const tools: {
     };
     // 조회 실패나 뷰 목록 잘림을 알린다. Named View와 Layout은 각각 최대 128개다.
     warnings?: string[];
+    next_step_guide?: string;
   } | { status: "error"; message: string; error_code?: string; warnings?: string[] }>>;
 };
 ```
@@ -290,6 +345,7 @@ declare const tools: {
     | {
         status: "executed";
         file_name: string;
+        file_id?: string;
         description: string | null;
         required_attachments: string[];
         notes: string | null;
@@ -299,52 +355,84 @@ declare const tools: {
 };
 ```
 
+### context_06-attach_references
+
+현재 Rhino worksession에 참조 `.3dm` 파일을 첨부한다. `context_04-get_project_info` tool에서 `missing_required_attachments`가 보고되면 `attach_missing_required=true`(기본값)로 호출해 필수 참조 파일을 먼저 연결한다.
+
+```ts
+declare const tools: {
+  mcp__rhino__context_06_attach_references(args: {
+    connection_id: string;
+    // 추가 첨부할 `.3dm` 파일 경로 배열(프로젝트 루트 기준 상대경로 또는 절대경로). 생략·null이면 필수 첨부만 처리.
+    file_paths?: string[] | null;
+    // `true`면 현재 활성 문서의 `required_attachments` 중 누락된 파일을 자동으로 함께 첨부. · 기본값 true
+    attach_missing_required?: boolean;
+    // 생략 시 현재 연결의 저장 문서 경로 사용. 지정 시 그 경로와 일치해야 한다.
+    expected_model_path?: string;
+  }): Promise<CallToolResult<
+    | {
+        status: "executed";
+        requested_paths: string[];
+        attached: string[];
+        already_attached: string[];
+        missing_on_disk: string[];
+        failed: Array<{ file_path?: string; path?: string; message?: string }>;
+        worksession_files: Array<{ file_path: string }> | null;
+        missing_required_attachments: string[] | null;
+      }
+    | { status: "error"; error_code?: string; message: string; next_step_guide?: string }
+  >>;
+};
+```
+
 ## plan
 
 ### plan_02-create
 
-Phase 또는 Plan을 만든다. Plan은 버전 1(`version_no=1`, `revision=1`, `status="pending"`)에서 시작한다.
+Phase 또는 Plan을 만든다. Plan은 버전 1(`version_no=1`, `revision=1`, `status="pending"`)에서 시작한다. `target`과 해당 대상에 허용된 필드를 최상위 인자로 전달한다.
 
 ```ts
 type PlanningStatus = "pending" | "running" | "paused" | "completed" | "failed" | "blocked";
 
 declare const tools: {
-  mcp__rhino__plan_02_create(args: {
+  mcp__rhino__plan_02_create(args: ConditionalInput<{
     connection_id: string;
-    request: {
-      target: "phase";
-      // 공백만 있는 이름은 거부.
-      name: string;
-      // 같은 종류의 ID 형식만 검사. 대상 존재·순환·작업 순서는 확인하거나 강제하지 않음.
-      depends_on?: string[] | null;
-      description?: string;
-      // Phase ID 형식만 검사. 참조 대상의 존재는 확인하지 않음.
-      previous_id?: string | null;
-      // 기본값 "pending"
-      status?: PlanningStatus;
-    } | {
-      target: "plan";
-      // 생략하면 goal 또는 grounding 첫 줄에서 생성. 버전 번호(`v01`/`v02`)는 시스템이 자동 넘버링하므로 제목에 직접 적지 않는다. 공백만 있는 제목은 거부.
-      title?: string | null;
-      // 현재 대상 공간·장면·도면의 현황과 출발 기준(직전 버전에서 이어받은 상태·검증된 사실).
-      grounding?: string;
-      // 이 Plan에서 합의된 설계 방향·범위·고정 조건·열어둔 탐색 기준. 회차 질문·피드백은 별도로 둔다.
-      goal?: string;
-      // 하위 Plan의 존재를 검사하거나 상대 Plan을 자동 수정하지 않음.
-      child_plan?: string[] | null;
-      // 결과나 결정에 의존하는 관련 Plan. 같은 종류의 ID 형식만 검사. 대상 존재·순환·작업 순서는 확인하거나 강제하지 않음.
-      depends_on?: string[] | null;
-      // context_04-get_project_info tool의 `project.files`에 등록된 파일명 배열. 입력 순서를 유지하며 생략하면 연결 없이 시작.
-      file_name?: string[];
-      holon_ids?: string[] | null;
-      // 상위 Plan의 존재를 검사하거나 상대 Plan을 자동 수정하지 않음.
-      parent_plan?: string[] | null;
-      phase_id?: string;
-      // 작업 순서상 직전 Plan. Plan ID 형식만 검사. 참조 대상의 존재는 확인하지 않음.
-      previous_id?: string | null;
-      scene_ids?: string[] | null;
-    };
-  }): Promise<CallToolResult<{
+  } & (
+    | {
+        target: "phase";
+        // 공백만 있는 이름은 거부.
+        name: string;
+        // 같은 종류의 ID 형식만 검사. 대상 존재·순환·작업 순서는 확인하거나 강제하지 않음.
+        depends_on?: string[] | null;
+        description?: string;
+        // Phase ID 형식만 검사. 참조 대상의 존재는 확인하지 않음.
+        previous_id?: string | null;
+        // 기본값 "pending"
+        status?: PlanningStatus;
+      }
+    | {
+        target: "plan";
+        // 생략하면 goal 또는 grounding 첫 줄에서 생성. 버전 번호(`v01`/`v02`)는 시스템이 자동 넘버링하므로 제목에 직접 적지 않는다. 공백만 있는 제목은 거부.
+        title?: string | null;
+        // 현재 대상 공간·장면·도면의 현황과 출발 기준(직전 버전에서 이어받은 상태·검증된 사실).
+        grounding?: string;
+        // 이 Plan에서 합의된 설계 방향·범위·고정 조건·열어둔 탐색 기준. 회차 질문·피드백은 별도로 둔다.
+        goal?: string;
+        // 하위 Plan의 존재를 검사하거나 상대 Plan을 자동 수정하지 않음.
+        child_plan?: string[] | null;
+        // 결과나 결정에 의존하는 관련 Plan. 같은 종류의 ID 형식만 검사. 대상 존재·순환·작업 순서는 확인하거나 강제하지 않음.
+        depends_on?: string[] | null;
+        // context_04-get_project_info tool의 `project.files`에 등록된 파일명 배열. 입력 순서를 유지하며 생략하면 연결 없이 시작.
+        file_name?: string[];
+        holon_ids?: string[] | null;
+        // 상위 Plan의 존재를 검사하거나 상대 Plan을 자동 수정하지 않음.
+        parent_plan?: string[] | null;
+        phase_id?: string;
+        // 작업 순서상 직전 Plan. Plan ID 형식만 검사. 참조 대상의 존재는 확인하지 않음.
+        previous_id?: string | null;
+        scene_ids?: string[] | null;
+      }
+  )>): Promise<CallToolResult<{
     error_code?: string;
     message?: string;
     phase?: {
@@ -361,10 +449,10 @@ declare const tools: {
 
 ### plan_03-set_working
 
-현재 연결에서 작업할 Plan과 버전을 선택하고 계층형 `<plan_dir>/Version_NN` 산출물 폴더를 자동 넘버링해 생성·바인딩한다(버전 번호는 시스템이 자동 부여하며 직접 입력하지 않는다).
+현재 연결에서 작업할 Plan과 버전을 선택하고 계층형 `<plan_dir>/<NN>`(`01`, `02`, ...) 산출물 폴더를 자동 넘버링해 생성·바인딩한다(버전 번호는 시스템이 자동 부여하며 직접 입력하지 않는다).
 - `mode="start"`(기본값 · 작업 착수): 현재 버전을 바인딩하고 상태를 `running`으로 전환하며 필요 시 `grounding`·`feedback` 등을 갱신한다.
 - `mode="next_version"`(다음 차수 · wrap-up 후 자동 넘버링): 현재 버전(`Version N`)에 `takeaways`·`design_rationale`·`output_refs`·`feedback`을 마감 기록한 뒤, 다음 버전(`Version N+1`, 폴더 `Version_NN`)을 자동 생성하고 `grounding`·`goal`을 이어받으며 새 버전의 `feedback`은 비워 둔다.
-- `mode="complete"`(작업 완료): 사용자 확인 후 최종 기록을 남기고 `status="completed"`로 완료 처리하며 불필요한 Layout·Named View·임시 객체 정리 안내를 반환한다.
+- `mode="complete"`(작업 완료): 2단계 정리 게이트로 동작한다. 미정리 Layout·Named View가 있거나 `completed_summary`가 비어 있으면 먼저 `status="cleanup_pending"`과 `cleanup_audit`을 반환하며, 정리·저장 후 `cleanup_confirmed=true`·`cleanup_note`와 함께 다시 호출하면 `status="completed"`로 완료한다.
 `cleanup_temp=true`이면 선택 저장 후 Rhino의 `temp` 하위 레이어·객체를 정리한다.
 
 ```ts
@@ -373,13 +461,13 @@ declare const tools: {
     connection_id: string;
     // plan_02-create tool 또는 plan_08-list tool에서 얻은 ID.
     plan_id: string;
-    // `start`(작업 착수/이어하기), `next_version`(현재 차수 wrap-up 후 다음 Version 자동 생성), `complete`(사용자 확인 후 작업 완료). · 기본값 "start"
+    // `start`(작업 착수/이어하기), `next_version`(현재 차수 wrap-up 후 다음 Version 자동 생성), `complete`(사용자 확인 후 2단계 정리 게이트로 완료). · 기본값 "start"
     mode?: "start" | "next_version" | "complete";
     // 현재 버전에 기록할 사용자 피드백(`next_version`에서는 마감되는 직전 버전에 저장됨).
     feedback?: string;
     // `true`면 Rhino 문서의 Temp 하위 레이어·객체를 함께 정리. · 기본값 false
     cleanup_temp?: boolean;
-    // 선택적 폴더명 재정의. 생략하면 `parent_plan` 계층에 따라 `.almond/produced/<상위 plan_id>/<plan_id>`를 자동 사용. 버전 번호(`v01`/`Version_01` 등)는 입력 불가.
+    // 선택적 폴더명 재정의. 생략하면 `parent_plan` 계층에 따라 `.almond/produced/<file_id>/<상위 plan_id>/<plan_id>`를 자동 사용. 버전 번호(`01`/`v01`/`Version_01` 등)는 입력 불가.
     artifact_name?: string;
     // 출발 기준(현황). `next_version`에서는 새로 열리는 다음 버전의 `grounding`으로 기록.
     grounding?: string | null;
@@ -389,6 +477,12 @@ declare const tools: {
     design_rationale?: string | null;
     // 이번 버전의 제출 산출물 참조(PDF·검토 도면 등, `.3dm` 모델 파일 제외). `next_version`에서는 마감되는 현재 버전에 기록.
     output_refs?: string[] | null;
+    // Plan 완료 시(`mode="complete"`) 최종 설계 결정·수행 작업·산출물·결론 요약. 버전 반복 중에는 비워 두고, 빈 문자열은 내용 삭제.
+    completed_summary?: string | null;
+    // `mode="complete"` 1차 점검(`cleanup_pending`)에서 반환된 임시 Layout·Named View·스텀디 객체를 정리·저장한 뒤 `true`로 확정. · 기본값 false
+    cleanup_confirmed?: boolean;
+    // 완료 시 정리·유지 근거 메모(예: 삭제/보존한 Layout·Named View 목록).
+    cleanup_note?: string;
   }): Promise<CallToolResult<{
     artifact_dir?: string | null;
     changed?: boolean;
@@ -397,15 +491,33 @@ declare const tools: {
       layout_names?: string[];
       named_view_count?: Integer;
       named_view_names?: string[];
+      local_clipping_plane_count?: Integer;
+      layout_references?: Array<{
+        layout_name?: string;
+        clipping_plane_ids?: string[];
+        display_modes?: string[];
+      }>;
+      local_clipping_planes?: Array<{
+        id?: string;
+        name?: string;
+        used_by_layouts?: string[];
+      }>;
+      unreferenced_local_clipping_planes?: Array<{
+        id?: string;
+        name?: string;
+      }>;
     };
     cleanup_checklist?: string[];
+    cleanup_note?: string;
     cleanup_required?: boolean;
     cleanup_state?: "not_started" | "rolled_back" | "unknown";
+    completed_summary?: string;
     error_code?: string;
     feedback?: string;
     goal?: string;
     grounding?: string;
     message?: string;
+    missing_completed_summary?: boolean;
     next_step_guide?: string;
     plan_artifact_dir?: string;
     plan_id?: string;
@@ -423,26 +535,28 @@ declare const tools: {
 
 ### plan_05-get
 
-Phase 또는 Plan 작업 기록 조회. `include_details=true`로 상세를 포함. 다음 작업에 필요한 파일은 반환된 프로젝트 상대경로로 열어 확인.
+Phase 또는 Plan 작업 기록 조회. `target`과 해당 대상의 필드를 최상위 인자로 전달한다. `include_details=true`로 상세를 포함. 다음 작업에 필요한 파일은 반환된 프로젝트 상대경로로 열어 확인.
 
 과거 `version_no`를 지정하면 읽기 전용(`read_only=true`) 기록을 반환.
 
 ```ts
 declare const tools: {
-  mcp__rhino__plan_05_get(args: {
+  mcp__rhino__plan_05_get(args: ConditionalInput<{
     connection_id: string;
-    request: {
-      target: "phase";
-      phase_id: string;
-      include_details?: boolean;
-    } | {
-      target: "plan";
-      plan_id: string;
-      include_details?: boolean;
-      // 1 이상. 생략·`null`은 최신 버전.
-      version_no?: Integer | null;
-    };
-  }): Promise<CallToolResult<{
+  } & (
+    | {
+        target: "phase";
+        phase_id: string;
+        include_details?: boolean;
+      }
+    | {
+        target: "plan";
+        plan_id: string;
+        include_details?: boolean;
+        // 1 이상. 생략·`null`은 최신 버전.
+        version_no?: Integer | null;
+      }
+  )>): Promise<CallToolResult<{
     error_code?: string;
     // Plan의 순서 있는 프로젝트 파일명.
     file_name?: string[];
@@ -458,10 +572,11 @@ declare const tools: {
       previous_id?: string | null;
     };
     plan?: {
-      // 이 버전의 산출물 폴더(`<plan_dir>/Version_NN`). 선택 전이면 빈 문자열.
+      // 이 버전의 산출물 폴더(`<plan_dir>/<NN>`, 예: `01`, `02`). 선택 전이면 빈 문자열.
       artifact_dir?: string;
       artifact_refs?: string[];
       child_plan?: string[];
+      completed_summary?: string;
       // 한국 시간 `YYYY-MM-DD-HH:MM`.
       created_at?: string;
       depends_on?: string[];
@@ -497,35 +612,38 @@ declare const tools: {
 
 ### plan_08-list
 
-Phase·Plan 목록 또는 한 Plan의 버전 목록 조회. `offset` 미지원.
+Phase·Plan 목록 또는 한 Plan의 버전 목록 조회. `target`과 해당 대상의 필드를 최상위 인자로 전달한다. `offset` 미지원.
 
 ```ts
 declare const tools: {
-  mcp__rhino__plan_08_list(args: {
+  mcp__rhino__plan_08_list(args: ConditionalInput<{
     connection_id: string;
-    request: {
-      target: "phase";
-      // `description`은 설명, `audit`는 생성·수정 시각, `all`은 전체. 기존 `scope`는 추가 필드 없이 허용. 생략하거나 비우면 요약 반환.
-      field_groups?: string[] | null;
-      // 1~500. · 기본값 50
-      limit?: Integer;
-    } | {
-      target: "plan";
-      // 1~500. · 기본값 50
-      limit?: Integer;
-      // 생략하거나 비우면 Phase 소속 여부와 관계없이 조회.
-      phase_id?: string;
-      // 생략하거나 비우면 Scene 연결 여부와 관계없이 조회.
-      scene_id?: string;
-      // 생략하거나 비우면 상태 필터를 적용하지 않음.
-      status?: "" | PlanningStatus;
-    } | {
-      target: "version";
-      plan_id: string;
-      // 1~500. 버전 번호 오름차순 반환. · 값 1~500 · 기본값 50
-      limit?: Integer;
-    };
-  }): Promise<CallToolResult<{
+  } & (
+    | {
+        target: "phase";
+        // `description`은 설명, `audit`는 생성·수정 시각, `all`은 전체. 기존 `scope`는 추가 필드 없이 허용. 생략하거나 비우면 요약 반환.
+        field_groups?: string[] | null;
+        // 1~500 (version 조회는 버전 번호 오름차순 반환). · 기본값 50
+        limit?: Integer;
+      }
+    | {
+        target: "plan";
+        // 1~500 (version 조회는 버전 번호 오름차순 반환). · 기본값 50
+        limit?: Integer;
+        // 생략하거나 비우면 Phase 소속 여부와 관계없이 조회.
+        phase_id?: string;
+        // 생략하거나 비우면 Scene 연결 여부와 관계없이 조회.
+        scene_id?: string;
+        // 생략하거나 비우면 상태 필터를 적용하지 않음.
+        status?: "" | PlanningStatus;
+      }
+    | {
+        target: "version";
+        plan_id: string;
+        // 1~500 (version 조회는 버전 번호 오름차순 반환). · 기본값 50
+        limit?: Integer;
+      }
+  )>): Promise<CallToolResult<{
     error_code?: string;
     limit?: Integer;
     message?: string;
@@ -544,6 +662,7 @@ declare const tools: {
     }>;
     plan_id?: string;
     plans?: Array<{
+      completed_summary?: string;
       // Plan의 순서 있는 프로젝트 파일명.
       file_name?: string[];
       plan_id?: string;
@@ -571,7 +690,7 @@ declare const tools: {
 
 ```json
 {
-  "/request/anyOf/2/properties/limit": {"minimum": 1, "maximum": 500}
+  "/limit": {"minimum": 1, "maximum": 500}
 }
 ```
 
@@ -600,72 +719,76 @@ declare const tools: {
 
 ### plan_12-update
 
-Phase 또는 Plan의 현재 버전 작업 정보·상태·입출력 참조·판단 기록을 수정한다.
+Phase 또는 Plan의 현재 버전 작업 정보·상태·입출력 참조·판단 기록을 수정한다. `target`과 해당 대상에 허용된 필드를 최상위 인자로 전달한다.
 
 `depends_on`은 `add`/`remove` 패치. `input_refs`, `output_refs`, `artifact_refs` 및 나머지 대상·상하위 관계 배열은 전체 교체. 생략·`null`은 기존 값 유지, 교체 배열의 `[]`는 전체 삭제.
 
 응답 `status`는 모두 반영해 값이 바뀌면 `updated`, 바뀐 값이 없으면 `no_change`, 변경과 건너뛴 항목이 함께 있으면 `partial_success`. 이미 추가된 값, 없어서 지울 수 없는 값, 중복·잘못된 값과 두 목록에 동시에 넣은 값은 issues에서 확인.
 
-Plan 완료(`status="completed"`)는 사용자 확인 후 지정한다.
+Plan 완료(`target="plan"`, `status="completed"`)는 여기서 차단(`use_set_working_complete`)되며 `plan_03-set_working` tool(`mode="complete"`)로만 처리한다.
 
 ```ts
 type StringListPatch = { add?: string[]; remove?: string[] };
 
 declare const tools: {
-  mcp__rhino__plan_12_update(args: {
+  mcp__rhino__plan_12_update(args: ConditionalInput<{
     connection_id: string;
-    request: {
-      target: "phase";
-      // plan_08-list tool의 `request.target="phase"` 결과에 있는 `phases[].phase_id` 또는 plan_05-get tool의 phase_id.
-      phase_id: string;
-      // 같은 종류의 Phase ID만 사용. 대상 존재·순환·완료 여부는 검사하지 않음.
-      depends_on?: StringListPatch | null;
-      // 빈 문자열은 설명 삭제.
-      description?: string | null;
-      // 빈 이름은 거부.
-      name?: string | null;
-      // 빈 문자열은 연결 해제.
-      previous_id?: string | null;
-      status?: PlanningStatus | null;
-    } | {
-      target: "plan";
-      // plan_08-list tool의 request.target=plan 응답에 있는 plans[].plan_id 또는 plan_05-get tool의 plan_id
-      plan_id: string;
-      artifact_refs?: string[] | null;
-      // 상대 Plan을 자동 수정하거나 참조 대상의 존재를 검사하지 않음.
-      child_plan?: string[] | null;
-      // 결과나 결정에 의존하는 관련 Plan. Plan ID 형식만 검사. 대상 존재·자기 참조·순환은 확인하지 않으며 순서나 완료도 강제하지 않음.
-      depends_on?: StringListPatch | null;
-      // `takeaways`에 담긴 설계 발전을 이끈 발상·문제의식·트레이드오프 판단 근거. 빈 문자열은 내용 삭제.
-      design_rationale?: string | null;
-      // 이번 버전의 `output_refs`에 대한 사용자 피드백·스케치·지적. 비어 있으면 진행 중, 채워지면 다음 버전 `grounding`으로 이어지는 연결 고리. 빈 문자열은 내용 삭제.
-      feedback?: string | null;
-      // context_04-get_project_info tool의 `project.files`에 등록된 파일명 배열로 교체. 입력 순서를 유지. 생략·`null`은 유지, `[]`는 연결 해제.
-      file_name?: string[] | null;
-      // 이 Plan에서 합의된 설계 방향·범위·고정 조건·완료 기준. 합의한 범위·고정 조건은 사용자 확인 후에만 변경한다.
-      goal?: string | null;
-      // 현재 대상 공간·장면·도면의 현황과 출발 기준(직전 버전에서 이어받은 상태·검증된 사실). 빈 문자열은 내용 삭제.
-      grounding?: string | null;
-      holon_ids?: string[] | null;
-      // 이번 버전 설계의 출발·참고 입력 참조 배열(전체 교체). 항목마다 `<항목 유형>: <이름·경로 등 참조 내용>`을 적는다. 예: `file: drawings/A-101.pdf`(프로젝트 루트 기준 상대경로), `layout: A-101`(Rhino Layout 이름), `named view: Entrance`(Named View 이름). 생략·`null`은 유지, `[]`는 비운다.
-      input_refs?: string[] | null;
-      // 이번 Plan 버전에서 만들어 제출한 구체적 설계 산출물 배열(전체 교체). 예: `file: .almond/produced/plan_xxx/Version_01/review.pdf`, `layout: 1F_PLAN`, `named view: Entry_Iso`. 작업 중인 `.3dm` 프로젝트 모델 파일은 여기에 넣지 말고 `file_name`에 등록한다. 생략·`null`은 유지, `[]`는 비운다.
-      output_refs?: string[] | null;
-      // 상대 Plan을 자동 수정하거나 참조 대상의 존재를 검사하지 않음.
-      parent_plan?: string[] | null;
-      // 빈 문자열은 Phase 소속 해제.
-      phase_id?: string | null;
-      // 작업 순서상 직전 Plan. 빈 문자열은 연결 해제.
-      previous_id?: string | null;
-      scene_ids?: string[] | null;
-      // `completed`는 사용자의 완료 결정 후 지정.
-      status?: PlanningStatus | null;
-      // 작업 로그(`~했다`)가 아니라, `grounding`에서 출발해 이번 버전에서 발전·구축된 설계안의 공간·구축·동선 변화와 확인된 결과. 빈 문자열은 내용 삭제.
-      takeaways?: string | null;
-      // 빈 제목은 거부.
-      title?: string | null;
-    };
-  }): Promise<CallToolResult<{
+  } & (
+    | {
+        target: "phase";
+        // plan_08-list tool의 `target="phase"` 결과에 있는 `phases[].phase_id` 또는 plan_05-get tool의 phase_id.
+        phase_id: string;
+        // 같은 종류의 Phase ID만 사용. 대상 존재·순환·완료 여부는 검사하지 않음.
+        depends_on?: StringListPatch | null;
+        // 빈 문자열은 설명 삭제.
+        description?: string | null;
+        // 빈 이름은 거부.
+        name?: string | null;
+        // 빈 문자열은 연결 해제.
+        previous_id?: string | null;
+        status?: PlanningStatus | null;
+      }
+    | {
+        target: "plan";
+        // plan_08-list tool의 target="plan" 응답에 있는 plans[].plan_id 또는 plan_05-get tool의 plan_id
+        plan_id: string;
+        artifact_refs?: string[] | null;
+        // 상대 Plan을 자동 수정하거나 참조 대상의 존재를 검사하지 않음.
+        child_plan?: string[] | null;
+        // 결과나 결정에 의존하는 관련 Plan. Plan ID 형식만 검사. 대상 존재·자기 참조·순환은 확인하지 않으며 순서나 완료도 강제하지 않음.
+        depends_on?: StringListPatch | null;
+        // `takeaways`에 담긴 설계 발전을 이끈 발상·문제의식·트레이드오프 판단 근거. 빈 문자열은 내용 삭제.
+        design_rationale?: string | null;
+        // Plan 완료 시(또는 완료된 Plan 보완 시) 최종 설계 결정·수행 작업·산출물·결론 요약. 버전 반복 중에는 비워 두고, 빈 문자열은 내용 삭제.
+        completed_summary?: string | null;
+        // 이번 버전의 `output_refs`에 대한 사용자 피드백·스케치·지적. 비어 있으면 진행 중, 채워지면 다음 버전 `grounding`으로 이어지는 연결 고리. 빈 문자열은 내용 삭제.
+        feedback?: string | null;
+        // context_04-get_project_info tool의 `project.files`에 등록된 파일명 배열로 교체. 입력 순서를 유지. 생략·`null`은 유지, `[]`는 연결 해제.
+        file_name?: string[] | null;
+        // 이 Plan에서 합의된 설계 방향·범위·고정 조건·완료 기준. 합의한 범위·고정 조건은 사용자 확인 후에만 변경한다.
+        goal?: string | null;
+        // 현재 대상 공간·장면·도면의 현황과 출발 기준(직전 버전에서 이어받은 상태·검증된 사실). 빈 문자열은 내용 삭제.
+        grounding?: string | null;
+        holon_ids?: string[] | null;
+        // 이번 버전 설계의 출발·참고 입력 참조 배열(전체 교체). 항목마다 `<항목 유형>: <이름·경로 등 참조 내용>`을 적는다. 예: `file: drawings/A-101.pdf`(프로젝트 루트 기준 상대경로), `layout: A-101`(Rhino Layout 이름), `named view: Entrance`(Named View 이름). 생략·`null`은 유지, `[]`는 비운다.
+        input_refs?: string[] | null;
+        // 이번 Plan 버전에서 만들어 제출한 구체적 설계 산출물 배열(전체 교체). 예: `file: .almond/produced/<file_id>/plan_xxx/01/review.pdf`, `layout: 1F_PLAN`, `named view: Entry_Iso`. 작업 중인 `.3dm` 프로젝트 모델 파일은 여기에 넣지 말고 `file_name`에 등록한다. 생략·`null`은 유지, `[]`는 비운다.
+        output_refs?: string[] | null;
+        // 상대 Plan을 자동 수정하거나 참조 대상의 존재를 검사하지 않음.
+        parent_plan?: string[] | null;
+        // 빈 문자열은 Phase 소속 해제.
+        phase_id?: string | null;
+        // 작업 순서상 직전 Plan. 빈 문자열은 연결 해제.
+        previous_id?: string | null;
+        scene_ids?: string[] | null;
+        // `completed`는 이 도구에서 차단됩니다. plan_03-set_working tool(mode='complete')를 사용하세요.
+        status?: PlanningStatus | null;
+        // 작업 로그(`~했다`)가 아니라, `grounding`에서 출발해 이번 버전에서 발전·구축된 설계안의 공간·구축·동선 변화와 확인된 결과. 빈 문자열은 내용 삭제.
+        takeaways?: string | null;
+        // 빈 제목은 거부.
+        title?: string | null;
+      }
+  )>): Promise<CallToolResult<{
     // 실제 저장 값이 바뀌었으면 true.
     changed?: boolean;
     error_code?: string;
@@ -740,7 +863,15 @@ declare const tools: {
 
 ### script_02-run_rhino
 
-RhinoCode에서 스크립트나 명령을 실행한다. 관리 출력은 `plan_03-set_working`으로 선택한 현재 버전의 산출물 폴더에 기록한다. 실행 완료가 불확실하면 request_id로 실행 기록과 모델 상태를 확인한다. Rhino 모달 대화상자나 명령 대기로 막히면 GUI/Computer Use로 우회하지 말고 원인을 보고한다.
+RhinoCode에서 직접 Rhino 명령(`language="command"`) 또는 내부 Python 3(`language="python"`, 기본값)·Python 2(`language="python2"`)·C# 문장 본문(`language="csharp"`/`"csharp-script"`)을 실행한다.
+
+반복 작업(단면 스타일·레이어 상태·페이지 주석·클리핑 평면 등)은 직접 코드를 작성하기 전에 `context_01-get_policy` tool(`policy="script_preset"`)로 내장 프리셋을 먼저 확인하고 `script_path="preset:..."` + `preset_params`로 실행한다. 내장 프리셋 목록:
+- `preset:clipping/create_clipping_plane.cs`
+- `preset:drawing/add_page_annotations.cs`
+- `preset:drawing/set_layer_section_style.cs`
+- `preset:drawing/set_layer_state.cs`
+
+RhinoCommon·`doc`/`result`/`result_json` 계약은 `context_01-get_policy` tool(`policy="rhinocode"`)을 참고한다. 관리 출력은 `plan_03-set_working`으로 선택한 현재 버전의 산출물 폴더에 기록한다. 실행 완료가 불확실하면 `script_03-get_execution` tool에 `request_id`를 전달해 실행 기록과 모델 상태를 확인한다. 비모달 명령행 프롬프트에 멈추면 `language="command"`, `script="_Cancel"`을 1회만 전송해 빠져나오고, 모달 대화상자에서 멈추면 GUI/Computer Use로 우회하지 말고 즉시 중단해 원인을 보고한다.
 
 ```ts
 declare const tools: {
@@ -748,7 +879,7 @@ declare const tools: {
     connection_id: string;
     // Python은 result에 JSON 호환 값, C# 문장 본문은 result_json에 JSON을 할당. doc은 연결 문서. 명령 매크로는 !·Pause·대화상자 없이 종료해야 한다. script와 script_path 중 하나만 비어 있지 않게 전달.
     script?: string;
-    // 프로젝트 또는 임시 폴더 안의 UTF-8 스크립트 파일 경로. script와 동시에 지정할 수 없다.
+    // 프로젝트, 내장 프리셋(`preset:<분류>/<파일>`), 또는 임시 폴더 안의 스크립트 파일 경로(utf-8-sig 읽기, Windows는 cp949·mbcs fallback 지원). script와 동시에 지정할 수 없다.
     script_path?: string;
     // 기본값 "python" (Python 3)
     language?: "python" | "python2" | "csharp" | "csharp-script" | "command";
@@ -756,6 +887,8 @@ declare const tools: {
     timeout_seconds?: Integer;
     // true이거나 stdout이 임계값을 넘으면 전체 출력을 result_file에 저장하고 stdout_preview와 truncated=true를 반환. 기본값 false
     compact_output?: boolean;
+    // `script_path`로 지정한 프리셋(`PRESET_PARAMS_JSON` 자리표시자 포함)에 주입할 입력 JSON 객체.
+    preset_params?: Record<string, unknown> | null;
   }): Promise<CallToolResult<ExecutionReceipt>>;
 };
 ```
@@ -980,8 +1113,8 @@ declare const tools: {
     face_offset?: Integer;
     // 서로 다른 필드를 1개 이상 선택. geometry_valid, solid, manifold, volume, faces, face_count는 objects 전용. summary에서는 생략.
     fields?: ObjectField[] | null;
-    // layer·name·object_type·block·material은 {include, exclude} 외에 단일 문자열 또는 문자열 배열 축약(include로 정규화)도 허용한다. layer는 전체 경로 또는 GUID. group과 메타데이터의 키 존재 조건은 include·exclude 각각 1..64개다.
-    // 한쪽에 2개 이상이면 해당 mode any(하나 이상) 또는 all(모두)이 필수이며 1개면 생략한다. exclude는 조건을 충족한 객체를 뺀다.
+    // layer·name·object_type·block·material은 {include, exclude} 외에 단일 문자열 또는 문자열 배열 축약(include로 정규화)도 허용한다. layer는 전체 경로 또는 GUID, object_type은 Rhino ObjectType 이름과 별칭(ClippingPlane·Block·Text)을 지원한다. group과 메타데이터의 키 존재 조건은 include·exclude 각각 1..64개다.
+    // 한쪽에 2개 이상이면 해당 mode any(하나 이상) 또는 all(모두)이 필수이며 1개일 때도 지정할 수 있다. exclude는 조건을 충족한 객체를 뺀다.
     // 기존 메타데이터 값 배열은 최대 16개 조건을 모두 검사한다. include·exclude의 값 비교는 각각 조건 하나를 받는다.
     filters?: {
       layer?: TermFilter; block?: TermFilter; material?: TermFilter; name?: TermFilter; object_type?: TermFilter;
@@ -1119,7 +1252,7 @@ declare const tools: {
   "/filters/anyOf/0/properties/object_type/anyOf/2": {"minItems": 1, "maxItems": 64},
   "/filters/anyOf/0/properties/object_type/anyOf/2/items": {"minLength": 1},
   "/filters/anyOf/0/properties/name_contains": {"maxLength": 256},
-  "/filters/anyOf/0/properties/group": {"minProperties": 1, "allOf": [{"if": {"properties": {"include": {"minItems": 2}}, "required": ["include"]}, "then": {"required": ["include_mode"]}, "else": {"not": {"required": ["include_mode"]}}}, {"if": {"properties": {"exclude": {"minItems": 2}}, "required": ["exclude"]}, "then": {"required": ["exclude_mode"]}, "else": {"not": {"required": ["exclude_mode"]}}}]},
+  "/filters/anyOf/0/properties/group": {"minProperties": 1, "allOf": [{"if": {"properties": {"include": {"minItems": 2}}, "required": ["include"]}, "then": {"required": ["include_mode"]}}, {"if": {"properties": {"exclude": {"minItems": 2}}, "required": ["exclude"]}, "then": {"required": ["exclude_mode"]}}]},
   "/filters/anyOf/0/properties/group/properties/include": {"minItems": 1, "maxItems": 64},
   "/filters/anyOf/0/properties/group/properties/include/items": {"minLength": 1},
   "/filters/anyOf/0/properties/group/properties/exclude": {"minItems": 1, "maxItems": 64},
@@ -1128,7 +1261,7 @@ declare const tools: {
   "/filters/anyOf/0/properties/user_text/anyOf/0/items/anyOf/0/properties/key": {"minLength": 1},
   "/filters/anyOf/0/properties/user_text/anyOf/0/items/anyOf/0/properties/any_of": {"minItems": 1, "maxItems": 64},
   "/filters/anyOf/0/properties/user_text/anyOf/0/items/anyOf/1/properties/key": {"minLength": 1},
-  "/filters/anyOf/0/properties/user_text/anyOf/1": {"minProperties": 1, "allOf": [{"if": {"properties": {"include": {"minItems": 2}}, "required": ["include"]}, "then": {"required": ["include_mode"]}, "else": {"not": {"required": ["include_mode"]}}}, {"if": {"properties": {"exclude": {"minItems": 2}}, "required": ["exclude"]}, "then": {"required": ["exclude_mode"]}, "else": {"not": {"required": ["exclude_mode"]}}}]},
+  "/filters/anyOf/0/properties/user_text/anyOf/1": {"minProperties": 1, "allOf": [{"if": {"properties": {"include": {"minItems": 2}}, "required": ["include"]}, "then": {"required": ["include_mode"]}}, {"if": {"properties": {"exclude": {"minItems": 2}}, "required": ["exclude"]}, "then": {"required": ["exclude_mode"]}}]},
   "/filters/anyOf/0/properties/user_text/anyOf/1/properties/include/anyOf/0/items/anyOf/0/properties/key": {"minLength": 1},
   "/filters/anyOf/0/properties/user_text/anyOf/1/properties/include/anyOf/0/items/anyOf/0/properties/any_of": {"minItems": 1, "maxItems": 64},
   "/filters/anyOf/0/properties/user_text/anyOf/1/properties/include/anyOf/0/items/anyOf/1/properties/key": {"minLength": 1},
@@ -1142,7 +1275,7 @@ declare const tools: {
   "/filters/anyOf/0/properties/user_dictionary/anyOf/0": {"maxItems": 16},
   "/filters/anyOf/0/properties/user_dictionary/anyOf/0/items/properties/key": {"minLength": 1},
   "/filters/anyOf/0/properties/user_dictionary/anyOf/0/items/properties/any_of": {"minItems": 1, "maxItems": 64},
-  "/filters/anyOf/0/properties/user_dictionary/anyOf/1": {"minProperties": 1, "allOf": [{"if": {"properties": {"include": {"minItems": 2}}, "required": ["include"]}, "then": {"required": ["include_mode"]}, "else": {"not": {"required": ["include_mode"]}}}, {"if": {"properties": {"exclude": {"minItems": 2}}, "required": ["exclude"]}, "then": {"required": ["exclude_mode"]}, "else": {"not": {"required": ["exclude_mode"]}}}]},
+  "/filters/anyOf/0/properties/user_dictionary/anyOf/1": {"minProperties": 1, "allOf": [{"if": {"properties": {"include": {"minItems": 2}}, "required": ["include"]}, "then": {"required": ["include_mode"]}}, {"if": {"properties": {"exclude": {"minItems": 2}}, "required": ["exclude"]}, "then": {"required": ["exclude_mode"]}}]},
   "/filters/anyOf/0/properties/user_dictionary/anyOf/1/properties/include/anyOf/0/items/properties/key": {"minLength": 1},
   "/filters/anyOf/0/properties/user_dictionary/anyOf/1/properties/include/anyOf/0/items/properties/any_of": {"minItems": 1, "maxItems": 64},
   "/filters/anyOf/0/properties/user_dictionary/anyOf/1/properties/include/anyOf/1": {"minItems": 1, "maxItems": 64},
@@ -1197,8 +1330,14 @@ declare const tools: {
     // 뷰포트 등 선택적으로 ID를 반환하는 항목에 적용
     include_ids?: boolean;
     // 기본값: document, named_views, layouts, layer_tree, display_modes. []이면 조회 항목 없음.
-    sections?: Array<"document" | "viewport" | "editor" | "viewports" | "named_views" | "layouts" | "layout_details" | "layer_tree" | "display_modes"> | null;
+    sections?: Array<"document" | "viewport" | "editor" | "viewports" | "named_views" | "layouts" | "layout_details" | "layer_tree" | "display_modes" | "clipping_planes"> | null;
   }): Promise<CallToolResult<{
+    clipping_planes?: Array<{
+      id?: string;
+      name?: string;
+      layer_path?: string;
+      clipped_viewport_ids?: string[];
+    }> | null;
     document?: {
       // 문서 길이 단위
       absolute_tolerance?: number | null;
@@ -1237,20 +1376,20 @@ declare const tools: {
 
 ### model_01-assign_material
 
-재료만 바꿀 때는 floor: [], structural_role: "preserve_existing"으로 객체마다 기존 층과 역할을 유지한다. 여러 재료를 나눠 처리할 때는 각 호출의 성공을 확인한 뒤 다음 묶음을 요청한다. 재료 ID를 기록하고 재료는 ByLayer, 지정 객체의 표시색은 ByMaterial로 설정한다. 직접 지정한 표시색도 교체한다. 블록 인스턴스의 실제 표시는 정의 멤버의 속성에 따라 달라진다. 출력색 설정은 유지되며 ByDisplay 출력은 새 표시색을 따른다. applied_guids는 처리 성공, changed_guids는 실제 변경 대상이다.
+재료만 바꿀 때는 `floor`와 `structural_role`을 생략(기본값 `floor: []`, `structural_role: "preserve_existing"`)해 객체마다 기존 층과 역할을 유지한다. 여러 재료를 나눠 처리할 때는 각 호출의 성공을 확인한 뒤 다음 묶음을 요청한다. 재료 ID를 기록하고 재료는 ByLayer, 지정 객체의 표시색은 ByMaterial로 설정한다. 직접 지정한 표시색도 교체한다. 블록 인스턴스의 실제 표시는 정의 멤버의 속성에 따라 달라진다. 출력색 설정은 유지되며 ByDisplay 출력은 새 표시색을 따른다. applied_guids는 처리 성공, changed_guids는 실제 변경 대상이다.
 
 ```ts
 declare const tools: {
   mcp__rhino__model_01_assign_material(args: {
     connection_id: string;
-    // 객체 속성 UserDictionary의 Floor. 문자열 또는 층 이름 배열을 기록. ""와 []는 기존 값을 보존하고 키가 없으면 빈 문자열을 기록.
-    floor: string | string[];
     // 현재 Rhino 객체 GUID
     guids: string[];
     // model_04-list_materials tool의 materials[].material_id
     material_id: string;
-    // "preserve_existing"은 객체별 기존 역할을 보존하고 키가 없을 때만 빈값을 기록한다. 다른 값은 모든 대상의 부재 역할(User Text)을 해당 값으로 변경한다.
-    structural_role: StructuralRole | "preserve_existing";
+    // 객체 속성 UserDictionary의 Floor. 문자열 또는 층 이름 배열을 기록. ""와 []는 기존 값을 보존하고 키가 없으면 빈 문자열을 기록. 생략 시 [].
+    floor?: string | string[];
+    // "preserve_existing"은 객체별 기존 역할을 보존하고 키가 없을 때만 빈값을 기록한다. 다른 값은 모든 대상의 부재 역할(User Text)을 해당 값으로 변경한다. · 기본값 "preserve_existing"
+    structural_role?: StructuralRole | "preserve_existing";
     // research_01-get_construction_guidance tool에 field_groups: ["rules"]를 요청하고 선택한 구법 행의 systems[].construction_detail(라이브러리 등록명)을 그대로 전달. 생략 시 기존 값을 유지하고 없는 키는 만들지 않음. ""는 빈값을 기록.
     construction_detail?: string;
     // research_01-get_construction_guidance tool에서 선택한 같은 행의 systems[].system_id(라이브러리 ID)를 전달. 기록된 ID로 같은 도구에서 역조회. 생략 시 기존 값을 유지하고 없는 키는 만들지 않음. ""는 빈값을 기록.
@@ -1278,6 +1417,14 @@ declare const tools: {
     warnings?: string[];
   }>>;
 };
+```
+
+**입력 제약**
+
+```json
+{
+  "/floor": {"default": []}
+}
 ```
 
 ### model_02-update_metadata
@@ -1314,6 +1461,7 @@ declare const tools: {
     missing_guids?: string[];
     error_code?: string;
     message?: string;
+    next_step_guide?: string;
     mutation_state?: string;
     result_error?: string;
   }>>;
@@ -1354,7 +1502,7 @@ declare const tools: {
   }): Promise<CallToolResult<{
     status?: "executed" | "error";
     // 적용을 확인한 객체 GUID.
-    excuted?: string[];
+    executed?: string[];
     error?: {
       message: string;
       items: Array<{
@@ -1888,16 +2036,16 @@ type StructuralOptions = {
   asset_loads?: boolean;
   // 기본 rigid. simple은 보 강축·가새 양축의 단부 휨을 해제하고 동축 부재·기둥의 연속성을 유지.
   // 곡선 User Text의 release(pinned, pinned_start, pinned_end, rigid)가 우선.
-  connections?: string;
+  connections?: AnalysisConnections;
   // 기본 en1990은 선택 프로필의 SLS·ULS 조합 적용. unfactored는 양쪽에 G + Q 사용.
-  design_basis?: string;
+  design_basis?: AnalysisDesignBasis;
   // analysis_01-list_design_codes tool의 프로필 ID. 기본 eurocode, off는 비계수 G + Q.
   design_code?: string;
   // 기본 auto는 native 프레임 해석 우선. 셸 검증 또는 셸 형상으로만 native 입력이 거절된 경우 Karamba 경로를 사용한다.
   // karamba는 api → template → rule_based 순. 실제 경로는 analysis_method와 warnings에서 확인.
-  engine?: string;
+  engine?: AnalysisEngine;
   // 강재 중공 단면 제작 방식. 기본 cold_formed는 좌굴 곡선 c, hot_finished는 a(S460은 a0).
-  fabrication?: string;
+  fabrication?: AnalysisFabrication;
   // true는 완전 고정, false는 회전이 자유로운 핀 지점. · 기본값 true
   fixed_supports?: boolean;
   // 바닥 구성층·마감의 추가 고정하중. 기본값 0.
@@ -1907,17 +2055,17 @@ type StructuralOptions = {
   floor_load_kn_m2?: number;
   // 전체 추가 하중. native는 자유 절점에 하향(-Z) 균등 분배. 기본 10, 바닥·자산 하중으로 충당 시 0.
   load_kn?: number;
-  // "Steel", "S355", "Concrete", "Wood", "Aluminium". · 기본값 "Steel"
-  material?: string;
+  // "Steel", "S235", "S355", "Concrete", "C30/37", "Wood", "Timber", "C24", "Aluminium", "Aluminum", "AlMgSi". · 기본값 "Steel"
+  material?: AnalysisMaterial;
   // 기본값 true
   self_weight?: boolean;
   // 여러 절점으로 분할한 부재의 처짐 검토용 전체 경간.
   span_m?: number | null;
   // 기본 auto는 초기 불완전성을 반영하고 alpha_cr < 10에서 2차 해석, ≤ 1이면 불안정.
   // off는 초기 불완전성을 생략하는 1차 해석.
-  stability?: string;
+  stability?: AnalysisStability;
   // 6.10 또는 6.10ab(부재별로 더 불리한 6.10a/b). 프로필 고정식이 우선하며 충돌 시 경고.
-  uls_combination?: string | null;
+  uls_combination?: AnalysisUlsCombination | null;
 };
 
 // 필수 항목 실패가 우선한다. 통과와 미검토가 함께 있으면 일부 통과다. 적용 제외는 집계에서 뺀다.
@@ -1940,7 +2088,7 @@ declare const tools: {
     // 네이티브 결과에 부재별 단면력·사용률·처짐과 지점 반력 포함.
     detail?: boolean;
     // beam(기본), truss, shell, frame, canopy, gridshell, membrane, highrise.
-    structure_type?: string;
+    structure_type?: AnalysisStructureType;
   }): Promise<CallToolResult<{
     assumptions?: string[];
     checks?: StructureReviewCheck[];
@@ -2014,7 +2162,7 @@ declare const tools: {
     beam_wall_mm?: number | null;
     clear?: boolean;
     // "displacement" 또는 "utilization". · 기본값 "displacement"
-    color_by?: string;
+    color_by?: AnalysisColorBy;
     // L/n의 n. 생략하면 설계기준 한계 사용.
     deflection_limit_ratio?: number | null;
     // 오버레이 대상 부재만 지정. 해석에는 `guids` 전체 사용.
@@ -2033,7 +2181,7 @@ declare const tools: {
     scale?: number | null;
     title?: string;
     // deflection은 처짐, buckling은 native 해석의 첫 ULS 조합에 대한 좌굴 모드와 alpha_cr을 표시한다. 저장 실행의 좌굴 표시에는 해당 조합의 기록된 alpha_cr이 필요하다.
-    view?: string;
+    view?: AnalysisView;
   }): Promise<CallToolResult<{
     analysis_method?: string;
     buckling?: { alpha_cr: number; combination?: string };
@@ -2117,7 +2265,7 @@ declare const tools: {
     // 조사 결과 막다른 복도가 없음을 확인했을 때 true. 양수 dead_end_m과 함께 지정할 수 없다. · 기본값 false
     no_dead_end?: boolean;
     // business, mercantile, assembly_unconcentrated, classroom, residential, storage. · 기본값 "business"
-    occupancy?: string;
+    occupancy?: EgressOccupancy;
     // 전체 구역 설치 기준. · 기본값 true
     sprinklered?: boolean;
     // 출구가 담당하는 층수. 기본 1. 2층 이상은 최소 2개 출구와 계단 폭 기준 적용.
@@ -2638,7 +2786,7 @@ declare const tools: {
 
 ### capture_02-inspection
 
-작업 화면을 유지하며 여러 시점과 객체 범위를 타일 PNG로 비교한다. 범위는 문서의 표시 상태 기준이며 픽셀 가시성은 이미지에서 확인한다.
+작업 화면을 유지하며 여러 시점과 객체 범위를 타일 PNG로 비교한다. 범위는 문서의 표시 상태 기준이며 픽셀 가시성은 이미지에서 확인한다. MCP `ImageContent`를 파일로 오프로드하는 클라이언트(`[Resource offloaded to ...]`)에서는 `image_file.path`(`output_path`) 또는 오프로드된 PNG 파일을 이미지 읽기 도구로 직접 열어 실제 픽셀을 확인한다.
 
 ```ts
 // inspect_03-get_document_context tool의 display_modes[].id
@@ -2740,9 +2888,9 @@ declare const tools: {
 
 ### capture_03-current_view
 
-현재 모델 뷰를 PNG로 캡처한다. `labels=true`를 켜면 화면 위 실제 가시 형상 표면에 번호 배지(#1..)와 GUID 매핑(`labels_legend`)을 함께 제공하는 GUID 태그 시각(vision) 캡처로 동작한다(활성 클리핑 평면·근평면·불투명 뷰 Z-Buffer 가림 반영, 전역 분산 배치). 대상을 지정하면 실제 선택과 카메라가 바뀌며 isolate와 display_mode도 작업 화면에 적용된다. 고정 크기는 width·height와 scale_percent=100을 함께 지정한다.
+현재 모델 뷰를 실제 뷰포트 종횡비 그대로 PNG로 캡처한다(왜곡 방지를 위해 임의 픽셀 크기 지정 대신 `scale_percent`로만 균일 배율 조정). `labels=true`를 켜면 화면 위 실제 가시 형상 표면에 번호 배지(#1..)와 GUID 매핑(`labels_legend`)을 함께 제공하는 GUID 태그 시각(vision) 캡처로 동작한다(활성 클리핑 평면·근평면·불투명 뷰 Z-Buffer 가림 반영, 전역 분산 배치). 대상을 지정하면 실제 선택과 카메라가 바뀌며 isolate와 display_mode도 작업 화면에 적용된다.
 
-현재 화면만 캡처하며 객체의 저장 공간을 확인하지 않는다. 응답의 status="executed"는 캡처 실행 성공만 뜻하므로 실제 이미지에서 가림·과도한 축소 여부를 확인한다. 활성 Detail을 포함한 Layout 탭은 지원하지 않는다.
+현재 화면만 캡처하며 객체의 저장 공간을 확인하지 않는다. 응답의 status="executed"는 캡처 실행 성공만 뜻하므로 실제 이미지에서 가림·과도한 축소 여부를 확인한다. `include_image=false`이거나 클라이언트가 MCP `ImageContent`를 오프로드(`[Resource offloaded to ...]`)하는 경우 반환된 `image_file.path`(`output_path`) 또는 오프로드된 PNG 파일을 이미지 읽기 도구로 직접 열어 실제 픽셀을 확인한다. 활성 Detail을 포함한 Layout 탭은 지원하지 않는다.
 
 ```ts
 type FocusCamera = {
@@ -2791,8 +2939,6 @@ declare const tools: {
     expected_model_path?: string;
     // 임시 폴더 대신 지정 파일명(.png)으로 저장할 때 지정.
     file_name?: string;
-    // 128..2048픽셀
-    height?: Integer | null;
     // true면 MCP ImageContent(base64)도 함께 반환. 기본 false(경로 반환 후 view_image 권장).
     include_image?: boolean;
     // 이미지 크기와 픽셀 기준 토큰 추정치 포함.
@@ -2812,8 +2958,6 @@ declare const tools: {
     // 기본 object. 다른 종류에는 target_ids 필요. block에는 배치 객체 ID, scene에는 Scene ID 사용.
     target_kind?: "object" | "group" | "block" | "holon" | "scene";
     display_mode?: DisplayModeId;
-    // 128..2048픽셀
-    width?: Integer | null;
   }): Promise<CallToolResult<{
     error_code?: string;
     // validate, select, isolate, verify_selection, zoom_selected, redraw 중 실패한 단계.
@@ -2859,18 +3003,16 @@ declare const tools: {
 ```json
 {
   "/depth": {"minimum": 1, "maximum": 8},
-  "/height": {"minimum": 128, "maximum": 2048},
   "/max_labels": {"minimum": 1, "maximum": 200},
-  "/scale_percent": {"minimum": 1, "maximum": 100},
-  "/width": {"minimum": 128, "maximum": 2048}
+  "/scale_percent": {"minimum": 1, "maximum": 100}
 }
 ```
 
 ### capture_04-defined_view
 
-Named View는 저장된 카메라로 캡처하며, `labels=true`를 켜면 가시 형상 표면에 번호 배지(#1..)와 GUID 매핑(`labels_legend`)을 함께 제공하는 GUID 태그 시각(vision) 캡처로 동작한다(근평면·활성 클리핑 평면·불투명 뷰 Z-Buffer 가림 반영, 전역 분산 배치). Layout은 용지와 Detail의 인쇄 설정을 사용하므로 픽셀 크기·표시 모드·Detail 레이블을 생략한다.
+Named View는 저장된 카메라의 실제 종횡비 그대로 캡처하며(왜곡 방지를 위해 `scale_percent`로만 균일 배율 조정), `labels=true`를 켜면 가시 형상 표면에 번호 배지(#1..)와 GUID 매핑(`labels_legend`)을 함께 제공하는 GUID 태그 시각(vision) 캡처로 동작한다(근평면·활성 클리핑 평면·불투명 뷰 Z-Buffer 가림 반영, 전역 분산 배치). Layout은 용지와 Detail의 인쇄 설정을 사용하므로 표시 모드·Detail 레이블을 생략한다.
 
-Layout은 현재 탭과 관계없이 명시한 시트를 캡처하며, 이미지가 개별 객체의 실제 저장 공간을 증명하지는 않는다. 출력 이미지에서 Detail이 비어 있거나 잘리지 않았는지 직접 확인한다.
+Layout은 현재 탭과 관계없이 명시한 시트를 캡처하며, 이미지가 개별 객체의 실제 저장 공간을 증명하지는 않는다. `include_image=false`이거나 클라이언트가 MCP `ImageContent`를 오프로드(`[Resource offloaded to ...]`)하는 경우 반환된 `image_file.path`(`output_path`) 또는 오프로드된 PNG 파일을 이미지 읽기 도구로 직접 열어 Detail이 비어 있거나 잘리지 않았는지 실제 픽셀을 확인한다.
 
 ```ts
 declare const tools: {
@@ -2886,8 +3028,6 @@ declare const tools: {
     expected_model_path?: string;
     // 임시 폴더 대신 지정 파일명(.png)으로 저장할 때 지정.
     file_name?: string;
-    // Named View 전용 128..2048픽셀. width와 scale_percent=100을 함께 지정.
-    height?: Integer | null;
     // true면 MCP ImageContent(base64)도 함께 반환. 기본 false(경로 반환 후 view_image 권장).
     include_image?: boolean;
     // 이미지 크기와 픽셀 기준 토큰 추정치 포함.
@@ -2900,8 +3040,6 @@ declare const tools: {
     save_mode?: "temp" | "save";
     // 1..100 범위의 상한. 전달 용량에 맞춰 더 작아질 수 있다. · 기본값 75
     scale_percent?: Integer;
-    // Named View 전용 128..2048픽셀
-    width?: Integer | null;
   }): Promise<CallToolResult<{
     error_code?: string;
     image_file?: CaptureFile;
@@ -2920,25 +3058,25 @@ declare const tools: {
 ```json
 {
   "/depth": {"minimum": 1, "maximum": 8},
-  "/height": {"minimum": 128, "maximum": 2048},
   "/max_labels": {"minimum": 1, "maximum": 200},
-  "/scale_percent": {"minimum": 1, "maximum": 100},
-  "/width": {"minimum": 128, "maximum": 2048}
+  "/scale_percent": {"minimum": 1, "maximum": 100}
 }
 ```
 
 ### capture_05-zoom_image
 
-이미 저장된 캡처 PNG나 `pdf_to_png`로 변환한 도면 이미지의 특정 구간을 Rhino 재캡처 없이 로컬에서 바로 잘라 확인한다. 강제 업스케일 없이 원본 픽셀을 유지하며, `regions`로 여러 부위를 1장 합본으로 묶어 볼 수도 있다.
+이미 저장된 캡처 PNG/JPG/WebP/BMP 또는 PDF 도면의 특정 구간을 Rhino 재캡처나 전체 페이지 PNG 변환 없이 로컬에서 바로 잘라 확인한다. PDF는 선택한 영역만 벡터 크롭 렌더링하며, 래스터 이미지는 강제 업스케일 없이 원본 픽셀을 유지한다. `regions`로 여러 부위를, `pages`로 여러 PDF 페이지를 1장 합본으로 묶어 볼 수도 있다. `include_image=false`이거나 클라이언트가 MCP `ImageContent`를 오프로드(`[Resource offloaded to ...]`)하는 경우 반환된 `image_file.path`(`output_path`) 또는 오프로드된 PNG 파일을 이미지 읽기 도구로 직접 열어 실제 픽셀을 확인한다.
 
 ```ts
 declare const tools: {
   mcp__rhino__capture_05_zoom_image(args: {
     connection_id: string;
-    // 프로젝트 루트 기준 상대 이미지 경로(PNG/JPG/WebP/BMP).
+    // 프로젝트 루트 기준 상대 이미지·도면 경로(PNG/JPG/WebP/BMP/PDF).
     image_path: string;
     // 정규화 크롭 좌표 `[x0, y0, x1, y1]` (0.0..1.0, `x0 < x1`, `y0 < y1`). `region`·`regions`와 동시 지정 불가.
     crop_box?: [number, number, number, number] | null;
+    // PDF 렌더링 해상도(72..600). PDF가 아니면 지정 불가. 생략·null이면 단일 전체=150, 확대 크롭=300, `pages` 다중 썸네일=120.
+    dpi?: Integer | null;
     // 임시 폴더 대신 지정 파일명(.png)으로 저장할 때 지정.
     file_name?: string;
     // `true`면 A1~D4 4x4 좌표 격자를 겹쳐 표시해 다음 크롭 좌표를 쉽게 정할 수 있다. · 기본값 false
@@ -2947,27 +3085,39 @@ declare const tools: {
     include_image?: boolean;
     // 반환 PNG의 최대 가로·세로 픽셀(256..2048). · 기본값 1280
     max_dimension?: Integer;
+    // 확인할 1-based PDF 페이지 번호(1 이상). PDF가 아니면 지정 불가. `pages`와 동시 지정 불가. 생략·null이면 PDF 기본값 1.
+    page?: Integer | null;
+    // 1..16개 PDF 페이지 썸네일을 1장 합본으로 패킹(`page`·`crop_box`·`region`·`regions`와 동시 지정 불가).
+    pages?: Integer[] | null;
     // 미리 정해진 영역 프리셋. `crop_box`·`regions`와 동시 지정 불가. 모두 생략하면 `"full"`.
-    region?: "full" | "top_left" | "top_right" | "bottom_left" | "bottom_right" | "center" | null;
-    // 1..9개 영역을 1장 합본으로 패킹. 각 항목은 crop_box 또는 region과 선택적 label 지정.
-    regions?: Array<Record<string, unknown>> | null;
+    region?: RegionPreset | null;
+    // 1..9개 영역을 1장 합본으로 패킹. 각 항목은 crop_box 또는 region(상호 배타)과 선택적 label 지정.
+    regions?: CaptureZoomRegion[] | null;
     // temp(기본·단순 확인용) 또는 save(중간·최종 결과물을 Plan captures/에 보관).
     save_mode?: "temp" | "save";
   }): Promise<CallToolResult<{
     status: "executed" | "error";
     crop_pixels?: [Integer, Integer, Integer, Integer];
+    effective_dpi?: number;
+    elapsed_ms?: Integer;
     error_code?: string;
     grid_overlay?: boolean;
     image_file?: CaptureFile;
     message?: string;
     normalized_box?: [number, number, number, number];
     output_size?: [Integer, Integer];
+    page?: Integer;
+    page_count?: Integer;
+    pages?: Integer[];
+    render_dpi?: Integer;
     source_path?: string;
     source_size?: [Integer, Integer];
     tiles?: Array<{
       index: Integer;
+      page?: Integer;
       label: string;
       crop_pixels: [Integer, Integer, Integer, Integer];
+      effective_dpi?: number;
       normalized_box: [number, number, number, number];
       tile_size: [Integer, Integer];
     }>;
@@ -2980,7 +3130,12 @@ declare const tools: {
 ```json
 {
   "/crop_box": {"minItems": 4, "maxItems": 4},
-  "/max_dimension": {"minimum": 256, "maximum": 2048}
+  "/dpi": {"minimum": 72, "maximum": 600},
+  "/max_dimension": {"minimum": 256, "maximum": 2048},
+  "/page": {"minimum": 1},
+  "/regions/anyOf/0": {"minItems": 1, "maxItems": 9},
+  "/regions/anyOf/0/items/anyOf/0/properties/label": {"maxLength": 64},
+  "/regions/anyOf/0/items/anyOf/1/properties/label": {"maxLength": 64}
 }
 ```
 
@@ -2988,7 +3143,7 @@ declare const tools: {
 
 ### view_01-manipulate
 
-활성 원근 모델 뷰를 회전하거나 확대한다. rotate에는 mode와 0이 아닌 yaw_deg 또는 pitch_deg를, zoom에는 양수 factor를 사용한다. 결과는 capture_03-current_view tool에 대상 없이 호출해 확인한다.
+활성 원근 모델 뷰를 조작하거나 저장된 원근 Named View로 복원한다. `rotate`는 mode와 0이 아닌 yaw_deg/pitch_deg, `zoom`은 양수 factor, `set_camera`는 절대 camera_location/camera_target(선택 camera_up, lens_mm), `move`는 수평 기준 forward/right 및 Z축 up 상대 이동, `restore_named_view`는 named_view 이름 또는 GUID를 사용한다. 결과는 capture_03-current_view tool에 대상 없이 호출해 확인한다.
 
 조작하는 것은 현재 뷰이며, 객체가 속한 ModelSpace 또는 Layout의 PageSpace는 바뀌지 않는다.
 
@@ -3016,8 +3171,46 @@ declare const tools: {
     expected_model_path?: string;
     // 주면 현재 활성 뷰포트 ID와 일치해야 한다.
     expected_viewport_id?: string;
+  } | {
+    connection_id: string;
+    // 절대 카메라 위치 [x, y, z] (문서 단위).
+    camera_location: [number, number, number];
+    // 절대 카메라 타깃 [x, y, z] (문서 단위).
+    camera_target: [number, number, number];
+    operation: "set_camera";
+    // 선택적 카메라 상향 벡터 [x, y, z] (기본 [0, 0, 1]).
+    camera_up?: [number, number, number];
+    // 주면 현재 문서의 모델 경로와 일치해야 한다.
+    expected_model_path?: string;
+    // 주면 현재 활성 뷰포트 ID와 일치해야 한다.
+    expected_viewport_id?: string;
+    // 선택적 35mm 환산 렌즈 초점거리(mm, 양수).
+    lens_mm?: number;
+  } | {
+    connection_id: string;
+    operation: "move";
+    // 주면 현재 문서의 모델 경로와 일치해야 한다.
+    expected_model_path?: string;
+    // 주면 현재 활성 뷰포트 ID와 일치해야 한다.
+    expected_viewport_id?: string;
+    // 시선 수평 투영 방향 이동 거리(문서 단위, 기본 0).
+    forward?: number;
+    // 수평 우측 이동 거리(문서 단위, 기본 0).
+    right?: number;
+    // 수직(+Z) 이동 거리(문서 단위, 기본 0).
+    up?: number;
+  } | {
+    connection_id: string;
+    // 복원할 원근 Named View의 이름 또는 GUID.
+    named_view: string;
+    operation: "restore_named_view";
+    // 주면 현재 문서의 모델 경로와 일치해야 한다.
+    expected_model_path?: string;
+    // 주면 현재 활성 뷰포트 ID와 일치해야 한다.
+    expected_viewport_id?: string;
   }>): Promise<CallToolResult<{
     status: "executed" | "error";
+    aspect_ratio?: number | null;
     camera_location?: [number, number, number];
     camera_target?: [number, number, number];
     error_code?: string;
@@ -3025,6 +3218,8 @@ declare const tools: {
     mutation_applied?: boolean | null;
     requires_reconciliation?: boolean;
     viewport_id?: string;
+    viewport_size?: [Integer, Integer];
+    warnings?: string[];
   }>>;
 };
 ```
@@ -3033,7 +3228,8 @@ declare const tools: {
 
 ```json
 {
-  "/factor": {"exclusiveMinimum": 0}
+  "/factor": {"exclusiveMinimum": 0},
+  "/lens_mm": {"exclusiveMinimum": 0}
 }
 ```
 
@@ -3053,11 +3249,14 @@ declare const tools: {
     delete?: boolean;
     // 저장할 모델 뷰포트 GUID. 생략 시 활성 모델 뷰포트를 사용하며 delete=true일 때는 지정 불가.
     viewport_id?: string;
+    // 선택적 목표 화면비(width/height, 0.5~2.5). 패널로 뷰포트가 좁아진 상태에서도 정상 비율 Named View로 저장할 때 지정(예: A4 가로 1.414, 1.5, 1.778). delete=true일 때는 지정 불가.
+    aspect_ratio?: number | null;
     // 주면 현재 문서의 모델 경로와 일치해야 한다.
     expected_model_path?: string;
   }): Promise<CallToolResult<{
     status: "executed" | "error";
     action?: "created" | "updated" | "deleted";
+    aspect_ratio?: number;
     deleted?: boolean;
     error_code?: string;
     message?: string;
@@ -3066,7 +3265,9 @@ declare const tools: {
     name?: string;
     overwritten?: boolean;
     requires_reconciliation?: boolean;
+    source_viewport_size?: [Integer, Integer];
     viewport_id?: string;
+    viewport_size?: [Integer, Integer];
   }>>;
 };
 ```
@@ -3075,7 +3276,8 @@ declare const tools: {
 
 ```json
 {
-  "/name": {"minLength": 1, "maxLength": 120}
+  "/name": {"minLength": 1, "maxLength": 120},
+  "/aspect_ratio": {"minimum": 0.5, "maximum": 2.5}
 }
 ```
 
@@ -3345,7 +3547,7 @@ type PlanSectionSources = {
 declare const tools: {
   mcp__rhino__drawing_06_generate_plan_section(args: {
     connection_id: string;
-    // 절단 위치를 지정하는 클리핑 평면 GUID. 최소 1개, 중복은 한 번만 처리.
+    // 절단 위치를 지정하는 클리핑 평면 Rhino 객체 UUID(최소 1개, 중복은 한 번만 처리). inspect_03-get_document_context tool(sections=["clipping_planes"]) 또는 inspect_02-get_objects tool(filters={"object_type": "ClippingPlane"})로 조회한다.
     clipping_ids: string[];
   } & (
     | { operation: "Create"; points?: Record<string, DrawingPoint> } & PlanSectionStyle & PlanSectionSources
@@ -3354,6 +3556,7 @@ declare const tools: {
   )): Promise<CallToolResult<{
     error_code?: string;
     message?: string;
+    next_step_guide?: string;
     mutation_state?: string;
     requires_reconciliation?: boolean;
     completed?: Integer;
@@ -3404,7 +3607,7 @@ declare const tools: {
 
 ### drawing_07-export_layouts_pdf
 
-현재 문서의 Layout(RhinoPageView)을 탭 순서 또는 지정한 목록으로 일괄 PDF로 내보낸다. 각 페이지의 용지 크기(mm)·방향·Detail 수와 빈 Detail 경고를 함께 반환한다.
+현재 문서의 Layout(RhinoPageView)을 탭 순서 또는 지정한 목록으로 일괄 PDF로 내보낸다(기본 전체 시트 래스터 출력 `raster_mode=true`, 300 dpi). 각 페이지의 용지 크기(mm)·방향·Detail 수와 빈 Detail 경고를 함께 반환한다.
 
 ```ts
 declare const tools: {
@@ -3416,6 +3619,8 @@ declare const tools: {
     layout_names?: string[] | null;
     // 내보낼 Layout MainViewport GUID 목록(layout_names와 동시 지정 불가).
     layout_ids?: string[] | null;
+    // true이면 전체 페이지를 래스터(300 dpi)로 출력(기본값 true). false이면 벡터 출력(음영 Detail은 Rhino가 자동 래스터화).
+    raster_mode?: boolean;
     // 주면 현재 문서의 모델 경로와 일치해야 한다.
     expected_model_path?: string;
   }): Promise<CallToolResult<{
@@ -3433,8 +3638,10 @@ declare const tools: {
       orientation?: "landscape" | "portrait";
       width_mm?: number;
     }>;
+    raster_mode?: boolean;
     sha256?: string;
     status?: "executed" | "error";
+    warnings?: string[];
   }>>;
 };
 ```
@@ -3504,7 +3711,7 @@ declare const tools: {
     layout_name?: string;
     // update 시 새 Layout 이름.
     new_name?: string;
-    // ISO 용지 규격 프리셋. width_mm/height_mm와 동시에 지정할 수 없다.
+    // ISO 용지 규격 프리셋(생략 시 기본 A4). width_mm/height_mm와 동시에 지정할 수 없다.
     paper_preset?: "A4" | "A3" | "A2" | "A1" | "A0" | null;
     // 용지 방향.
     orientation?: "landscape" | "portrait" | null;
@@ -3523,6 +3730,7 @@ declare const tools: {
     orientation?: "landscape" | "portrait";
     error_code?: string;
     message?: string;
+    next_step_guide?: string;
     mutation_state?: string;
   }>>;
 };
@@ -3530,7 +3738,7 @@ declare const tools: {
 
 ### drawing_10-manage_detail
 
-Layout 위의 Detail 뷰포트를 생성·수정·삭제한다. 용지 경계(mm)·축척·Named View·표시 모드·클리핑 평면·잠금 상태를 Rhino Undo 기록 안에서 적용하고 갱신된 Detail 메타데이터를 반환한다.
+Layout 위의 Detail 뷰포트를 생성·수정·삭제한다. 용지 경계(mm)·축척·Named View·표시 모드·클리핑 평면·잠금 상태를 Rhino Undo 기록 안에서 적용하고 갱신된 Detail 메타데이터를 반환한다. `create`에서 `clipping_plane_ids`가 비어 있지 않고 `display_mode`를 생략하면 비-PlanSection 클리핑/3D 뷰용 `AGENT_Section`을 자동 적용한다(PlanSection 2D 도면은 Recipe의 `ALMOND Drawing` 등을 지정).
 
 ```ts
 declare const tools: {
@@ -3548,7 +3756,7 @@ declare const tools: {
     scale?: number | null;
     // 적용할 Named View 이름 또는 ID.
     named_view?: string;
-    // 적용할 표시 모드 이름 또는 ID.
+    // 적용할 표시 모드 이름 또는 ID. PlanSection 2D는 Recipe 모드(`ALMOND Drawing`), 비-PlanSection 클리핑/3D는 `AGENT_Section` 권장(`create`에서 `clipping_plane_ids` 지정 시 기본 자동 적용).
     display_mode?: string;
     // Detail에 적용할 클리핑 평면 GUID 목록. []이면 Detail의 모든 클리핑을 해제.
     clipping_plane_ids?: string[] | null;
@@ -3558,6 +3766,7 @@ declare const tools: {
     expected_model_path?: string;
   }): Promise<CallToolResult<{
     status?: "executed" | "error";
+    default_display_mode_applied?: string;
     layout_id?: string;
     layout_name?: string;
     detail_id?: string;
@@ -3571,6 +3780,7 @@ declare const tools: {
     camera_direction?: [number, number, number] | null;
     error_code?: string;
     message?: string;
+    next_step_guide?: string;
     mutation_state?: string;
     warnings?: string[];
   }>>;

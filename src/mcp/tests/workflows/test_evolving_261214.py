@@ -1,5 +1,5 @@
 """Unit tests for Dec 14 evolving + Phase 3 improvements:
-zoom_image, layout_not_supported, 3-mode set_working, hierarchical plan_id/Version_NN folders,
+zoom_image, layout_not_supported, 3-mode set_working, hierarchical plan_id/NN folders,
 migrate_plan_folders, dashboard parent/child tree, and new policy guides.
 """
 from __future__ import annotations
@@ -75,6 +75,72 @@ def test_capture_05_zoom_image_crop_grid_and_guards(tmp_path, monkeypatch, call_
     bad_escape, err_escape = call_tool(server, "capture_05-zoom_image", image_path="../outside.png")
     assert bad_escape.is_error and err_escape["error_code"] == "invalid_path"
 
+    # LA grayscale+alpha PNG (as produced by pdf_to_png) must composite onto white, not black.
+    la_img = PillowImage.new("LA", (120, 80), (0, 0))
+    for x in range(20, 40):
+        for y in range(20, 40):
+            la_img.putpixel((x, y), (0, 255))
+    la_img.save(tmp_path / "linework.png", format="PNG")
+    la_reply, la_meta = call_tool(server, "capture_05-zoom_image", image_path="linework.png")
+    assert not la_reply.is_error, la_meta
+    with PillowImage.open(tmp_path / la_meta["image_file"]["path"]) as flat_img:
+        assert flat_img.getpixel((5, 5)) == (255, 255, 255)
+        assert flat_img.getpixel((25, 25)) == (0, 0, 0)
+
+    bad_raster_pdf_opt, err_rpo = call_tool(server, "capture_05-zoom_image", image_path="sheet.png", page=1)
+    assert bad_raster_pdf_opt.is_error and err_rpo["error_code"] == "invalid_arguments"
+
+    # Direct PDF vector-clip inspection (overview + single crop + multi-region sheet).
+    pdf_p1 = PillowImage.new("RGB", (400, 300), (255, 255, 255))
+    pdf_p2 = PillowImage.new("RGB", (400, 300), (255, 255, 255))
+    for x in range(100):
+        for y in range(100):
+            pdf_p2.putpixel((x, y), (200, 20, 20))
+    pdf_p1.save(tmp_path / "sheets.pdf", format="PDF", resolution=72.0, save_all=True, append_images=[pdf_p2])
+
+    pdf_reply, pdf_meta = call_tool(
+        server, "capture_05-zoom_image", image_path="sheets.pdf", page=2, dpi=288,
+        crop_box=[0.0, 0.0, 0.25, 0.34], grid_overlay=True,
+    )
+    assert not pdf_reply.is_error, pdf_meta
+    assert pdf_meta["page"] == 2 and pdf_meta["page_count"] == 2
+    assert pdf_meta["effective_dpi"] == 288.0
+    assert pdf_meta["source_size"] == [1600, 1200]
+    with PillowImage.open(tmp_path / pdf_meta["image_file"]["path"]) as pdf_crop_img:
+        assert pdf_crop_img.size == tuple(pdf_meta["output_size"])
+        r, g, b = pdf_crop_img.getpixel((60, 60))
+        assert r > 150 and g < 60
+
+    pdf_sheet_reply, pdf_sheet_meta = call_tool(
+        server, "capture_05-zoom_image", image_path="sheets.pdf", page=2, dpi=300,
+        regions=[{"crop_box": [0.0, 0.0, 0.25, 0.34], "label": "joint"}, {"region": "bottom_right", "label": "clear"}],
+    )
+    assert not pdf_sheet_reply.is_error, pdf_sheet_meta
+    assert [t["label"] for t in pdf_sheet_meta["tiles"]] == ["#1 joint", "#2 clear"]
+    assert all(t["effective_dpi"] > 0 for t in pdf_sheet_meta["tiles"])
+
+    bad_page, err_page = call_tool(server, "capture_05-zoom_image", image_path="sheets.pdf", page=3)
+    assert bad_page.is_error and err_page["error_code"] == "invalid_arguments"
+
+    # Overview PDF defaults to 150 dpi, zoom defaults to 300 dpi, and multi-page thumbnail grid renders cleanly.
+    pdf_overview, ov_meta = call_tool(server, "capture_05-zoom_image", image_path="sheets.pdf", page=1)
+    assert not pdf_overview.is_error, ov_meta
+    assert ov_meta["render_dpi"] == 150
+    assert isinstance(ov_meta["elapsed_ms"], int) and ov_meta["elapsed_ms"] >= 0
+
+    pdf_zoom_default, zd_meta = call_tool(server, "capture_05-zoom_image", image_path="sheets.pdf", page=2, region="top_left")
+    assert not pdf_zoom_default.is_error, zd_meta
+    assert zd_meta["render_dpi"] == 300
+
+    pdf_pages, pages_meta = call_tool(server, "capture_05-zoom_image", image_path="sheets.pdf", pages=[1, 2])
+    assert not pdf_pages.is_error, pages_meta
+    assert pages_meta["pages"] == [1, 2] and pages_meta["page_count"] == 2
+    assert pages_meta["render_dpi"] == 120
+    assert [t["label"] for t in pages_meta["tiles"]] == ["P1", "P2"]
+
+    bad_both_pages, err_bp = call_tool(server, "capture_05-zoom_image", image_path="sheets.pdf", page=1, pages=[1, 2])
+    assert bad_both_pages.is_error and err_bp["error_code"] == "invalid_arguments"
+
 
 def test_capture_02_layout_not_supported_includes_available_model_views(tmp_path, monkeypatch, call_tool):
     model = tmp_path / "model.3dm"
@@ -137,16 +203,16 @@ def test_plan_03_three_modes_hierarchical_folders_and_version_guard(tmp_path, ca
     _, bad_name = call_tool(server, "plan_03-set_working", plan_id=pid, mode="start", artifact_name="v01")
     assert bad_name["status"] == "error"
 
-    # Default hierarchical plan_id / Version_01 folders.
+    # Default hierarchical plan_id / 01 folders.
     _, p_started = call_tool(server, "plan_03-set_working", plan_id=pid, mode="start")
     assert p_started["status"] == "executed" and p_started["working"] is True
     assert p_started["plan_status"] == "running"
     assert p_started["plan_artifact_dir"] == f".almond/produced/{pid}"
-    assert p_started["artifact_dir"] == f".almond/produced/{pid}/Version_01"
+    assert p_started["artifact_dir"] == f".almond/produced/{pid}/01"
 
     _, c_started = call_tool(server, "plan_03-set_working", plan_id=cid, mode="start")
     assert c_started["plan_artifact_dir"] == f".almond/produced/{pid}/{cid}"
-    assert c_started["artifact_dir"] == f".almond/produced/{pid}/{cid}/Version_01"
+    assert c_started["artifact_dir"] == f".almond/produced/{pid}/{cid}/01"
 
     # next_version seals Version 1 (including feedback) and opens Version 2 with clean feedback.
     _, v2 = call_tool(
@@ -156,7 +222,7 @@ def test_plan_03_three_modes_hierarchical_folders_and_version_guard(tmp_path, ca
         mode="next_version",
         takeaways="1F vestibule expanded with clear side bench.",
         design_rationale="Avoid blocking first stair tread.",
-        output_refs=[f"file: .almond/produced/{pid}/{cid}/Version_01/review.pdf", "저층부.3dm"],
+        output_refs=[f"file: .almond/produced/{pid}/{cid}/01/review.pdf", "저층부.3dm"],
         feedback="Remove inner glass box and widen matte zone.",
         grounding="Version 1 built vestibule; user requested removing inner glass box.",
     )
@@ -165,20 +231,31 @@ def test_plan_03_three_modes_hierarchical_folders_and_version_guard(tmp_path, ca
     assert v2["version_no"] == 2
     assert v2["feedback"] == ""
     assert v2["grounding"].startswith("Version 1 built vestibule")
-    assert v2["artifact_dir"] == f".almond/produced/{pid}/{cid}/Version_02"
+    assert v2["artifact_dir"] == f".almond/produced/{pid}/{cid}/02"
     assert v2["warnings"] and ".3dm" in v2["warnings"][0]
 
     v1_saved = store.get_plan(cid, version_no=1)
     assert v1_saved["takeaways"].startswith("1F vestibule")
     assert v1_saved["feedback"] == "Remove inner glass box and widen matte zone."
 
-    # complete seals final Version and returns cleanup guidance.
+    # complete gates on missing completed_summary first, then completes cleanly when confirmed.
+    _, pending = call_tool(
+        server,
+        "plan_03-set_working",
+        plan_id=cid,
+        mode="complete",
+        output_refs=[f"file: .almond/produced/{pid}/{cid}/02/final.pdf"],
+    )
+    assert pending["status"] == "cleanup_pending" and pending["working"] is True
     _, done = call_tool(
         server,
         "plan_03-set_working",
         plan_id=cid,
         mode="complete",
-        output_refs=[f"file: .almond/produced/{pid}/{cid}/Version_02/final.pdf"],
+        completed_summary="1F 현관 확장 및 도면 PDF 확정",
+        cleanup_confirmed=True,
+        cleanup_note="임시 스터디 없음",
+        output_refs=[f"file: .almond/produced/{pid}/{cid}/02/final.pdf"],
     )
     assert done["status"] == "executed"
     assert done["plan_status"] == "completed"
@@ -233,18 +310,18 @@ def test_migrate_plan_folders_moves_files_and_syncs_refs(tmp_path):
     result = migrate_project_plans(tmp_path, drop_legacy_revisions=True)
     assert result["dropped_plan_revisions"] is True
     assert result["moved_version_folders"] == 3
-    assert (tmp_path / f".almond/produced/{p1}/Version_01/root.pdf").read_bytes() == b"root-v1"
+    assert (tmp_path / f".almond/produced/{p1}/01/root.pdf").read_bytes() == b"root-v1"
     assert (tmp_path / f".almond/produced/{p1}/00_shared/note.txt").read_bytes() == b"shared-note"
-    assert (tmp_path / f".almond/produced/{p1}/{child}/Version_01/c1.pdf").read_bytes() == b"child-v1"
-    assert (tmp_path / f".almond/produced/{p1}/{child}/Version_02/c2.pdf").read_bytes() == b"child-v2"
+    assert (tmp_path / f".almond/produced/{p1}/{child}/01/c1.pdf").read_bytes() == b"child-v1"
+    assert (tmp_path / f".almond/produced/{p1}/{child}/02/c2.pdf").read_bytes() == b"child-v2"
 
     c1 = store.get_plan(child, version_no=1)
     c2 = store.get_plan(child, version_no=2)
-    assert c1["artifact_dir"] == f".almond/produced/{p1}/{child}/Version_01"
-    assert c1["output_refs"] == [f"file: .almond/produced/{p1}/{child}/Version_01/c1.pdf", "named view: Entry"]
-    assert c1["artifact_refs"] == [f".almond/produced/{p1}/{child}/Version_01/c1.pdf"]
-    assert c2["input_refs"] == [f"file: .almond/produced/{p1}/Version_01/root.pdf"]
-    assert c2["output_refs"] == [f"file: .almond/produced/{p1}/{child}/Version_02/c2.pdf"]
+    assert c1["artifact_dir"] == f".almond/produced/{p1}/{child}/01"
+    assert c1["output_refs"] == [f"file: .almond/produced/{p1}/{child}/01/c1.pdf", "named view: Entry"]
+    assert c1["artifact_refs"] == [f".almond/produced/{p1}/{child}/01/c1.pdf"]
+    assert c2["input_refs"] == [f"file: .almond/produced/{p1}/01/root.pdf"]
+    assert c2["output_refs"] == [f"file: .almond/produced/{p1}/{child}/02/c2.pdf"]
 
 
 def test_dashboard_plan_outline_includes_children_and_versions(tmp_path):
@@ -269,12 +346,16 @@ def test_dashboard_plan_outline_includes_children_and_versions(tmp_path):
 def test_new_guides_registered_in_policy(call_tool):
     server = FastMCP("Policy guides")
     context_policy.register(server, SimpleNamespace())
-    for selector, name in (
-        ("framework", "glossary"),
-        ("workflow", "db_metadata_align"),
-        ("workflow", "document_align"),
-    ):
-        reply, data = call_tool(server, "context_01-get_policy", **{selector: name})
+    expected = {"basic", "metadata", "about-rhino", "script_preset", "rhinocode"}
+    reply, basic = call_tool(server, "context_01-get_policy")
+    assert not reply.is_error, basic
+    assert basic["selected_policy"] == "basic"
+    assert set(basic["available_policies"]) == expected
+    for name in ("about-rhino", "script_preset", "rhinocode"):
+        reply, data = call_tool(server, "context_01-get_policy", policy=name)
         assert not reply.is_error, data
-        assert data["selected_guide"] == {selector: name}
+        assert data["selected_policy"] == name
         assert len(data["text"].strip()) > 50
+    for retired in ({"framework": "glossary"}, {"workflow": "db_metadata_align"}, {"policy": "rhino_scripting"}):
+        reply, err = call_tool(server, "context_01-get_policy", **retired)
+        assert reply.is_error and err["error_code"] == "invalid_arguments"

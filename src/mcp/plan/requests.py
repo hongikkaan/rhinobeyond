@@ -12,7 +12,7 @@ PLAN_INPUT_REFS_DESCRIPTION = (
 )
 PLAN_OUTPUT_REFS_DESCRIPTION = (
     '이번 Plan 버전에서 만들어 제출한 구체적 설계 산출물 배열(전체 교체). '
-    '예: `file: .almond/produced/plan_xxx/Version_01/review.pdf`, `layout: 1F_PLAN`, `named view: Entry_Iso`. '
+    '예: `file: .almond/produced/<file_id>/plan_xxx/01/review.pdf`, `layout: 1F_PLAN`, `named view: Entry_Iso`. '
     '작업 중인 `.3dm` 프로젝트 모델 파일은 여기에 넣지 말고 `file_name`에 등록한다. '
     '생략·`null`은 유지, `[]`는 비운다.'
 )
@@ -97,7 +97,7 @@ class UpdatePhase(PlanningRequest):
     target: Literal['phase']
     phase_id: str = Field(
         ...,
-        description='plan_08-list tool의 `request.target="phase"` 결과에 있는 `phases[].phase_id` 또는 plan_05-get tool의 phase_id.',
+        description='plan_08-list tool의 `target="phase"` 결과에 있는 `phases[].phase_id` 또는 plan_05-get tool의 phase_id.',
     )
     name: str | None = Field(None, description='빈 이름은 거부.')
     description: str | None = Field(None, description='빈 문자열은 설명 삭제.')
@@ -112,7 +112,7 @@ class UpdatePlan(PlanningRequest):
     target: Literal['plan']
     plan_id: str = Field(
         ...,
-        description='plan_08-list tool의 request.target=plan 응답에 있는 plans[].plan_id 또는 plan_05-get tool의 plan_id',
+        description='plan_08-list tool의 target="plan" 응답에 있는 plans[].plan_id 또는 plan_05-get tool의 plan_id',
     )
     title: str | None = Field(None, description='빈 제목은 거부.')
     grounding: str | None = Field(None, description='현재 대상 공간·장면·도면의 현황과 출발 기준(직전 버전에서 이어받은 상태·검증된 사실). 빈 문자열은 내용 삭제.')
@@ -122,12 +122,16 @@ class UpdatePlan(PlanningRequest):
     )
     takeaways: str | None = Field(None, description='작업 로그(`~했다`)가 아니라, `grounding`에서 출발해 이번 버전에서 발전·구축된 설계안의 공간·구축·동선 변화와 확인된 결과. 빈 문자열은 내용 삭제.')
     design_rationale: str | None = Field(None, description='`takeaways`에 담긴 설계 발전을 이끈 발상·문제의식·트레이드오프 판단 근거. 빈 문자열은 내용 삭제.')
+    completed_summary: str | None = Field(
+        None,
+        description='Plan 완료 시(또는 완료된 Plan 보완 시) 최종 설계 결정·수행 작업·산출물·결론 요약. 버전 반복 중에는 비워 두고, 빈 문자열은 내용 삭제.',
+    )
     input_refs: list[str] | None = Field(None, description=PLAN_INPUT_REFS_DESCRIPTION)
     output_refs: list[str] | None = Field(None, description=PLAN_OUTPUT_REFS_DESCRIPTION)
     artifact_refs: list[str] | None = None
     feedback: str | None = Field(None, description='이번 버전의 `output_refs`에 대한 사용자 피드백·스케치·지적. 비어 있으면 진행 중, 채워지면 다음 버전 `grounding`으로 이어지는 연결 고리. 빈 문자열은 내용 삭제.')
     status: Literal['pending', 'running', 'paused', 'completed', 'failed', 'blocked'] | None = Field(
-        None, description='`completed`는 사용자의 완료 결정 후 지정.'
+        None, description="`completed`는 이 도구에서 차단됩니다. plan_03-set_working tool(mode='complete')를 사용하세요."
     )
     phase_id: str | None = Field(None, description='빈 문자열은 Phase 소속 해제.')
     file_name: list[str] | None = Field(

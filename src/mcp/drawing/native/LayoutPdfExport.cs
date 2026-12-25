@@ -19,11 +19,21 @@ namespace RhinoAlmondBridge
         public static JObject Handle(RhinoDoc doc, JObject request)
         {
             string tempPath = null;
+            RhinoView previousView = null;
             try
             {
                 if (request == null)
                     throw new ArgumentException("A layout PDF export request is required.");
                 ObjectObservation.ValidateDocument(doc, request);
+
+                bool rasterMode = true;
+                var rasterToken = request["raster_mode"];
+                if (rasterToken != null && rasterToken.Type != JTokenType.Null)
+                {
+                    if (rasterToken.Type != JTokenType.Boolean)
+                        throw new ArgumentException("raster_mode must be a boolean.");
+                    rasterMode = (bool)rasterToken;
+                }
 
                 string rawOutput = (string)request["output_path"];
                 if (string.IsNullOrWhiteSpace(rawOutput) || !Path.IsPathRooted(rawOutput))
@@ -67,18 +77,23 @@ namespace RhinoAlmondBridge
                     ? 1.0
                     : RhinoMath.UnitScale(doc.PageUnitSystem, UnitSystem.Millimeters);
 
-                var visibleModels = BuildVisibleModelBoxes(doc);
+                var visibleModels = BuildVisibleModelBoxes(doc, out bool visibleModelsTruncated);
                 var pagesMetadata = new JArray();
 
                 var pdf = FilePdf.Create();
                 if (pdf == null)
                     throw new InvalidOperationException("Rhino FilePdf exporter could not be initialized.");
 
+                previousView = doc.Views.ActiveView;
                 foreach (var page in targetPages)
                 {
                     double widthMm = Math.Round(page.PageWidth * toMm, 3);
                     double heightMm = Math.Round(page.PageHeight * toMm, 3);
                     string orientation = widthMm >= heightMm ? "landscape" : "portrait";
+
+                    doc.Views.ActiveView = page;
+                    page.Redraw();
+                    RhinoApp.Wait();
 
                     var details = page.GetDetailViews() ?? Array.Empty<DetailViewObject>();
                     var detailWarnings = InspectDetailViews(page, details, visibleModels);
@@ -86,11 +101,13 @@ namespace RhinoAlmondBridge
                     using (var settings = new ViewCaptureSettings(page, DefaultPdfDpi))
                     {
                         settings.Document = doc;
-                        settings.RasterMode = false;
+                        settings.RasterMode = rasterMode;
                         settings.OutputColor = ViewCaptureSettings.ColorMode.PrintColor;
                         settings.UsePrintWidths = true;
                         settings.DrawLockedObjects = true;
                         settings.DrawSelectedObjectsOnly = false;
+                        settings.DrawGrid = false;
+                        settings.DrawAxis = false;
                         settings.DrawBackground = false;
                         settings.DrawMargins = false;
                         settings.HeaderText = string.Empty;
@@ -128,15 +145,30 @@ namespace RhinoAlmondBridge
                 using (var hasher = SHA256.Create())
                     sha256 = BitConverter.ToString(hasher.ComputeHash(written)).Replace("-", "").ToLowerInvariant();
 
-                return new JObject
+                var response = new JObject
                 {
                     ["status"] = "success",
                     ["output_path"] = outputPath,
                     ["sha256"] = sha256,
                     ["byte_size"] = written.LongLength,
+                    ["raster_mode"] = rasterMode,
                     ["page_count"] = pagesMetadata.Count,
                     ["pages"] = pagesMetadata,
                 };
+                var warnings = new JArray();
+                if (visibleModelsTruncated)
+                {
+                    warnings.Add(
+                        "Visible model scan exceeded 100000 objects (likely due to attached Worksession references); empty_detail_warnings inspection was truncated cleanly.");
+                }
+                if (!hasNames && !hasIds && targetPages.Length > 10)
+                {
+                    warnings.Add(
+                        $"Exported all {targetPages.Length} Layouts without filtering. Clean up outdated Layouts or pass explicit layout_names/layout_ids to include only sheets needed for this submission.");
+                }
+                if (warnings.Count > 0)
+                    response["warnings"] = warnings;
+                return response;
             }
             catch (ArgumentException ex)
             {
@@ -152,6 +184,18 @@ namespace RhinoAlmondBridge
             }
             finally
             {
+                if (previousView != null)
+                {
+                    try
+                    {
+                        if (doc.Views.GetViewList(ViewTypeFilter.Model | ViewTypeFilter.Page)
+                            .Any(v => v.MainViewport.Id == previousView.MainViewport.Id))
+                        {
+                            doc.Views.ActiveView = previousView;
+                        }
+                    }
+                    catch { /* Best-effort restore of previous active view. */ }
+                }
                 if (tempPath != null && File.Exists(tempPath))
                 {
                     try { File.Delete(tempPath); }
@@ -217,10 +261,10 @@ namespace RhinoAlmondBridge
             }
         }
 
-        private static List<(BoundingBox Box, Layer Layer)> BuildVisibleModelBoxes(RhinoDoc doc)
+        private static List<(BoundingBox Box, Layer Layer)> BuildVisibleModelBoxes(RhinoDoc doc, out bool truncated)
         {
             var result = new List<(BoundingBox, Layer)>();
-            foreach (var obj in ObjectObservation.ModelObjects(doc))
+            foreach (var obj in ObjectObservation.BoundedVisibleModelObjects(doc, 100000, out truncated))
             {
                 if (!obj.Visible || obj.Geometry == null)
                     continue;

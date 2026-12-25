@@ -107,3 +107,60 @@ def test_capture_labels_legend_passthrough_and_validation(tmp_path, monkeypatch,
     assert "max_labels" not in schemas["capture_02-inspection"]["properties"]
     insp_bad, insp_err = call_tool(server, "capture_02-inspection", preset="iso_4", labels=True)
     assert insp_bad.is_error and insp_err["error_code"] == "invalid_arguments"
+
+
+def test_capture_03_and_04_forbid_explicit_dimensions_and_preserve_aspect(tmp_path, monkeypatch, call_tool):
+    monkeypatch.setenv("ALMOND_PROJECT_ROOT", str(tmp_path))
+    monkeypatch.setenv("ALMOND_MODEL_PATH", str(tmp_path / "Model.3dm"))
+    dispatched = []
+
+    def bridge(raw):
+        req = json.loads(raw)
+        if req["type"] == "get_rhino_context":
+            return json.dumps({"status": "success", "capabilities": {"view_capture": 1, "display_mode_menu": 1}})
+        dispatched.append(req)
+        # Return distorted dimensions (100x100 instead of 75% of 200x100 = 150x75)
+        bad_png = _png_bytes(100, 100)
+        return json.dumps({
+            "status": "success",
+            "image": {
+                "mime_type": "image/png",
+                "data": base64.b64encode(bad_png).decode("ascii"),
+                "width": 100,
+                "height": 100,
+                "source_width": 200,
+                "source_height": 100,
+            },
+            "warnings": [],
+        })
+
+    server = _with_bridge(capture_tools.register, bridge)
+
+    async def list_schemas():
+        async with Client(server) as client:
+            return {t.name: t.input_schema for t in await client.list_tools()}
+
+    schemas = asyncio.run(list_schemas())
+    for tool_name in ("capture_03-current_view", "capture_04-defined_view"):
+        props = schemas[tool_name]["properties"]
+        assert "width" not in props and "height" not in props
+
+    # Explicit width/height must be rejected before reaching Rhino.
+    for tool_name, kwargs in (
+        ("capture_03-current_view", {"scale_percent": 100, "width": 1024, "height": 728}),
+        ("capture_04-defined_view", {"target_kind": "named_view", "target": "Top", "scale_percent": 100, "width": 1024, "height": 728}),
+        ("capture_04-defined_view", {"target_kind": "layout", "target": "A1", "scale_percent": 100, "width": 1024, "height": 728}),
+    ):
+        res, data = call_tool(server, tool_name, **kwargs)
+        assert res.is_error and data["error_code"] == "invalid_arguments"
+    assert dispatched == []
+
+    # Direct view_capture.execute must also reject explicit width/height.
+    from almond_mcp.capture import view_capture
+    direct_err = view_capture.execute(bridge, "get_current_viewcapture", target_kind="object", target_ids=None, isolate=False, width=640, height=480)
+    assert direct_err["status"] == "error" and direct_err["error_code"] == "invalid_arguments"
+    assert dispatched == []
+
+    # Non-proportional output dimensions from bridge are rejected.
+    distorted_res, distorted_data = call_tool(server, "capture_03-current_view", scale_percent=75)
+    assert distorted_res.is_error and distorted_data["error_code"] == "invalid_capture_response"

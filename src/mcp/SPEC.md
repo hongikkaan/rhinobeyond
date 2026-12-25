@@ -40,7 +40,7 @@ runtime 메타데이터 도구는 `context_04-get_project_info` tool, beyond 내
 배포 검증은 `release_validation/`에 둔다.
 자산 생성·변환·출처 기록은 `asset/generation/`, 구조해석 검증은 `analysis/validation/`, 시공 기준 문서 생성은 `research/`가 소유한다.
 이 개발 스크립트들은 공개 MCP 도구 등록 코드와 구분한다.
-인자 없는 `almond-mcp`와 `almond-mcp serve`는 문서 연결 없이 공용 도구 60개와 자산 리소스를 제공한다. 정책·라이브러리·저장 자료 조회와 로컬 계산은 그대로 실행한다. Rhino가 필요한 분기에서는 전송·변경 전에 문서 연결 방법을 안내한다. 저장된 문서에서 `RhinoTerminal On` 후 `almond`를 실행하거나, `almondconnect` 후 beyond에서 문서를 선택한다.
+인자 없는 `almond-mcp`와 `almond-mcp serve`는 문서 연결 없이 공용 도구 60개와 자산 리소스를 제공한다. 정책·라이브러리·저장 자료 조회와 로컬 계산은 그대로 실행한다. Rhino가 필요한 분기에서는 전송·변경 전에 문서 연결 방법을 안내한다. 저장된 문서에서 `RhinoTerminal On` 후 `almond`를 실행하거나, 열린 Rhino의 저장 문서를 beyond(`connect_01-list_up` → `connect_02-session`)에서 선택한다.
 `almond-mcp doctor`는 라이브러리 경로·manifest·상태 DB 위치의 쓰기 가능 여부를 검사해 성공 0, 실패 1을 반환한다. 플러그인 등록은 `src/rhp/tools/install_runtime.ps1 -VerifyOnly`로 확인한다.
 
 각 기능의 `register(mcp, context)`는 명시적으로 도구·resource를 등록한다. `startup.create_server`는 전달받은 경로·전송 함수로 서비스와 기능을 조립하고 `ServerApplication`을 반환한다. `server.py`와 CLI는 이 생성 경계를 호출하는 진입점이다. 모듈 import만으로 DB·라이브러리를 초기화하지 않는다.

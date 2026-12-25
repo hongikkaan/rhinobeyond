@@ -22,16 +22,20 @@ namespace RhinoAlmondBridge
         enum MetadataShape { Values, KeysOrValues }
         enum MetadataTerm { Key, Value }
 
-        // Explicit modes apply to each side independently. A single term needs no mode.
+        // Explicit modes apply to each side independently. Multiple terms require an explicit mode.
         static void ValidateSideMode(JToken mode, int count, string path)
         {
-            if (count <= 1 && mode != null)
+            if (mode == null)
             {
-                throw new ArgumentException($"{path}_mode is valid only with multiple values.");
+                if (count > 1)
+                {
+                    throw new ArgumentException($"Multiple {path} values require {path}_mode=any or all.");
+                }
+                return;
             }
-            if (count > 1 && (mode?.Type != JTokenType.String || ((string)mode != "all" && (string)mode != "any")))
+            if (mode.Type != JTokenType.String || ((string)mode != "all" && (string)mode != "any"))
             {
-                throw new ArgumentException($"Multiple {path} values require {path}_mode=any or all.");
+                throw new ArgumentException($"{path}_mode must be any or all.");
             }
         }
 

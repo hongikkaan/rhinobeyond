@@ -143,7 +143,7 @@ class DocumentConnectionRequired(Exception):
 def document_required():
     return error_payload(
         "Connect the saved Rhino document with RhinoTerminal On, then almond, "
-        "or run almondconnect and select the document in beyond.",
+        "or select the open saved document in beyond via connect_01-list_up tool and connect_02-session tool.",
         error_code="document_connection_required",
     )
 

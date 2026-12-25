@@ -48,13 +48,41 @@ def register(mcp, context):
     def assign_material(
         guids: list[str],
         material_id: str,
-        floor: str | list[str],
-        structural_role: str,
+        floor: str | list[str] = [],
+        structural_role: str = "preserve_existing",
         construction_detail: str | None = None,
         construction_system: str | None = None,
         category: str | None = None,
     ) -> str:
         """Assign a material, preserving or replacing the role of each object."""
+        if isinstance(floor, list):
+            if any(not isinstance(item, str) for item in floor):
+                return json.dumps({**error_payload(
+                    "floor must be a string or an array of strings.",
+                    error_code="invalid_arguments"), "mutation_state": "not_started"})
+            floor_value: str | list[str] = list(floor)
+        elif isinstance(floor, str):
+            floor_value = floor
+        else:
+            return json.dumps({**error_payload(
+                "floor must be a string or an array of strings.",
+                error_code="invalid_arguments"), "mutation_state": "not_started"})
+
+        if not isinstance(structural_role, str) or not structural_role.strip():
+            return json.dumps({**error_payload(
+                "structural_role must be a valid StructuralRole or 'preserve_existing'.",
+                error_code="invalid_arguments"), "mutation_state": "not_started"})
+        systems = getattr(getattr(context, "construction_library", None), "systems", None)
+        if isinstance(systems, dict):
+            allowed_roles = {"preserve_existing", "column", "beam", "frame", "support"} | {
+                sys_row["category"] for sys_row in systems.values()
+                if isinstance(sys_row, dict) and isinstance(sys_row.get("category"), str)
+            }
+            if structural_role not in allowed_roles:
+                return json.dumps({**error_payload(
+                    f"Unknown structural_role: {structural_role}. Allowed: {', '.join(sorted(allowed_roles))}",
+                    error_code="invalid_arguments"), "mutation_state": "not_started"})
+
         material = context.material_library.get(material_id)
         if not material:
             known = ", ".join(sorted(context.material_library.materials)) or "none loaded"
@@ -85,7 +113,7 @@ def register(mcp, context):
 
         # The native assignment contract preserves each existing role on blank input.
         role = "" if structural_role == "preserve_existing" else structural_role
-        extra_strings = {"Floor": floor or "", "structural_role": role}
+        extra_strings = {"Floor": floor_value or "", "structural_role": role}
         # Omit missing details; an explicit empty string clears the value.
         if construction_detail is not None:
             extra_strings["construction_detail"] = construction_detail
@@ -155,7 +183,7 @@ def register(mcp, context):
             result["changed_guids"] = changed
             result["changed_count"] = len(changed)
         if applied:
-            result.update(floor=floor, structural_role=structural_role)
+            result.update(floor=floor_value, structural_role=structural_role)
             if "construction_detail" in extra_strings:
                 result["construction_detail"] = construction_detail
             if "construction_system" in extra_strings:

@@ -99,20 +99,31 @@ class ProjectFilesStore:
             return []
         return [item for item in parsed if isinstance(item, str)] if isinstance(parsed, list) else []
 
+    @staticmethod
+    def _has_file_id_column(connection):
+        return any(row['name'] == 'file_id' for row in connection.execute('PRAGMA table_info(project_files)'))
+
     @classmethod
     def _project_file_record(cls, row):
-        return {
+        record = {
             'file_name': row['file_name'],
             'description': row['description'],
             'required_attachments': cls._decode_required_attachments(row['required_attachments_json']),
             'notes': row['notes'],
         }
+        if 'file_id' in row.keys() and row['file_id']:
+            record['file_id'] = row['file_id']
+        return record
 
-    @staticmethod
-    def _project_file_rows(connection):
+    def _project_file_rows(self, connection):
         # SQLite NOCASE folds ASCII only; use the same Windows casing rule
         # that the migration uses, while storing one canonical display spelling.
-        for row in connection.execute('SELECT file_name,description,registered,required_attachments_json,notes FROM project_files'):
+        select_cols = (
+            'file_name,file_id,description,registered,required_attachments_json,notes'
+            if self._has_file_id_column(connection)
+            else 'file_name,description,registered,required_attachments_json,notes'
+        )
+        for row in connection.execute(f'SELECT {select_cols} FROM project_files'):
             yield ntpath.normcase(row['file_name']), row
 
     def _find_project_file(self, connection, name):
@@ -137,7 +148,10 @@ class ProjectFilesStore:
         if not model_path:
             return self._registered_file_name(name, row)
         if row is None:
-            connection.execute('INSERT INTO project_files(file_name,registered) VALUES(?,0)', (name,))
+            if self._has_file_id_column(connection):
+                connection.execute('INSERT INTO project_files(file_name,file_id,registered) VALUES(?,?,0)', (name, str(uuid.uuid4())))
+            else:
+                connection.execute('INSERT INTO project_files(file_name,registered) VALUES(?,0)', (name,))
         else:
             name = row['file_name']
         current = connection.execute('SELECT model_path FROM _project_file_locations WHERE file_name=?', (name,)).fetchone()
@@ -159,16 +173,27 @@ class ProjectFilesStore:
         with self._connect() as connection:
             connection.execute('BEGIN IMMEDIATE')
             row = self._find_project_file(connection, name)
+            has_file_id = self._has_file_id_column(connection)
+            file_id_value = None
             if row is None:
                 description = description or None
                 attachments = cleaned_attachments if cleaned_attachments is not None else []
                 notes_value = notes or None
-                connection.execute(
-                    'INSERT INTO project_files(file_name,description,registered,required_attachments_json,notes) VALUES(?,?,1,?,?)',
-                    (name, description, json.dumps(attachments, ensure_ascii=False), notes_value),
-                )
+                if has_file_id:
+                    file_id_value = str(uuid.uuid4())
+                    connection.execute(
+                        'INSERT INTO project_files(file_name,file_id,description,registered,required_attachments_json,notes) VALUES(?,?,?,1,?,?)',
+                        (name, file_id_value, description, json.dumps(attachments, ensure_ascii=False), notes_value),
+                    )
+                else:
+                    connection.execute(
+                        'INSERT INTO project_files(file_name,description,registered,required_attachments_json,notes) VALUES(?,?,1,?,?)',
+                        (name, description, json.dumps(attachments, ensure_ascii=False), notes_value),
+                    )
             else:
                 name = row['file_name']
+                if has_file_id:
+                    file_id_value = row['file_id'] or str(uuid.uuid4())
                 description = row['description'] if description is None else description or None
                 attachments = (
                     self._decode_required_attachments(row['required_attachments_json'])
@@ -176,11 +201,20 @@ class ProjectFilesStore:
                     else cleaned_attachments
                 )
                 notes_value = row['notes'] if notes is None else notes or None
-                connection.execute(
-                    'UPDATE project_files SET description=?,registered=1,required_attachments_json=?,notes=? WHERE file_name=?',
-                    (description, json.dumps(attachments, ensure_ascii=False), notes_value, name),
-                )
-        return dict(file_name=name, description=description, required_attachments=attachments, notes=notes_value)
+                if has_file_id and not row['file_id']:
+                    connection.execute(
+                        'UPDATE project_files SET file_id=?,description=?,registered=1,required_attachments_json=?,notes=? WHERE file_name=?',
+                        (file_id_value, description, json.dumps(attachments, ensure_ascii=False), notes_value, name),
+                    )
+                else:
+                    connection.execute(
+                        'UPDATE project_files SET description=?,registered=1,required_attachments_json=?,notes=? WHERE file_name=?',
+                        (description, json.dumps(attachments, ensure_ascii=False), notes_value, name),
+                    )
+        record = dict(file_name=name, description=description, required_attachments=attachments, notes=notes_value)
+        if file_id_value:
+            record['file_id'] = file_id_value
+        return record
 
     def get_project_file(self, file_name):
         name = self._clean_file_name(file_name)
@@ -199,10 +233,15 @@ class ProjectFilesStore:
         with self._connect() as connection:
             connection.execute('BEGIN')
             total = connection.execute('SELECT COUNT(*) FROM project_files WHERE registered=1').fetchone()[0]
+            select_cols = (
+                'file_name,file_id,description,required_attachments_json,notes'
+                if self._has_file_id_column(connection)
+                else 'file_name,description,required_attachments_json,notes'
+            )
             files = [
                 self._project_file_record(row)
                 for row in connection.execute(
-                    'SELECT file_name,description,required_attachments_json,notes '
+                    f'SELECT {select_cols} '
                     'FROM project_files WHERE registered=1 ORDER BY file_name COLLATE NOCASE,file_name LIMIT ? OFFSET ?',
                     (limit, offset),
                 )

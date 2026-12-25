@@ -10,8 +10,8 @@ from almond_mcp.tool_response import error_payload, wrapped_json_result
 VIEW_CATALOGUES = ("named_views", "layouts")
 DISCOVERY_SECTIONS = ("document", *VIEW_CATALOGUES, "layer_tree")
 DEFAULT_SECTIONS = (*DISCOVERY_SECTIONS, "display_modes")
-SECTIONS = (*DEFAULT_SECTIONS, "layout_details", "viewport", "editor", "viewports")
-ALWAYS_IDENTIFIED = (*VIEW_CATALOGUES, "layout_details", "display_modes")
+SECTIONS = (*DEFAULT_SECTIONS, "layout_details", "viewport", "editor", "viewports", "clipping_planes")
+ALWAYS_IDENTIFIED = (*VIEW_CATALOGUES, "layout_details", "display_modes", "clipping_planes")
 VIEW_LIST_LIMIT = 128
 
 

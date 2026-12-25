@@ -52,7 +52,7 @@ namespace RhinoAlmondBridge
             bool recursive = false, int depth = 1, bool includeImage = false, bool selectionEntities = false, bool publicContext = false)
         {
             var requested = new HashSet<string>(sections ?? new[] { "document" });
-            if (requested.Except(new[] { "document", "selection", "viewport", "editor", "display_modes", "named_views", "layouts", "layout_details", "viewports", "worksession_files", "layer_tree" }).Any())
+            if (requested.Except(new[] { "document", "selection", "viewport", "editor", "display_modes", "named_views", "layouts", "layout_details", "viewports", "worksession_files", "layer_tree", "clipping_planes" }).Any())
                 return Error("invalid_arguments", "Unknown context section.");
             if (selectionLimit < 0 || selectionLimit > MaxSelectionLimit || depth < 1 || depth > 8)
                 return Error("invalid_arguments", "selection_limit must be 0..200 and depth 1..8.");
@@ -117,6 +117,8 @@ namespace RhinoAlmondBridge
                 result["display_modes"] = Observe("display_modes", () => DisplayModeMenu.List(warnings), warnings);
             foreach (var section in new[] { "named_views", "layouts", "layout_details", "viewports" })
                 if (requested.Contains(section)) result[section] = Observe(section, () => ListContextViews(doc, section), warnings);
+            if (requested.Contains("clipping_planes"))
+                result["clipping_planes"] = Observe("clipping_planes", () => ListLocalClippingPlanes(doc), warnings);
             if (requested.Contains("viewport")) result["viewport"] = Observe("viewport", () =>
             {
                 var view = doc.Views.ActiveView;
@@ -182,6 +184,41 @@ namespace RhinoAlmondBridge
             {
                 foreach (var view in doc.Views.GetViewList(ViewTypeFilter.Model))
                     entries.Add(new JObject { ["name"] = view.MainViewport.Name, ["id"] = view.MainViewport.Id.ToString() });
+            }
+            return entries;
+        }
+
+        private static JArray ListLocalClippingPlanes(RhinoDoc doc)
+        {
+            var entries = new JArray();
+            var settings = new ObjectEnumeratorSettings
+            {
+                NormalObjects = true,
+                HiddenObjects = true,
+                LockedObjects = true,
+                ReferenceObjects = false,
+                DeletedObjects = false,
+                IdefObjects = false
+            };
+            foreach (var obj in doc.Objects.GetObjectList(settings))
+            {
+                if (!(obj is ClippingPlaneObject clip) || clip.IsDeleted) continue;
+                var layer = doc.Layers.FindIndex(clip.Attributes.LayerIndex);
+                string layerPath = (layer != null && !layer.IsDeleted) ? layer.FullPath : string.Empty;
+                var vpIds = new JArray();
+                var rawVpIds = clip.ClippingPlaneGeometry?.ViewportIds();
+                if (rawVpIds != null)
+                {
+                    foreach (var vpId in rawVpIds)
+                        vpIds.Add(vpId.ToString("D"));
+                }
+                entries.Add(new JObject
+                {
+                    ["id"] = clip.Id.ToString("D"),
+                    ["name"] = clip.Name ?? string.Empty,
+                    ["layer_path"] = layerPath,
+                    ["clipped_viewport_ids"] = vpIds
+                });
             }
             return entries;
         }

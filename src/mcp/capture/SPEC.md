@@ -4,7 +4,7 @@
 
 `capture_04-defined_view tool(target_kind="named_view"|"layout", target="이름 또는 ID")`는 지정된 Named View 또는 Layout을 캡처한다. 목록은 inspect_03-get_document_context tool에서 조회한다. 같은 이름이 여러 개이면 오류이며 고유 ID로 구분한다. Named View는 저장된 카메라를 별도 화면에서 그린다. 기본 표시 모드는 Shaded이며 뷰 메뉴에 등록된 래스터 모드의 영문 이름·현지화 이름·GUID로 변경할 수 있다.
 
-Layout은 실제 용지와 Detail을 인쇄 색·선 두께로 캡처하고 주변 작업창을 포함하지 않는다. 100%는 용지를 144 dpi로 표현한 크기다. 호출자는 픽셀이나 용지 비율을 계산하지 않는다. Layout의 표시 모드·픽셀 강제 지정은 거절하며 Detail 축척과 문서 PrintDisplay를 바꾸지 않는다. 인쇄 가능한 가시 객체를 캡처하며 잠긴 객체도 가시성에 따라 포함한다. Layout 본체를 사용하므로 Detail의 카메라·투영 잠금·clipping 할당을 따로 편집하지 않는다. 숨김 등으로 출력할 내용이 없는 용지도 유효한 PNG다. scale_percent는 기본 75의 상한이며 정의된 뷰가 PNG 전달 한도를 넘으면 비율을 줄이고 경고한다. 명시한 Named View 픽셀은 자동 축소하지 않는다. 인쇄 색·선폭·Detail 축척과 clipping은 해당 내용이 보이는 용지 이미지에서 확인한다.
+Layout은 실제 용지와 Detail을 인쇄 색·선 두께로 캡처하고 주변 작업창을 포함하지 않는다. 100%는 용지를 144 dpi로 표현한 크기다. 호출자는 픽셀이나 용지 비율을 계산하지 않는다. Layout의 표시 모드 강제 지정은 거절하며 Detail 축척과 문서 PrintDisplay를 바꾸지 않는다. 인쇄 가능한 가시 객체를 캡처하며 잠긴 객체도 가시성에 따라 포함한다. Layout 본체를 사용하므로 Detail의 카메라·투영 잠금·clipping 할당을 따로 편집하지 않는다. 숨김 등으로 출력할 내용이 없는 용지도 유효한 PNG다. scale_percent는 기본 75의 상한이며 정의된 뷰가 PNG 전달 한도를 넘으면 비율을 줄이고 경고한다. Named View는 저장된 카메라 프러스텀 종횡비를 보존하며, 분리 뷰포트 렌더 직전 프러스텀 종횡비를 비트맵과 일치시켜 왜곡을 방지한다. 인쇄 색·선폭·Detail 축척과 clipping은 해당 내용이 보이는 용지 이미지에서 확인한다.
 
 `capture_03-current_view tool()`는 원본 모델 viewport를 사용해 표시 색과 화면 선 표현으로 캡처한다. 이 캡처는 문서와 앱의 PrintDisplay 설정을 유지한다. target_ids를 지정하면 실제 선택을 그 대상으로 바꾸고 Zoom Selected를 적용한다. isolate=true는 그 전에 Rhino 기본 Isolate를 실행한다. 실제 화면의 카메라·선택·격리는 캡처 후 유지되며 Unisolate로 native 격리를 해제한다. 잠긴 주변 객체는 Rhino Isolate의 기존 동작대로 남을 수 있다. optional display_mode도 실제 viewport에 적용한다. Layout에서 호출하면 모델 viewport 활성화 또는 정의된 Layout 캡처를 안내한다.
 
@@ -12,7 +12,7 @@ Layout은 실제 용지와 Detail을 인쇄 색·선 두께로 캡처하고 주�
 
 캡처는 파일 저장과 화면 변경 결과를 구분한다. 정상 출력은 PNG MCP image와 image_file이며, 실제 화면을 변경한 요청은 view_change와 mutation_applied를 함께 반환한다. 이미지 캡처·검증·저장 실패가 이미 수행한 화면 변경을 되돌리지 않는다. native 완료가 불명확하면 mutation_applied=null/requires_reconciliation=true를 보존하고 자동 재시도하지 않는다. Isolate의 Undo/Unisolate 기록은 Rhino 명령이 관리하며 별도 geometry나 custom 격리 렌더러를 만들지 않는다.
 
-labels는 기본 false이고 선택 시 최대 200개의 임시 pixel label을 그린다. depth는 1–8이다. Layout 요청에서 labels=true는 거절한다. 현재 화면 scale_percent는 1–100, 기본 75다. 명시 width/height는 각 128–2048과 scale_percent=100으로 요청하고 창 크기를 변경하지 않는다. PNG는 16 megapixels/4 MiB 한도다. 선택적 include_usage는 실제 출력 픽셀과 예시 token 추정이며 실제 모델 사용량이 아니다. 새 realtime 표시 모드를 시작하거나 렌더 완료를 기다리지 않는다.
+labels는 기본 false이고 선택 시 최대 200개의 임시 pixel label을 그린다. depth는 1–8이다. Layout 요청에서 labels=true는 거절한다. 현재 화면과 정의된 뷰는 모델 뷰 왜곡을 막기 위해 임의 width/height 지정을 허용하지 않으며, 실제 뷰포트·저장 뷰·용지 종횡비를 그대로 유지한 채 scale_percent(1–100, 기본 75)로만 균일 배율 조정한다. PNG는 16 megapixels/4 MiB 한도다. 선택적 include_usage는 실제 출력 픽셀과 예시 token 추정이며 실제 모델 사용량이 아니다. 새 realtime 표시 모드를 시작하거나 렌더 완료를 기다리지 않는다.
 
 검증된 PNG를 Plan artifact_dir/captures 또는 연결 소유 .almond/tmp/python/<token>/captures에 저장한다. 상대 경로·bytes·SHA256·보존 수명을 반환하며 별도 저장 실패에도 이미지와 화면 변경 근거는 유지한다. 캡처 도구는 MCP readOnlyHint=false, destructiveHint=false다. inspect_03-get_document_context tool와 inspect_02-get_objects tool는 파일을 쓰지 않는다.
 

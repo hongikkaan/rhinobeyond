@@ -44,6 +44,7 @@ class PlanningStore:
                 scene_id TEXT REFERENCES scenes(scene_id) ON DELETE SET NULL,
                 version_no INTEGER NOT NULL DEFAULT 1 CHECK(version_no >= 1),
                 artifact_dir TEXT NOT NULL DEFAULT '',
+                completed_summary TEXT NOT NULL DEFAULT '',
                 depends_on_json TEXT NOT NULL DEFAULT '[]',
                 previous_id TEXT,
                 parent_plan_json TEXT NOT NULL DEFAULT '[]',
@@ -296,6 +297,7 @@ class PlanningStore:
             "current_version_no": current_version,
             "read_only": selected_version != current_version,
             "plan_artifact_dir": plan_row["artifact_dir"],
+            "completed_summary": plan_row["completed_summary"] if "completed_summary" in plan_row.keys() else "",
             "artifact_dir": ver_row["artifact_dir"],
             "grounding": ver_row["grounding"],
             "goal": ver_row["goal"],
@@ -445,7 +447,7 @@ class PlanningStore:
             ).fetchone()[0]
             rows = connection.execute(
                 """
-                SELECT p.plan_id, p.title, p.version_no, v.status,
+                SELECT p.plan_id, p.title, p.version_no, v.status, p.completed_summary,
                     (SELECT json_group_array(file_name) FROM (
                         SELECT file_name FROM generation_plan_files WHERE plan_id=p.plan_id ORDER BY position
                     )) AS file_names_json
@@ -499,6 +501,7 @@ class PlanningStore:
         goal: str | None = None,
         takeaways: str | None = None,
         design_rationale: str | None = None,
+        completed_summary: str | None = None,
         input_refs: list[str] | None = None,
         output_refs: list[str] | None = None,
         artifact_refs: list[str] | None = None,
@@ -518,6 +521,7 @@ class PlanningStore:
             ("goal", goal),
             ("takeaways", takeaways),
             ("design_rationale", design_rationale),
+            ("completed_summary", completed_summary),
             ("feedback", feedback),
         ):
             if value is not None and not isinstance(value, str):
@@ -532,6 +536,7 @@ class PlanningStore:
             goal = plan["goal"] if goal is None else goal
             takeaways = plan["takeaways"] if takeaways is None else takeaways
             design_rationale = plan["design_rationale"] if design_rationale is None else design_rationale
+            completed_summary = plan["completed_summary"] if completed_summary is None else completed_summary
             feedback = plan["feedback"] if feedback is None else feedback
             input_refs = plan["input_refs"] if input_refs is None else self._generation_refs(input_refs, "input_refs")
             output_refs = plan["output_refs"] if output_refs is None else self._generation_refs(output_refs, "output_refs")
@@ -554,27 +559,27 @@ class PlanningStore:
             file_names = plan["file_name"] if file_name is None else self._plan_file_references(connection, file_name)
 
             new_values = (
-                title, grounding, goal, takeaways, design_rationale, input_refs, output_refs,
+                title, grounding, goal, takeaways, design_rationale, completed_summary, input_refs, output_refs,
                 artifact_refs, feedback, status, phase_id, scene_ids, component_ids,
                 depends_on, previous_id, parent_plan, child_plan, file_names,
             )
             old_values = (
                 plan["title"], plan["grounding"], plan["goal"], plan["takeaways"], plan["design_rationale"],
-                plan["input_refs"], plan["output_refs"], plan["artifact_refs"], plan["feedback"], plan["status"],
-                plan["phase_id"], plan["scene_ids"], plan["component_ids"], plan["depends_on"],
-                plan["previous_id"], plan["parent_plan"], plan["child_plan"], plan["file_name"],
+                plan["completed_summary"], plan["input_refs"], plan["output_refs"], plan["artifact_refs"],
+                plan["feedback"], plan["status"], plan["phase_id"], plan["scene_ids"], plan["component_ids"],
+                plan["depends_on"], plan["previous_id"], plan["parent_plan"], plan["child_plan"], plan["file_name"],
             )
             if new_values == old_values:
                 return PlanningUpdate(plan, False, issues)
             connection.execute(
                 """
                 UPDATE generation_plans
-                SET title = ?, phase_id = ?, scene_id = ?, depends_on_json = ?,
+                SET title = ?, phase_id = ?, scene_id = ?, completed_summary = ?, depends_on_json = ?,
                     previous_id = ?, parent_plan_json = ?, child_plan_json = ?
                 WHERE plan_id = ?
                 """,
                 (
-                    title, phase_id, scene_ids[0] if scene_ids else None, _json(depends_on),
+                    title, phase_id, scene_ids[0] if scene_ids else None, completed_summary, _json(depends_on),
                     previous_id, _json(parent_plan), _json(child_plan), plan_id,
                 ),
             )

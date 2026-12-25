@@ -7,18 +7,39 @@ import uuid
 
 UNCONFIRMED_GUIDE = ("Rhino 작업의 중단과 최종 도면 상태를 확인하세요. "
                      "확인 전에는 같은 클리핑 요청을 다시 실행하지 마세요.")
+CLIPPING_ID_GUIDE = (
+    'Obtain clipping plane Rhino object UUIDs via inspect_03-get_document_context tool(sections=["clipping_planes"]) '
+    'or inspect_02-get_objects tool(filters={"object_type": "ClippingPlane"}).'
+)
+
+
+class InvalidClippingIdsError(ValueError):
+    """Raised when clipping_ids or points keys fail Rhino object UUID validation."""
+
+    def __init__(self, message: str):
+        super().__init__(message)
+        self.next_step_guide = CLIPPING_ID_GUIDE
+
+
+def _clean_uuid_str(value: str) -> str:
+    return value.strip().strip('"').strip("'").strip()
 
 
 def _clipping_ids(clipping_ids):
     if not isinstance(clipping_ids, list) or not clipping_ids:
-        raise ValueError("clipping_ids must contain nonempty GUIDs.")
+        raise InvalidClippingIdsError("clipping_ids must contain nonempty GUIDs.")
     ids = []
     for value in clipping_ids:
         if not isinstance(value, str):
-            raise ValueError("clipping_ids must contain GUID strings.")
-        identity = uuid.UUID(value)
+            raise InvalidClippingIdsError("clipping_ids must contain GUID strings.")
+        try:
+            identity = uuid.UUID(_clean_uuid_str(value))
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise InvalidClippingIdsError(
+                f"Invalid clipping_ids GUID {value!r}: expected a nonempty Rhino clipping plane UUID."
+            ) from exc
         if not identity.int:
-            raise ValueError("A clipping GUID cannot be empty.")
+            raise InvalidClippingIdsError("A clipping GUID cannot be empty.")
         if str(identity) not in ids:
             ids.append(str(identity))
     return ids
@@ -45,9 +66,17 @@ def request(operation, clipping_ids, points, hatch,
         raise ValueError("points is a GUID-to-coordinate object for Create or Move; omit it for Update.")
     placements = {}
     for key, values in (points or {}).items():
-        identity = str(uuid.UUID(key))
+        try:
+            identity_obj = uuid.UUID(_clean_uuid_str(key))
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise InvalidClippingIdsError(
+                f"Invalid points key GUID {key!r}: expected a nonempty Rhino clipping plane UUID."
+            ) from exc
+        if not identity_obj.int:
+            raise InvalidClippingIdsError("A clipping GUID in points cannot be empty.")
+        identity = str(identity_obj)
         if identity not in ids or identity in placements:
-            raise ValueError("Each placement must name one requested clipping GUID exactly once.")
+            raise InvalidClippingIdsError("Each placement must name one requested clipping GUID exactly once.")
         if (not isinstance(values, list) or len(values) not in (2, 3)
                 or any(type(x) not in (int, float) or not math.isfinite(x) for x in values)):
             raise ValueError("Placement coordinates must be finite [x,y] or [x,y,z] in document units.")

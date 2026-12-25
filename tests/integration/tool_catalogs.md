@@ -2,8 +2,8 @@
 
 beyond와 RhinoTerminal의 `tools/list`에서 읽은 설명과 입출력 스키마다. 공통 값은 한 번만 표시한다. 각 해시는 도구를 이름순으로 정렬하고 객체 키를 정렬한 뒤, 공백과 유니코드 이스케이프 없이 UTF-8 JSON으로 직렬화한 전체 배열에서 계산한다.
 
-- beyond 도구 77개, 선언 SHA-256 `7fa9957860ed4e9b2fd91eb640e306ba97a81a269d25124db75f59d2542d961b`
-- RhinoTerminal 도구 72개, 선언 SHA-256 `fb4463a7298b648123aeef11bbb3e2d61f5f472f8dead9079f99673f35e8a603`
+- beyond 도구 78개, 선언 SHA-256 `fec2e32515380908f54ff426b757f67c3cc15f36185b3586058745c4f1ae22bb`
+- RhinoTerminal 도구 73개, 선언 SHA-256 `8d3c1f97f76de9de1b53301f90e1aa68585a0fb4c7e4c6b617bed3c8bf83ed77`
 
 ### 1. analysis_01-list_design_codes
 
@@ -194,10 +194,18 @@ Rhino 구조 형상을 해석하고 설계기준을 검토한다. Native 해석�
     },
     "connections": {
       "description": "기본 rigid. simple은 보 강축·가새 양축의 단부 휨을 해제하고 동축 부재·기둥의 연속성을 유지.\n곡선 User Text의 release(pinned, pinned_start, pinned_end, rigid)가 우선.",
+      "enum": [
+        "rigid",
+        "simple"
+      ],
       "type": "string"
     },
     "design_basis": {
       "description": "기본 en1990은 선택 프로필의 SLS·ULS 조합 적용. unfactored는 양쪽에 G + Q 사용.",
+      "enum": [
+        "en1990",
+        "unfactored"
+      ],
       "type": "string"
     },
     "design_code": {
@@ -210,10 +218,19 @@ Rhino 구조 형상을 해석하고 설계기준을 검토한다. Native 해석�
     },
     "engine": {
       "description": "기본 auto는 native 프레임 해석 우선. 셸 검증 또는 셸 형상으로만 native 입력이 거절된 경우 Karamba 경로를 사용한다.\nkaramba는 api → template → rule_based 순. 실제 경로는 analysis_method와 warnings에서 확인.",
+      "enum": [
+        "auto",
+        "native",
+        "karamba"
+      ],
       "type": "string"
     },
     "fabrication": {
       "description": "강재 중공 단면 제작 방식. 기본 cold_formed는 좌굴 곡선 c, hot_finished는 a(S460은 a0).",
+      "enum": [
+        "cold_formed",
+        "hot_finished"
+      ],
       "type": "string"
     },
     "fixed_supports": {
@@ -242,7 +259,20 @@ Rhino 구조 형상을 해석하고 설계기준을 검토한다. Native 해석�
     },
     "material": {
       "default": "Steel",
-      "description": "\"Steel\", \"S355\", \"Concrete\", \"Wood\", \"Aluminium\". · 기본값 \"Steel\"",
+      "description": "\"Steel\", \"S235\", \"S355\", \"Concrete\", \"C30/37\", \"Wood\", \"Timber\", \"C24\", \"Aluminium\", \"Aluminum\", \"AlMgSi\". · 기본값 \"Steel\"",
+      "enum": [
+        "Steel",
+        "S235",
+        "S355",
+        "Concrete",
+        "C30/37",
+        "Wood",
+        "Timber",
+        "C24",
+        "Aluminium",
+        "Aluminum",
+        "AlMgSi"
+      ],
       "type": "string"
     },
     "self_weight": {
@@ -263,15 +293,33 @@ Rhino 구조 형상을 해석하고 설계기준을 검토한다. Native 해석�
     },
     "stability": {
       "description": "기본 auto는 초기 불완전성을 반영하고 alpha_cr < 10에서 2차 해석, ≤ 1이면 불안정.\noff는 초기 불완전성을 생략하는 1차 해석.",
+      "enum": [
+        "auto",
+        "off"
+      ],
       "type": "string"
     },
     "structure_type": {
       "description": "beam(기본), truss, shell, frame, canopy, gridshell, membrane, highrise.",
+      "enum": [
+        "beam",
+        "frame",
+        "truss",
+        "shell",
+        "canopy",
+        "gridshell",
+        "membrane",
+        "highrise"
+      ],
       "type": "string"
     },
     "uls_combination": {
       "anyOf": [
         {
+          "enum": [
+            "6.10",
+            "6.10ab"
+          ],
           "type": "string"
         },
         {
@@ -303,10 +351,18 @@ Rhino 구조 형상을 해석하고 설계기준을 검토한다. Native 해석�
     },
     "connections": {
       "description": "기본 rigid. simple은 보 강축·가새 양축의 단부 휨을 해제하고 동축 부재·기둥의 연속성을 유지.\n곡선 User Text의 release(pinned, pinned_start, pinned_end, rigid)가 우선.",
+      "enum": [
+        "rigid",
+        "simple"
+      ],
       "type": "string"
     },
     "design_basis": {
       "description": "기본 en1990은 선택 프로필의 SLS·ULS 조합 적용. unfactored는 양쪽에 G + Q 사용.",
+      "enum": [
+        "en1990",
+        "unfactored"
+      ],
       "type": "string"
     },
     "design_code": {
@@ -319,10 +375,19 @@ Rhino 구조 형상을 해석하고 설계기준을 검토한다. Native 해석�
     },
     "engine": {
       "description": "기본 auto는 native 프레임 해석 우선. 셸 검증 또는 셸 형상으로만 native 입력이 거절된 경우 Karamba 경로를 사용한다.\nkaramba는 api → template → rule_based 순. 실제 경로는 analysis_method와 warnings에서 확인.",
+      "enum": [
+        "auto",
+        "native",
+        "karamba"
+      ],
       "type": "string"
     },
     "fabrication": {
       "description": "강재 중공 단면 제작 방식. 기본 cold_formed는 좌굴 곡선 c, hot_finished는 a(S460은 a0).",
+      "enum": [
+        "cold_formed",
+        "hot_finished"
+      ],
       "type": "string"
     },
     "fixed_supports": {
@@ -351,7 +416,20 @@ Rhino 구조 형상을 해석하고 설계기준을 검토한다. Native 해석�
     },
     "material": {
       "default": "Steel",
-      "description": "\"Steel\", \"S355\", \"Concrete\", \"Wood\", \"Aluminium\". · 기본값 \"Steel\"",
+      "description": "\"Steel\", \"S235\", \"S355\", \"Concrete\", \"C30/37\", \"Wood\", \"Timber\", \"C24\", \"Aluminium\", \"Aluminum\", \"AlMgSi\". · 기본값 \"Steel\"",
+      "enum": [
+        "Steel",
+        "S235",
+        "S355",
+        "Concrete",
+        "C30/37",
+        "Wood",
+        "Timber",
+        "C24",
+        "Aluminium",
+        "Aluminum",
+        "AlMgSi"
+      ],
       "type": "string"
     },
     "self_weight": {
@@ -372,15 +450,33 @@ Rhino 구조 형상을 해석하고 설계기준을 검토한다. Native 해석�
     },
     "stability": {
       "description": "기본 auto는 초기 불완전성을 반영하고 alpha_cr < 10에서 2차 해석, ≤ 1이면 불안정.\noff는 초기 불완전성을 생략하는 1차 해석.",
+      "enum": [
+        "auto",
+        "off"
+      ],
       "type": "string"
     },
     "structure_type": {
       "description": "beam(기본), truss, shell, frame, canopy, gridshell, membrane, highrise.",
+      "enum": [
+        "beam",
+        "frame",
+        "truss",
+        "shell",
+        "canopy",
+        "gridshell",
+        "membrane",
+        "highrise"
+      ],
       "type": "string"
     },
     "uls_combination": {
       "anyOf": [
         {
+          "enum": [
+            "6.10",
+            "6.10ab"
+          ],
           "type": "string"
         },
         {
@@ -989,6 +1085,10 @@ Rhino 구조 형상을 해석하고 설계기준을 검토한다. Native 해석�
     "color_by": {
       "default": "displacement",
       "description": "\"displacement\" 또는 \"utilization\". · 기본값 \"displacement\"",
+      "enum": [
+        "displacement",
+        "utilization"
+      ],
       "type": "string"
     },
     "connection_id": {
@@ -999,6 +1099,10 @@ Rhino 구조 형상을 해석하고 설계기준을 검토한다. Native 해석�
     },
     "connections": {
       "description": "기본 rigid. simple은 보 강축·가새 양축의 단부 휨을 해제하고 동축 부재·기둥의 연속성을 유지.\n곡선 User Text의 release(pinned, pinned_start, pinned_end, rigid)가 우선.",
+      "enum": [
+        "rigid",
+        "simple"
+      ],
       "type": "string"
     },
     "deflection_limit_ratio": {
@@ -1014,6 +1118,10 @@ Rhino 구조 형상을 해석하고 설계기준을 검토한다. Native 해석�
     },
     "design_basis": {
       "description": "기본 en1990은 선택 프로필의 SLS·ULS 조합 적용. unfactored는 양쪽에 G + Q 사용.",
+      "enum": [
+        "en1990",
+        "unfactored"
+      ],
       "type": "string"
     },
     "design_code": {
@@ -1036,10 +1144,19 @@ Rhino 구조 형상을 해석하고 설계기준을 검토한다. Native 해석�
     },
     "engine": {
       "description": "기본 auto는 native 프레임 해석 우선. 셸 검증 또는 셸 형상으로만 native 입력이 거절된 경우 Karamba 경로를 사용한다.\nkaramba는 api → template → rule_based 순. 실제 경로는 analysis_method와 warnings에서 확인.",
+      "enum": [
+        "auto",
+        "native",
+        "karamba"
+      ],
       "type": "string"
     },
     "fabrication": {
       "description": "강재 중공 단면 제작 방식. 기본 cold_formed는 좌굴 곡선 c, hot_finished는 a(S460은 a0).",
+      "enum": [
+        "cold_formed",
+        "hot_finished"
+      ],
       "type": "string"
     },
     "fixed_supports": {
@@ -1075,7 +1192,20 @@ Rhino 구조 형상을 해석하고 설계기준을 검토한다. Native 해석�
     },
     "material": {
       "default": "Steel",
-      "description": "\"Steel\", \"S355\", \"Concrete\", \"Wood\", \"Aluminium\". · 기본값 \"Steel\"",
+      "description": "\"Steel\", \"S235\", \"S355\", \"Concrete\", \"C30/37\", \"Wood\", \"Timber\", \"C24\", \"Aluminium\", \"Aluminum\", \"AlMgSi\". · 기본값 \"Steel\"",
+      "enum": [
+        "Steel",
+        "S235",
+        "S355",
+        "Concrete",
+        "C30/37",
+        "Wood",
+        "Timber",
+        "C24",
+        "Aluminium",
+        "Aluminum",
+        "AlMgSi"
+      ],
       "type": "string"
     },
     "physics": {
@@ -1131,6 +1261,10 @@ Rhino 구조 형상을 해석하고 설계기준을 검토한다. Native 해석�
     },
     "stability": {
       "description": "기본 auto는 초기 불완전성을 반영하고 alpha_cr < 10에서 2차 해석, ≤ 1이면 불안정.\noff는 초기 불완전성을 생략하는 1차 해석.",
+      "enum": [
+        "auto",
+        "off"
+      ],
       "type": "string"
     },
     "title": {
@@ -1139,6 +1273,10 @@ Rhino 구조 형상을 해석하고 설계기준을 검토한다. Native 해석�
     "uls_combination": {
       "anyOf": [
         {
+          "enum": [
+            "6.10",
+            "6.10ab"
+          ],
           "type": "string"
         },
         {
@@ -1149,6 +1287,10 @@ Rhino 구조 형상을 해석하고 설계기준을 검토한다. Native 해석�
     },
     "view": {
       "description": "deflection은 처짐, buckling은 native 해석의 첫 ULS 조합에 대한 좌굴 모드와 alpha_cr을 표시한다. 저장 실행의 좌굴 표시에는 해당 조합의 기록된 alpha_cr이 필요하다.",
+      "enum": [
+        "deflection",
+        "buckling"
+      ],
       "type": "string"
     }
   },
@@ -1199,10 +1341,18 @@ Rhino 구조 형상을 해석하고 설계기준을 검토한다. Native 해석�
     "color_by": {
       "default": "displacement",
       "description": "\"displacement\" 또는 \"utilization\". · 기본값 \"displacement\"",
+      "enum": [
+        "displacement",
+        "utilization"
+      ],
       "type": "string"
     },
     "connections": {
       "description": "기본 rigid. simple은 보 강축·가새 양축의 단부 휨을 해제하고 동축 부재·기둥의 연속성을 유지.\n곡선 User Text의 release(pinned, pinned_start, pinned_end, rigid)가 우선.",
+      "enum": [
+        "rigid",
+        "simple"
+      ],
       "type": "string"
     },
     "deflection_limit_ratio": {
@@ -1218,6 +1368,10 @@ Rhino 구조 형상을 해석하고 설계기준을 검토한다. Native 해석�
     },
     "design_basis": {
       "description": "기본 en1990은 선택 프로필의 SLS·ULS 조합 적용. unfactored는 양쪽에 G + Q 사용.",
+      "enum": [
+        "en1990",
+        "unfactored"
+      ],
       "type": "string"
     },
     "design_code": {
@@ -1240,10 +1394,19 @@ Rhino 구조 형상을 해석하고 설계기준을 검토한다. Native 해석�
     },
     "engine": {
       "description": "기본 auto는 native 프레임 해석 우선. 셸 검증 또는 셸 형상으로만 native 입력이 거절된 경우 Karamba 경로를 사용한다.\nkaramba는 api → template → rule_based 순. 실제 경로는 analysis_method와 warnings에서 확인.",
+      "enum": [
+        "auto",
+        "native",
+        "karamba"
+      ],
       "type": "string"
     },
     "fabrication": {
       "description": "강재 중공 단면 제작 방식. 기본 cold_formed는 좌굴 곡선 c, hot_finished는 a(S460은 a0).",
+      "enum": [
+        "cold_formed",
+        "hot_finished"
+      ],
       "type": "string"
     },
     "fixed_supports": {
@@ -1279,7 +1442,20 @@ Rhino 구조 형상을 해석하고 설계기준을 검토한다. Native 해석�
     },
     "material": {
       "default": "Steel",
-      "description": "\"Steel\", \"S355\", \"Concrete\", \"Wood\", \"Aluminium\". · 기본값 \"Steel\"",
+      "description": "\"Steel\", \"S235\", \"S355\", \"Concrete\", \"C30/37\", \"Wood\", \"Timber\", \"C24\", \"Aluminium\", \"Aluminum\", \"AlMgSi\". · 기본값 \"Steel\"",
+      "enum": [
+        "Steel",
+        "S235",
+        "S355",
+        "Concrete",
+        "C30/37",
+        "Wood",
+        "Timber",
+        "C24",
+        "Aluminium",
+        "Aluminum",
+        "AlMgSi"
+      ],
       "type": "string"
     },
     "physics": {
@@ -1335,6 +1511,10 @@ Rhino 구조 형상을 해석하고 설계기준을 검토한다. Native 해석�
     },
     "stability": {
       "description": "기본 auto는 초기 불완전성을 반영하고 alpha_cr < 10에서 2차 해석, ≤ 1이면 불안정.\noff는 초기 불완전성을 생략하는 1차 해석.",
+      "enum": [
+        "auto",
+        "off"
+      ],
       "type": "string"
     },
     "title": {
@@ -1343,6 +1523,10 @@ Rhino 구조 형상을 해석하고 설계기준을 검토한다. Native 해석�
     "uls_combination": {
       "anyOf": [
         {
+          "enum": [
+            "6.10",
+            "6.10ab"
+          ],
           "type": "string"
         },
         {
@@ -1353,6 +1537,10 @@ Rhino 구조 형상을 해석하고 설계기준을 검토한다. Native 해석�
     },
     "view": {
       "description": "deflection은 처짐, buckling은 native 해석의 첫 ULS 조합에 대한 좌굴 모드와 alpha_cr을 표시한다. 저장 실행의 좌굴 표시에는 해당 조합의 기록된 alpha_cr이 필요하다.",
+      "enum": [
+        "deflection",
+        "buckling"
+      ],
       "type": "string"
     }
   },
@@ -1773,6 +1961,14 @@ Rhino 구조 형상을 해석하고 설계기준을 검토한다. Native 해석�
     "occupancy": {
       "default": "business",
       "description": "business, mercantile, assembly_unconcentrated, classroom, residential, storage. · 기본값 \"business\"",
+      "enum": [
+        "business",
+        "assembly_unconcentrated",
+        "classroom",
+        "residential",
+        "mercantile",
+        "storage"
+      ],
       "type": "string"
     },
     "plate_bounds_mm": {
@@ -1912,6 +2108,14 @@ Rhino 구조 형상을 해석하고 설계기준을 검토한다. Native 해석�
     "occupancy": {
       "default": "business",
       "description": "business, mercantile, assembly_unconcentrated, classroom, residential, storage. · 기본값 \"business\"",
+      "enum": [
+        "business",
+        "assembly_unconcentrated",
+        "classroom",
+        "residential",
+        "mercantile",
+        "storage"
+      ],
       "type": "string"
     },
     "plate_bounds_mm": {
@@ -4059,7 +4263,7 @@ PAT 해치 패턴이면 문서를 변경하기 전에 `error_code: "asset_requir
 **beyond · RhinoTerminal**
 
 ```txt
-작업 화면을 유지하며 여러 시점과 객체 범위를 타일 PNG로 비교한다. 범위는 문서의 표시 상태 기준이며 픽셀 가시성은 이미지에서 확인한다.
+작업 화면을 유지하며 여러 시점과 객체 범위를 타일 PNG로 비교한다. 범위는 문서의 표시 상태 기준이며 픽셀 가시성은 이미지에서 확인한다. MCP `ImageContent`를 파일로 오프로드하는 클라이언트(`[Resource offloaded to ...]`)에서는 `image_file.path`(`output_path`) 또는 오프로드된 PNG 파일을 이미지 읽기 도구로 직접 열어 실제 픽셀을 확인한다.
 ```
 
 <details><summary>beyond 입력 스키마</summary>
@@ -4562,9 +4766,9 @@ PAT 해치 패턴이면 문서를 변경하기 전에 `error_code: "asset_requir
 **beyond · RhinoTerminal**
 
 ```txt
-현재 모델 뷰를 PNG로 캡처한다. `labels=true`를 켜면 화면 위 실제 가시 형상 표면에 번호 배지(#1..)와 GUID 매핑(`labels_legend`)을 함께 제공하는 GUID 태그 시각(vision) 캡처로 동작한다(활성 클리핑 평면·근평면·불투명 뷰 Z-Buffer 가림 반영, 전역 분산 배치). 대상을 지정하면 실제 선택과 카메라가 바뀌며 isolate와 display_mode도 작업 화면에 적용된다. 고정 크기는 width·height와 scale_percent=100을 함께 지정한다.
+현재 모델 뷰를 실제 뷰포트 종횡비 그대로 PNG로 캡처한다(왜곡 방지를 위해 임의 픽셀 크기 지정 대신 `scale_percent`로만 균일 배율 조정). `labels=true`를 켜면 화면 위 실제 가시 형상 표면에 번호 배지(#1..)와 GUID 매핑(`labels_legend`)을 함께 제공하는 GUID 태그 시각(vision) 캡처로 동작한다(활성 클리핑 평면·근평면·불투명 뷰 Z-Buffer 가림 반영, 전역 분산 배치). 대상을 지정하면 실제 선택과 카메라가 바뀌며 isolate와 display_mode도 작업 화면에 적용된다.
 
-현재 화면만 캡처하며 객체의 저장 공간을 확인하지 않는다. 응답의 status="executed"는 캡처 실행 성공만 뜻하므로 실제 이미지에서 가림·과도한 축소 여부를 확인한다. 활성 Detail을 포함한 Layout 탭은 지원하지 않는다.
+현재 화면만 캡처하며 객체의 저장 공간을 확인하지 않는다. 응답의 status="executed"는 캡처 실행 성공만 뜻하므로 실제 이미지에서 가림·과도한 축소 여부를 확인한다. `include_image=false`이거나 클라이언트가 MCP `ImageContent`를 오프로드(`[Resource offloaded to ...]`)하는 경우 반환된 `image_file.path`(`output_path`) 또는 오프로드된 PNG 파일을 이미지 읽기 도구로 직접 열어 실제 픽셀을 확인한다. 활성 Detail을 포함한 Layout 탭은 지원하지 않는다.
 ```
 
 <details><summary>beyond 입력 스키마</summary>
@@ -4597,19 +4801,6 @@ PAT 해치 패턴이면 문서를 변경하기 전에 `error_code: "asset_requir
     "file_name": {
       "description": "임시 폴더 대신 지정 파일명(.png)으로 저장할 때 지정.",
       "type": "string"
-    },
-    "height": {
-      "anyOf": [
-        {
-          "type": "integer"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "description": "128..2048픽셀",
-      "maximum": 2048,
-      "minimum": 128
     },
     "include_image": {
       "description": "true면 MCP ImageContent(base64)도 함께 반환. 기본 false(경로 반환 후 view_image 권장).",
@@ -4679,19 +4870,6 @@ PAT 해치 패턴이면 문서를 변경하기 전에 `error_code: "asset_requir
         "scene"
       ],
       "type": "string"
-    },
-    "width": {
-      "anyOf": [
-        {
-          "type": "integer"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "description": "128..2048픽셀",
-      "maximum": 2048,
-      "minimum": 128
     }
   },
   "required": [
@@ -4728,19 +4906,6 @@ PAT 해치 패턴이면 문서를 변경하기 전에 `error_code: "asset_requir
       "description": "임시 폴더 대신 지정 파일명(.png)으로 저장할 때 지정.",
       "type": "string"
     },
-    "height": {
-      "anyOf": [
-        {
-          "type": "integer"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "description": "128..2048픽셀",
-      "maximum": 2048,
-      "minimum": 128
-    },
     "include_image": {
       "description": "true면 MCP ImageContent(base64)도 함께 반환. 기본 false(경로 반환 후 view_image 권장).",
       "type": "boolean"
@@ -4809,19 +4974,6 @@ PAT 해치 패턴이면 문서를 변경하기 전에 `error_code: "asset_requir
         "scene"
       ],
       "type": "string"
-    },
-    "width": {
-      "anyOf": [
-        {
-          "type": "integer"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "description": "128..2048픽셀",
-      "maximum": 2048,
-      "minimum": 128
     }
   },
   "type": "object"
@@ -5207,9 +5359,9 @@ PAT 해치 패턴이면 문서를 변경하기 전에 `error_code: "asset_requir
 **beyond · RhinoTerminal**
 
 ```txt
-Named View는 저장된 카메라로 캡처하며, `labels=true`를 켜면 가시 형상 표면에 번호 배지(#1..)와 GUID 매핑(`labels_legend`)을 함께 제공하는 GUID 태그 시각(vision) 캡처로 동작한다(근평면·활성 클리핑 평면·불투명 뷰 Z-Buffer 가림 반영, 전역 분산 배치). Layout은 용지와 Detail의 인쇄 설정을 사용하므로 픽셀 크기·표시 모드·Detail 레이블을 생략한다.
+Named View는 저장된 카메라의 실제 종횡비 그대로 캡처하며(왜곡 방지를 위해 `scale_percent`로만 균일 배율 조정), `labels=true`를 켜면 가시 형상 표면에 번호 배지(#1..)와 GUID 매핑(`labels_legend`)을 함께 제공하는 GUID 태그 시각(vision) 캡처로 동작한다(근평면·활성 클리핑 평면·불투명 뷰 Z-Buffer 가림 반영, 전역 분산 배치). Layout은 용지와 Detail의 인쇄 설정을 사용하므로 표시 모드·Detail 레이블을 생략한다.
 
-Layout은 현재 탭과 관계없이 명시한 시트를 캡처하며, 이미지가 개별 객체의 실제 저장 공간을 증명하지는 않는다. 출력 이미지에서 Detail이 비어 있거나 잘리지 않았는지 직접 확인한다.
+Layout은 현재 탭과 관계없이 명시한 시트를 캡처하며, 이미지가 개별 객체의 실제 저장 공간을 증명하지는 않는다. `include_image=false`이거나 클라이언트가 MCP `ImageContent`를 오프로드(`[Resource offloaded to ...]`)하는 경우 반환된 `image_file.path`(`output_path`) 또는 오프로드된 PNG 파일을 이미지 읽기 도구로 직접 열어 Detail이 비어 있거나 잘리지 않았는지 실제 픽셀을 확인한다.
 ```
 
 <details><summary>beyond 입력 스키마</summary>
@@ -5242,19 +5394,6 @@ Layout은 현재 탭과 관계없이 명시한 시트를 캡처하며, 이미지
     "file_name": {
       "description": "임시 폴더 대신 지정 파일명(.png)으로 저장할 때 지정.",
       "type": "string"
-    },
-    "height": {
-      "anyOf": [
-        {
-          "type": "integer"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "description": "Named View 전용 128..2048픽셀. width와 scale_percent=100을 함께 지정.",
-      "maximum": 2048,
-      "minimum": 128
     },
     "include_image": {
       "description": "true면 MCP ImageContent(base64)도 함께 반환. 기본 false(경로 반환 후 view_image 권장).",
@@ -5306,19 +5445,6 @@ Layout은 현재 탭과 관계없이 명시한 시트를 캡처하며, 이미지
         "layout"
       ],
       "type": "string"
-    },
-    "width": {
-      "anyOf": [
-        {
-          "type": "integer"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "description": "Named View 전용 128..2048픽셀",
-      "maximum": 2048,
-      "minimum": 128
     }
   },
   "required": [
@@ -5357,19 +5483,6 @@ Layout은 현재 탭과 관계없이 명시한 시트를 캡처하며, 이미지
       "description": "임시 폴더 대신 지정 파일명(.png)으로 저장할 때 지정.",
       "type": "string"
     },
-    "height": {
-      "anyOf": [
-        {
-          "type": "integer"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "description": "Named View 전용 128..2048픽셀. width와 scale_percent=100을 함께 지정.",
-      "maximum": 2048,
-      "minimum": 128
-    },
     "include_image": {
       "description": "true면 MCP ImageContent(base64)도 함께 반환. 기본 false(경로 반환 후 view_image 권장).",
       "type": "boolean"
@@ -5420,19 +5533,6 @@ Layout은 현재 탭과 관계없이 명시한 시트를 캡처하며, 이미지
         "layout"
       ],
       "type": "string"
-    },
-    "width": {
-      "anyOf": [
-        {
-          "type": "integer"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "description": "Named View 전용 128..2048픽셀",
-      "maximum": 2048,
-      "minimum": 128
     }
   },
   "required": [
@@ -5615,7 +5715,7 @@ Layout은 현재 탭과 관계없이 명시한 시트를 캡처하며, 이미지
 **beyond · RhinoTerminal**
 
 ```txt
-이미 저장된 캡처 PNG나 `pdf_to_png`로 변환한 도면 이미지의 특정 구간을 Rhino 재캡처 없이 로컬에서 바로 잘라 확인한다. 강제 업스케일 없이 원본 픽셀을 유지하며, `regions`로 여러 부위를 1장 합본으로 묶어 볼 수도 있다.
+이미 저장된 캡처 PNG/JPG/WebP/BMP 또는 PDF 도면의 특정 구간을 Rhino 재캡처나 전체 페이지 PNG 변환 없이 로컬에서 바로 잘라 확인한다. PDF는 선택한 영역만 벡터 크롭 렌더링하며, 래스터 이미지는 강제 업스케일 없이 원본 픽셀을 유지한다. `regions`로 여러 부위를, `pages`로 여러 PDF 페이지를 1장 합본으로 묶어 볼 수도 있다. `include_image=false`이거나 클라이언트가 MCP `ImageContent`를 오프로드(`[Resource offloaded to ...]`)하는 경우 반환된 `image_file.path`(`output_path`) 또는 오프로드된 PNG 파일을 이미지 읽기 도구로 직접 열어 실제 픽셀을 확인한다.
 ```
 
 <details><summary>beyond 입력 스키마</summary>
@@ -5648,6 +5748,19 @@ Layout은 현재 탭과 관계없이 명시한 시트를 캡처하며, 이미지
       "maxItems": 4,
       "minItems": 4
     },
+    "dpi": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "PDF 렌더링 해상도(72..600). PDF가 아니면 지정 불가. 생략·null이면 단일 전체=150, 확대 크롭=300, `pages` 다중 썸네일=120.",
+      "maximum": 600,
+      "minimum": 72
+    },
     "file_name": {
       "description": "임시 폴더 대신 지정 파일명(.png)으로 저장할 때 지정.",
       "type": "string"
@@ -5658,7 +5771,7 @@ Layout은 현재 탭과 관계없이 명시한 시트를 캡처하며, 이미지
       "type": "boolean"
     },
     "image_path": {
-      "description": "프로젝트 루트 기준 상대 이미지 경로(PNG/JPG/WebP/BMP).",
+      "description": "프로젝트 루트 기준 상대 이미지·도면 경로(PNG/JPG/WebP/BMP/PDF).",
       "type": "string"
     },
     "include_image": {
@@ -5672,30 +5785,43 @@ Layout은 현재 탭과 관계없이 명시한 시트를 캡처하며, 이미지
       "minimum": 256,
       "type": "integer"
     },
+    "page": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "확인할 1-based PDF 페이지 번호(1 이상). PDF가 아니면 지정 불가. `pages`와 동시 지정 불가. 생략·null이면 PDF 기본값 1.",
+      "minimum": 1
+    },
+    "pages": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "1..16개 PDF 페이지 썸네일을 1장 합본으로 패킹(`page`·`crop_box`·`region`·`regions`와 동시 지정 불가)."
+    },
     "region": {
       "anyOf": [
         {
-          "const": "full",
-          "type": "string"
-        },
-        {
-          "const": "top_left",
-          "type": "string"
-        },
-        {
-          "const": "top_right",
-          "type": "string"
-        },
-        {
-          "const": "bottom_left",
-          "type": "string"
-        },
-        {
-          "const": "bottom_right",
-          "type": "string"
-        },
-        {
-          "const": "center",
+          "enum": [
+            "full",
+            "top_left",
+            "top_right",
+            "bottom_left",
+            "bottom_right",
+            "center"
+          ],
           "type": "string"
         },
         {
@@ -5708,16 +5834,63 @@ Layout은 현재 탭과 관계없이 명시한 시트를 캡처하며, 이미지
       "anyOf": [
         {
           "items": {
-            "additionalProperties": true,
-            "type": "object"
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "crop_box": {
+                    "items": {
+                      "type": "number"
+                    },
+                    "maxItems": 4,
+                    "minItems": 4,
+                    "type": "array"
+                  },
+                  "label": {
+                    "maxLength": 64,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "crop_box"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "label": {
+                    "maxLength": 64,
+                    "type": "string"
+                  },
+                  "region": {
+                    "enum": [
+                      "full",
+                      "top_left",
+                      "top_right",
+                      "bottom_left",
+                      "bottom_right",
+                      "center"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "region"
+                ],
+                "type": "object"
+              }
+            ]
           },
+          "maxItems": 9,
+          "minItems": 1,
           "type": "array"
         },
         {
           "type": "null"
         }
       ],
-      "description": "1..9개 영역을 1장 합본으로 패킹. 각 항목은 crop_box 또는 region과 선택적 label 지정."
+      "description": "1..9개 영역을 1장 합본으로 패킹. 각 항목은 crop_box 또는 region(상호 배타)과 선택적 label 지정."
     },
     "save_mode": {
       "description": "temp(기본·단순 확인용) 또는 save(중간·최종 결과물을 Plan captures/에 보관).",
@@ -5762,6 +5935,19 @@ Layout은 현재 탭과 관계없이 명시한 시트를 캡처하며, 이미지
       "maxItems": 4,
       "minItems": 4
     },
+    "dpi": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "PDF 렌더링 해상도(72..600). PDF가 아니면 지정 불가. 생략·null이면 단일 전체=150, 확대 크롭=300, `pages` 다중 썸네일=120.",
+      "maximum": 600,
+      "minimum": 72
+    },
     "file_name": {
       "description": "임시 폴더 대신 지정 파일명(.png)으로 저장할 때 지정.",
       "type": "string"
@@ -5772,7 +5958,7 @@ Layout은 현재 탭과 관계없이 명시한 시트를 캡처하며, 이미지
       "type": "boolean"
     },
     "image_path": {
-      "description": "프로젝트 루트 기준 상대 이미지 경로(PNG/JPG/WebP/BMP).",
+      "description": "프로젝트 루트 기준 상대 이미지·도면 경로(PNG/JPG/WebP/BMP/PDF).",
       "type": "string"
     },
     "include_image": {
@@ -5786,30 +5972,43 @@ Layout은 현재 탭과 관계없이 명시한 시트를 캡처하며, 이미지
       "minimum": 256,
       "type": "integer"
     },
+    "page": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "확인할 1-based PDF 페이지 번호(1 이상). PDF가 아니면 지정 불가. `pages`와 동시 지정 불가. 생략·null이면 PDF 기본값 1.",
+      "minimum": 1
+    },
+    "pages": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "1..16개 PDF 페이지 썸네일을 1장 합본으로 패킹(`page`·`crop_box`·`region`·`regions`와 동시 지정 불가)."
+    },
     "region": {
       "anyOf": [
         {
-          "const": "full",
-          "type": "string"
-        },
-        {
-          "const": "top_left",
-          "type": "string"
-        },
-        {
-          "const": "top_right",
-          "type": "string"
-        },
-        {
-          "const": "bottom_left",
-          "type": "string"
-        },
-        {
-          "const": "bottom_right",
-          "type": "string"
-        },
-        {
-          "const": "center",
+          "enum": [
+            "full",
+            "top_left",
+            "top_right",
+            "bottom_left",
+            "bottom_right",
+            "center"
+          ],
           "type": "string"
         },
         {
@@ -5822,16 +6021,63 @@ Layout은 현재 탭과 관계없이 명시한 시트를 캡처하며, 이미지
       "anyOf": [
         {
           "items": {
-            "additionalProperties": true,
-            "type": "object"
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "crop_box": {
+                    "items": {
+                      "type": "number"
+                    },
+                    "maxItems": 4,
+                    "minItems": 4,
+                    "type": "array"
+                  },
+                  "label": {
+                    "maxLength": 64,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "crop_box"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "label": {
+                    "maxLength": 64,
+                    "type": "string"
+                  },
+                  "region": {
+                    "enum": [
+                      "full",
+                      "top_left",
+                      "top_right",
+                      "bottom_left",
+                      "bottom_right",
+                      "center"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "region"
+                ],
+                "type": "object"
+              }
+            ]
           },
+          "maxItems": 9,
+          "minItems": 1,
           "type": "array"
         },
         {
           "type": "null"
         }
       ],
-      "description": "1..9개 영역을 1장 합본으로 패킹. 각 항목은 crop_box 또는 region과 선택적 label 지정."
+      "description": "1..9개 영역을 1장 합본으로 패킹. 각 항목은 crop_box 또는 region(상호 배타)과 선택적 label 지정."
     },
     "save_mode": {
       "description": "temp(기본·단순 확인용) 또는 save(중간·최종 결과물을 Plan captures/에 보관).",
@@ -5863,6 +6109,12 @@ Layout은 현재 탭과 관계없이 명시한 시트를 캡처하며, 이미지
       "maxItems": 4,
       "minItems": 4,
       "type": "array"
+    },
+    "effective_dpi": {
+      "type": "number"
+    },
+    "elapsed_ms": {
+      "type": "integer"
     },
     "error_code": {
       "type": "string"
@@ -5924,6 +6176,21 @@ Layout은 현재 탭과 관계없이 명시한 시트를 캡처하며, 이미지
       "minItems": 2,
       "type": "array"
     },
+    "page": {
+      "type": "integer"
+    },
+    "page_count": {
+      "type": "integer"
+    },
+    "pages": {
+      "items": {
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "render_dpi": {
+      "type": "integer"
+    },
     "source_path": {
       "type": "string"
     },
@@ -5953,6 +6220,9 @@ Layout은 현재 탭과 관계없이 명시한 시트를 캡처하며, 이미지
             "minItems": 4,
             "type": "array"
           },
+          "effective_dpi": {
+            "type": "number"
+          },
           "index": {
             "type": "integer"
           },
@@ -5966,6 +6236,9 @@ Layout은 현재 탭과 관계없이 명시한 시트를 캡처하며, 이미지
             "maxItems": 4,
             "minItems": 4,
             "type": "array"
+          },
+          "page": {
+            "type": "integer"
           },
           "tile_size": {
             "items": {
@@ -6035,12 +6308,27 @@ Layout은 현재 탭과 관계없이 명시한 시트를 캡처하며, 이미지
           "model_path": {
             "type": "string"
           },
+          "owner_busy": {
+            "type": "boolean"
+          },
+          "owner_client": {
+            "type": "string"
+          },
+          "owner_idle_seconds": {
+            "type": "number"
+          },
+          "owner_pid": {
+            "type": "integer"
+          },
           "reason": {
             "type": "string"
           },
           "state": {
             "description": "recovering·unconfirmed이면 이전 실행 결과부터 확인한다.",
             "type": "string"
+          },
+          "takeover_eligible": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -6066,7 +6354,7 @@ Layout은 현재 탭과 관계없이 명시한 시트를 캡처하며, 이미지
 **beyond**
 
 ```txt
-connect_01-list_up tool에서 고른 문서의 host_id와 model_path로 연결한다. 같은 문서에 이미 연결되어 있으면 기존 connection_id를 반환한다.
+connect_01-list_up tool에서 고른 문서의 host_id와 model_path로 연결한다. 같은 문서에 이미 연결되어 있으면 기존 connection_id를 반환한다. 대상이 유휴 상태의 `in_use`(`owner_busy=false`)일 때 `takeover=true`로 안전하게 인계받을 수 있다(작업 중 `owner_busy=true`는 거부).
 ```
 
 <details><summary>beyond 입력 스키마</summary>
@@ -6080,6 +6368,11 @@ connect_01-list_up tool에서 고른 문서의 host_id와 model_path로 연결�
     },
     "model_path": {
       "type": "string"
+    },
+    "takeover": {
+      "default": false,
+      "description": "true면 다른 클라이언트가 유휴(owner_busy=false) 점유 중일 때 안전하게 인계받는다(작업 중이면 거부). · 기본값 false",
+      "type": "boolean"
     }
   },
   "required": [
@@ -6128,7 +6421,7 @@ connect_01-list_up tool에서 고른 문서의 host_id와 model_path로 연결�
 **beyond**
 
 ```txt
-저장된 .3dm을 새 Rhino 창에서 연다. 시작을 기다리는 중이면 같은 경로와 request_id로 조회한다. 독립 실행이 거부되면 Rhino에서 파일을 열고 almondconnect를 실행한다.
+저장된 .3dm을 새 Rhino 창에서 연다. 시작을 기다리는 중이면 같은 경로와 request_id로 조회한다. 독립 실행이 거부되면 Rhino에서 파일을 직접 연 뒤 connect_01-list_up tool과 connect_02-session tool로 연결한다.
 ```
 
 <details><summary>beyond 입력 스키마</summary>
@@ -6319,9 +6612,9 @@ Rhino 문서를 저장한 뒤 해당 Rhino 창을 닫는다. 같은 connection_i
 **beyond · RhinoTerminal**
 
 ```txt
-Rhino 기술 자료를 조회한다. `basic`(기본값)은 공통 도구명과 자료 목록, `metadata`는 메타데이터 키·저장 위치·값 형식, `rhino_scripting`은 스크립팅 문서, `rhinocode`는 실행 지침이다.
+Rhino 기술 자료를 조회한다. `basic`(기본값)은 공개 도구명(`beyond`는 `connect_*` 포함)·한줄 요약(`tools_summary`)과 자료 목록, `metadata`는 메타데이터 키·저장 위치·값 형식·레이어/재질 규칙, `about-rhino`는 Rhino의 Group·Block·편집 맥락과 작업 활용, `script_preset`은 작업 유형별 검증된 RhinoCode 스크립트 프리셋과 입력 규격, `rhinocode`는 RhinoCode 코드·커맨드 실행·RhinoCommon/rhinoscriptsyntax 참고 지침이다.
 
-새 세션에서 첫 설계 판단 전에 `fundamental`의 두 지침을 각각 조회한다. `framework`와 `workflow`는 작업에 맞게 조회한다. `policy`, `fundamental`, `framework`, `workflow` 중 한 항목만 지정한다. 원문과 출처·해시를 반환하며, 해당 그림은 같은 응답에 첨부한다.
+단일 조회(`policy`) 또는 일괄 조회(`policies`, `1`개 이상) 중 하나만 지정한다(둘 다 생략하면 `policy="basic"`). 원문 또는 구조화 JSON과 `source_refs`·`guide_version`을 반환한다.
 ```
 
 <details><summary>beyond · RhinoTerminal 입력 스키마</summary>
@@ -6329,39 +6622,49 @@ Rhino 기술 자료를 조회한다. `basic`(기본값)은 공통 도구명과 �
 ```json
 {
   "additionalProperties": false,
+  "not": {
+    "allOf": [
+      {
+        "not": {
+          "properties": {
+            "policies": false
+          }
+        }
+      },
+      {
+        "not": {
+          "properties": {
+            "policy": false
+          },
+          "required": [
+            "policies"
+          ]
+        }
+      }
+    ]
+  },
   "properties": {
-    "framework": {
-      "enum": [
-        "defining-goal",
-        "about-rhino",
-        "glossary"
-      ],
-      "type": "string"
-    },
-    "fundamental": {
-      "enum": [
-        "drawing-analysis",
-        "space-and-assembly"
-      ],
-      "type": "string"
+    "policies": {
+      "items": {
+        "enum": [
+          "basic",
+          "metadata",
+          "about-rhino",
+          "script_preset",
+          "rhinocode"
+        ],
+        "type": "string"
+      },
+      "minItems": 1,
+      "type": "array"
     },
     "policy": {
       "enum": [
         "basic",
         "metadata",
-        "rhino_scripting",
+        "about-rhino",
+        "script_preset",
         "rhinocode"
-      ],
-      "type": "string"
-    },
-    "workflow": {
-      "enum": [
-        "inspection",
-        "drawing",
-        "construction_detail",
-        "feedback_reporting",
-        "db_metadata_align",
-        "document_align"
       ],
       "type": "string"
     }
@@ -6382,23 +6685,27 @@ Rhino 기술 자료를 조회한다. `basic`(기본값)은 공통 도구명과 �
         "available_policies": {
           "additionalProperties": false,
           "properties": {
+            "about-rhino": {
+              "type": "string"
+            },
             "basic": {
               "type": "string"
             },
             "metadata": {
               "type": "string"
             },
-            "rhino_scripting": {
+            "rhinocode": {
               "type": "string"
             },
-            "rhinocode": {
+            "script_preset": {
               "type": "string"
             }
           },
           "required": [
             "basic",
             "metadata",
-            "rhino_scripting",
+            "about-rhino",
+            "script_preset",
             "rhinocode"
           ],
           "type": "object"
@@ -6415,13 +6722,20 @@ Rhino 기술 자료를 조회한다. `basic`(기본값)은 공통 도구명과 �
             "type": "string"
           },
           "type": "array"
+        },
+        "tools_summary": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
         }
       },
       "required": [
         "guide_version",
         "selected_policy",
         "available_policies",
-        "tools"
+        "tools",
+        "tools_summary"
       ],
       "type": "object"
     },
@@ -6470,45 +6784,76 @@ Rhino 기술 자료를 조회한다. `basic`(기본값)은 공통 도구명과 �
         "guide_version": {
           "type": "string"
         },
-        "scripting_skill": {
-          "properties": {
-            "sources": {
-              "items": {
-                "properties": {
-                  "path": {
-                    "type": "string"
-                  },
-                  "sha256": {
-                    "type": "string"
-                  },
-                  "text": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "path",
-                  "sha256",
-                  "text"
-                ],
-                "type": "object"
-              },
-              "type": "array"
-            }
-          },
-          "required": [
-            "sources"
-          ],
-          "type": "object"
-        },
         "selected_policy": {
-          "const": "rhino_scripting",
+          "const": "about-rhino",
+          "type": "string"
+        },
+        "source_refs": {
+          "items": {
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path",
+              "sha256"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "text": {
           "type": "string"
         }
       },
       "required": [
         "guide_version",
         "selected_policy",
-        "scripting_skill"
+        "text",
+        "source_refs"
+      ],
+      "type": "object"
+    },
+    {
+      "properties": {
+        "guide_version": {
+          "type": "string"
+        },
+        "selected_policy": {
+          "const": "script_preset",
+          "type": "string"
+        },
+        "source_refs": {
+          "items": {
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path",
+              "sha256"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "guide_version",
+        "selected_policy",
+        "text",
+        "source_refs"
       ],
       "type": "object"
     },
@@ -6556,87 +6901,1030 @@ Rhino 기술 자료를 조회한다. `basic`(기본값)은 공통 도구명과 �
         "guide_version": {
           "type": "string"
         },
-        "selected_guide": {
-          "anyOf": [
-            {
-              "properties": {
-                "fundamental": {
-                  "enum": [
-                    "drawing-analysis",
-                    "space-and-assembly"
+        "policies": {
+          "additionalProperties": false,
+          "properties": {
+            "about-rhino": {
+              "anyOf": [
+                {
+                  "properties": {
+                    "available_policies": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "about-rhino": {
+                          "type": "string"
+                        },
+                        "basic": {
+                          "type": "string"
+                        },
+                        "metadata": {
+                          "type": "string"
+                        },
+                        "rhinocode": {
+                          "type": "string"
+                        },
+                        "script_preset": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "basic",
+                        "metadata",
+                        "about-rhino",
+                        "script_preset",
+                        "rhinocode"
+                      ],
+                      "type": "object"
+                    },
+                    "selected_policy": {
+                      "const": "basic",
+                      "type": "string"
+                    },
+                    "tools": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "tools_summary": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "selected_policy",
+                    "available_policies",
+                    "tools",
+                    "tools_summary"
                   ],
-                  "type": "string"
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "policy": {
+                      "additionalProperties": true,
+                      "type": "object"
+                    },
+                    "selected_policy": {
+                      "const": "metadata",
+                      "type": "string"
+                    },
+                    "source_refs": {
+                      "items": {
+                        "properties": {
+                          "path": {
+                            "type": "string"
+                          },
+                          "sha256": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "path",
+                          "sha256"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "selected_policy",
+                    "policy",
+                    "source_refs"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "selected_policy": {
+                      "const": "about-rhino",
+                      "type": "string"
+                    },
+                    "source_refs": {
+                      "items": {
+                        "properties": {
+                          "path": {
+                            "type": "string"
+                          },
+                          "sha256": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "path",
+                          "sha256"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "selected_policy",
+                    "text",
+                    "source_refs"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "selected_policy": {
+                      "const": "script_preset",
+                      "type": "string"
+                    },
+                    "source_refs": {
+                      "items": {
+                        "properties": {
+                          "path": {
+                            "type": "string"
+                          },
+                          "sha256": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "path",
+                          "sha256"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "selected_policy",
+                    "text",
+                    "source_refs"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "selected_policy": {
+                      "const": "rhinocode",
+                      "type": "string"
+                    },
+                    "source_refs": {
+                      "items": {
+                        "properties": {
+                          "path": {
+                            "type": "string"
+                          },
+                          "sha256": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "path",
+                          "sha256"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "selected_policy",
+                    "text",
+                    "source_refs"
+                  ],
+                  "type": "object"
                 }
-              },
-              "required": [
-                "fundamental"
-              ],
-              "type": "object"
+              ]
             },
-            {
-              "properties": {
-                "framework": {
-                  "enum": [
-                    "defining-goal",
-                    "about-rhino",
-                    "glossary"
+            "basic": {
+              "anyOf": [
+                {
+                  "properties": {
+                    "available_policies": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "about-rhino": {
+                          "type": "string"
+                        },
+                        "basic": {
+                          "type": "string"
+                        },
+                        "metadata": {
+                          "type": "string"
+                        },
+                        "rhinocode": {
+                          "type": "string"
+                        },
+                        "script_preset": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "basic",
+                        "metadata",
+                        "about-rhino",
+                        "script_preset",
+                        "rhinocode"
+                      ],
+                      "type": "object"
+                    },
+                    "selected_policy": {
+                      "const": "basic",
+                      "type": "string"
+                    },
+                    "tools": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "tools_summary": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "selected_policy",
+                    "available_policies",
+                    "tools",
+                    "tools_summary"
                   ],
-                  "type": "string"
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "policy": {
+                      "additionalProperties": true,
+                      "type": "object"
+                    },
+                    "selected_policy": {
+                      "const": "metadata",
+                      "type": "string"
+                    },
+                    "source_refs": {
+                      "items": {
+                        "properties": {
+                          "path": {
+                            "type": "string"
+                          },
+                          "sha256": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "path",
+                          "sha256"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "selected_policy",
+                    "policy",
+                    "source_refs"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "selected_policy": {
+                      "const": "about-rhino",
+                      "type": "string"
+                    },
+                    "source_refs": {
+                      "items": {
+                        "properties": {
+                          "path": {
+                            "type": "string"
+                          },
+                          "sha256": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "path",
+                          "sha256"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "selected_policy",
+                    "text",
+                    "source_refs"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "selected_policy": {
+                      "const": "script_preset",
+                      "type": "string"
+                    },
+                    "source_refs": {
+                      "items": {
+                        "properties": {
+                          "path": {
+                            "type": "string"
+                          },
+                          "sha256": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "path",
+                          "sha256"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "selected_policy",
+                    "text",
+                    "source_refs"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "selected_policy": {
+                      "const": "rhinocode",
+                      "type": "string"
+                    },
+                    "source_refs": {
+                      "items": {
+                        "properties": {
+                          "path": {
+                            "type": "string"
+                          },
+                          "sha256": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "path",
+                          "sha256"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "selected_policy",
+                    "text",
+                    "source_refs"
+                  ],
+                  "type": "object"
                 }
-              },
-              "required": [
-                "framework"
-              ],
-              "type": "object"
+              ]
             },
-            {
-              "properties": {
-                "workflow": {
-                  "enum": [
-                    "inspection",
-                    "drawing",
-                    "construction_detail",
-                    "feedback_reporting",
-                    "db_metadata_align",
-                    "document_align"
+            "metadata": {
+              "anyOf": [
+                {
+                  "properties": {
+                    "available_policies": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "about-rhino": {
+                          "type": "string"
+                        },
+                        "basic": {
+                          "type": "string"
+                        },
+                        "metadata": {
+                          "type": "string"
+                        },
+                        "rhinocode": {
+                          "type": "string"
+                        },
+                        "script_preset": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "basic",
+                        "metadata",
+                        "about-rhino",
+                        "script_preset",
+                        "rhinocode"
+                      ],
+                      "type": "object"
+                    },
+                    "selected_policy": {
+                      "const": "basic",
+                      "type": "string"
+                    },
+                    "tools": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "tools_summary": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "selected_policy",
+                    "available_policies",
+                    "tools",
+                    "tools_summary"
                   ],
-                  "type": "string"
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "policy": {
+                      "additionalProperties": true,
+                      "type": "object"
+                    },
+                    "selected_policy": {
+                      "const": "metadata",
+                      "type": "string"
+                    },
+                    "source_refs": {
+                      "items": {
+                        "properties": {
+                          "path": {
+                            "type": "string"
+                          },
+                          "sha256": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "path",
+                          "sha256"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "selected_policy",
+                    "policy",
+                    "source_refs"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "selected_policy": {
+                      "const": "about-rhino",
+                      "type": "string"
+                    },
+                    "source_refs": {
+                      "items": {
+                        "properties": {
+                          "path": {
+                            "type": "string"
+                          },
+                          "sha256": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "path",
+                          "sha256"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "selected_policy",
+                    "text",
+                    "source_refs"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "selected_policy": {
+                      "const": "script_preset",
+                      "type": "string"
+                    },
+                    "source_refs": {
+                      "items": {
+                        "properties": {
+                          "path": {
+                            "type": "string"
+                          },
+                          "sha256": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "path",
+                          "sha256"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "selected_policy",
+                    "text",
+                    "source_refs"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "selected_policy": {
+                      "const": "rhinocode",
+                      "type": "string"
+                    },
+                    "source_refs": {
+                      "items": {
+                        "properties": {
+                          "path": {
+                            "type": "string"
+                          },
+                          "sha256": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "path",
+                          "sha256"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "selected_policy",
+                    "text",
+                    "source_refs"
+                  ],
+                  "type": "object"
                 }
-              },
-              "required": [
-                "workflow"
-              ],
-              "type": "object"
+              ]
+            },
+            "rhinocode": {
+              "anyOf": [
+                {
+                  "properties": {
+                    "available_policies": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "about-rhino": {
+                          "type": "string"
+                        },
+                        "basic": {
+                          "type": "string"
+                        },
+                        "metadata": {
+                          "type": "string"
+                        },
+                        "rhinocode": {
+                          "type": "string"
+                        },
+                        "script_preset": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "basic",
+                        "metadata",
+                        "about-rhino",
+                        "script_preset",
+                        "rhinocode"
+                      ],
+                      "type": "object"
+                    },
+                    "selected_policy": {
+                      "const": "basic",
+                      "type": "string"
+                    },
+                    "tools": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "tools_summary": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "selected_policy",
+                    "available_policies",
+                    "tools",
+                    "tools_summary"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "policy": {
+                      "additionalProperties": true,
+                      "type": "object"
+                    },
+                    "selected_policy": {
+                      "const": "metadata",
+                      "type": "string"
+                    },
+                    "source_refs": {
+                      "items": {
+                        "properties": {
+                          "path": {
+                            "type": "string"
+                          },
+                          "sha256": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "path",
+                          "sha256"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "selected_policy",
+                    "policy",
+                    "source_refs"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "selected_policy": {
+                      "const": "about-rhino",
+                      "type": "string"
+                    },
+                    "source_refs": {
+                      "items": {
+                        "properties": {
+                          "path": {
+                            "type": "string"
+                          },
+                          "sha256": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "path",
+                          "sha256"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "selected_policy",
+                    "text",
+                    "source_refs"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "selected_policy": {
+                      "const": "script_preset",
+                      "type": "string"
+                    },
+                    "source_refs": {
+                      "items": {
+                        "properties": {
+                          "path": {
+                            "type": "string"
+                          },
+                          "sha256": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "path",
+                          "sha256"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "selected_policy",
+                    "text",
+                    "source_refs"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "selected_policy": {
+                      "const": "rhinocode",
+                      "type": "string"
+                    },
+                    "source_refs": {
+                      "items": {
+                        "properties": {
+                          "path": {
+                            "type": "string"
+                          },
+                          "sha256": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "path",
+                          "sha256"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "selected_policy",
+                    "text",
+                    "source_refs"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "script_preset": {
+              "anyOf": [
+                {
+                  "properties": {
+                    "available_policies": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "about-rhino": {
+                          "type": "string"
+                        },
+                        "basic": {
+                          "type": "string"
+                        },
+                        "metadata": {
+                          "type": "string"
+                        },
+                        "rhinocode": {
+                          "type": "string"
+                        },
+                        "script_preset": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "basic",
+                        "metadata",
+                        "about-rhino",
+                        "script_preset",
+                        "rhinocode"
+                      ],
+                      "type": "object"
+                    },
+                    "selected_policy": {
+                      "const": "basic",
+                      "type": "string"
+                    },
+                    "tools": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "tools_summary": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "selected_policy",
+                    "available_policies",
+                    "tools",
+                    "tools_summary"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "policy": {
+                      "additionalProperties": true,
+                      "type": "object"
+                    },
+                    "selected_policy": {
+                      "const": "metadata",
+                      "type": "string"
+                    },
+                    "source_refs": {
+                      "items": {
+                        "properties": {
+                          "path": {
+                            "type": "string"
+                          },
+                          "sha256": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "path",
+                          "sha256"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "selected_policy",
+                    "policy",
+                    "source_refs"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "selected_policy": {
+                      "const": "about-rhino",
+                      "type": "string"
+                    },
+                    "source_refs": {
+                      "items": {
+                        "properties": {
+                          "path": {
+                            "type": "string"
+                          },
+                          "sha256": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "path",
+                          "sha256"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "selected_policy",
+                    "text",
+                    "source_refs"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "selected_policy": {
+                      "const": "script_preset",
+                      "type": "string"
+                    },
+                    "source_refs": {
+                      "items": {
+                        "properties": {
+                          "path": {
+                            "type": "string"
+                          },
+                          "sha256": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "path",
+                          "sha256"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "selected_policy",
+                    "text",
+                    "source_refs"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "selected_policy": {
+                      "const": "rhinocode",
+                      "type": "string"
+                    },
+                    "source_refs": {
+                      "items": {
+                        "properties": {
+                          "path": {
+                            "type": "string"
+                          },
+                          "sha256": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "path",
+                          "sha256"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "selected_policy",
+                    "text",
+                    "source_refs"
+                  ],
+                  "type": "object"
+                }
+              ]
             }
-          ]
+          },
+          "type": "object"
         },
-        "source_refs": {
+        "selected_policies": {
           "items": {
-            "properties": {
-              "path": {
-                "type": "string"
-              },
-              "sha256": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "path",
-              "sha256"
+            "enum": [
+              "basic",
+              "metadata",
+              "about-rhino",
+              "script_preset",
+              "rhinocode"
             ],
-            "type": "object"
+            "type": "string"
           },
           "type": "array"
-        },
-        "text": {
-          "type": "string"
         }
       },
       "required": [
         "guide_version",
-        "selected_guide",
-        "text",
-        "source_refs"
+        "selected_policies",
+        "policies"
       ],
       "type": "object"
     },
@@ -6666,23 +7954,27 @@ Rhino 기술 자료를 조회한다. `basic`(기본값)은 공통 도구명과 �
     "available_policies": {
       "additionalProperties": false,
       "properties": {
+        "about-rhino": {
+          "type": "string"
+        },
         "basic": {
           "type": "string"
         },
         "metadata": {
           "type": "string"
         },
-        "rhino_scripting": {
+        "rhinocode": {
           "type": "string"
         },
-        "rhinocode": {
+        "script_preset": {
           "type": "string"
         }
       },
       "required": [
         "basic",
         "metadata",
-        "rhino_scripting",
+        "about-rhino",
+        "script_preset",
         "rhinocode"
       ],
       "type": "object"
@@ -6699,99 +7991,1035 @@ Rhino 기술 자료를 조회한다. `basic`(기본값)은 공통 도구명과 �
     "message": {
       "type": "string"
     },
+    "policies": {
+      "additionalProperties": false,
+      "properties": {
+        "about-rhino": {
+          "anyOf": [
+            {
+              "properties": {
+                "available_policies": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "about-rhino": {
+                      "type": "string"
+                    },
+                    "basic": {
+                      "type": "string"
+                    },
+                    "metadata": {
+                      "type": "string"
+                    },
+                    "rhinocode": {
+                      "type": "string"
+                    },
+                    "script_preset": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "basic",
+                    "metadata",
+                    "about-rhino",
+                    "script_preset",
+                    "rhinocode"
+                  ],
+                  "type": "object"
+                },
+                "selected_policy": {
+                  "const": "basic",
+                  "type": "string"
+                },
+                "tools": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "tools_summary": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                }
+              },
+              "required": [
+                "selected_policy",
+                "available_policies",
+                "tools",
+                "tools_summary"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "policy": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "selected_policy": {
+                  "const": "metadata",
+                  "type": "string"
+                },
+                "source_refs": {
+                  "items": {
+                    "properties": {
+                      "path": {
+                        "type": "string"
+                      },
+                      "sha256": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "sha256"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "selected_policy",
+                "policy",
+                "source_refs"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "selected_policy": {
+                  "const": "about-rhino",
+                  "type": "string"
+                },
+                "source_refs": {
+                  "items": {
+                    "properties": {
+                      "path": {
+                        "type": "string"
+                      },
+                      "sha256": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "sha256"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "selected_policy",
+                "text",
+                "source_refs"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "selected_policy": {
+                  "const": "script_preset",
+                  "type": "string"
+                },
+                "source_refs": {
+                  "items": {
+                    "properties": {
+                      "path": {
+                        "type": "string"
+                      },
+                      "sha256": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "sha256"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "selected_policy",
+                "text",
+                "source_refs"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "selected_policy": {
+                  "const": "rhinocode",
+                  "type": "string"
+                },
+                "source_refs": {
+                  "items": {
+                    "properties": {
+                      "path": {
+                        "type": "string"
+                      },
+                      "sha256": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "sha256"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "selected_policy",
+                "text",
+                "source_refs"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "basic": {
+          "anyOf": [
+            {
+              "properties": {
+                "available_policies": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "about-rhino": {
+                      "type": "string"
+                    },
+                    "basic": {
+                      "type": "string"
+                    },
+                    "metadata": {
+                      "type": "string"
+                    },
+                    "rhinocode": {
+                      "type": "string"
+                    },
+                    "script_preset": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "basic",
+                    "metadata",
+                    "about-rhino",
+                    "script_preset",
+                    "rhinocode"
+                  ],
+                  "type": "object"
+                },
+                "selected_policy": {
+                  "const": "basic",
+                  "type": "string"
+                },
+                "tools": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "tools_summary": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                }
+              },
+              "required": [
+                "selected_policy",
+                "available_policies",
+                "tools",
+                "tools_summary"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "policy": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "selected_policy": {
+                  "const": "metadata",
+                  "type": "string"
+                },
+                "source_refs": {
+                  "items": {
+                    "properties": {
+                      "path": {
+                        "type": "string"
+                      },
+                      "sha256": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "sha256"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "selected_policy",
+                "policy",
+                "source_refs"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "selected_policy": {
+                  "const": "about-rhino",
+                  "type": "string"
+                },
+                "source_refs": {
+                  "items": {
+                    "properties": {
+                      "path": {
+                        "type": "string"
+                      },
+                      "sha256": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "sha256"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "selected_policy",
+                "text",
+                "source_refs"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "selected_policy": {
+                  "const": "script_preset",
+                  "type": "string"
+                },
+                "source_refs": {
+                  "items": {
+                    "properties": {
+                      "path": {
+                        "type": "string"
+                      },
+                      "sha256": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "sha256"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "selected_policy",
+                "text",
+                "source_refs"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "selected_policy": {
+                  "const": "rhinocode",
+                  "type": "string"
+                },
+                "source_refs": {
+                  "items": {
+                    "properties": {
+                      "path": {
+                        "type": "string"
+                      },
+                      "sha256": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "sha256"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "selected_policy",
+                "text",
+                "source_refs"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "metadata": {
+          "anyOf": [
+            {
+              "properties": {
+                "available_policies": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "about-rhino": {
+                      "type": "string"
+                    },
+                    "basic": {
+                      "type": "string"
+                    },
+                    "metadata": {
+                      "type": "string"
+                    },
+                    "rhinocode": {
+                      "type": "string"
+                    },
+                    "script_preset": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "basic",
+                    "metadata",
+                    "about-rhino",
+                    "script_preset",
+                    "rhinocode"
+                  ],
+                  "type": "object"
+                },
+                "selected_policy": {
+                  "const": "basic",
+                  "type": "string"
+                },
+                "tools": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "tools_summary": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                }
+              },
+              "required": [
+                "selected_policy",
+                "available_policies",
+                "tools",
+                "tools_summary"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "policy": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "selected_policy": {
+                  "const": "metadata",
+                  "type": "string"
+                },
+                "source_refs": {
+                  "items": {
+                    "properties": {
+                      "path": {
+                        "type": "string"
+                      },
+                      "sha256": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "sha256"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "selected_policy",
+                "policy",
+                "source_refs"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "selected_policy": {
+                  "const": "about-rhino",
+                  "type": "string"
+                },
+                "source_refs": {
+                  "items": {
+                    "properties": {
+                      "path": {
+                        "type": "string"
+                      },
+                      "sha256": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "sha256"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "selected_policy",
+                "text",
+                "source_refs"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "selected_policy": {
+                  "const": "script_preset",
+                  "type": "string"
+                },
+                "source_refs": {
+                  "items": {
+                    "properties": {
+                      "path": {
+                        "type": "string"
+                      },
+                      "sha256": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "sha256"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "selected_policy",
+                "text",
+                "source_refs"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "selected_policy": {
+                  "const": "rhinocode",
+                  "type": "string"
+                },
+                "source_refs": {
+                  "items": {
+                    "properties": {
+                      "path": {
+                        "type": "string"
+                      },
+                      "sha256": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "sha256"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "selected_policy",
+                "text",
+                "source_refs"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "rhinocode": {
+          "anyOf": [
+            {
+              "properties": {
+                "available_policies": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "about-rhino": {
+                      "type": "string"
+                    },
+                    "basic": {
+                      "type": "string"
+                    },
+                    "metadata": {
+                      "type": "string"
+                    },
+                    "rhinocode": {
+                      "type": "string"
+                    },
+                    "script_preset": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "basic",
+                    "metadata",
+                    "about-rhino",
+                    "script_preset",
+                    "rhinocode"
+                  ],
+                  "type": "object"
+                },
+                "selected_policy": {
+                  "const": "basic",
+                  "type": "string"
+                },
+                "tools": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "tools_summary": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                }
+              },
+              "required": [
+                "selected_policy",
+                "available_policies",
+                "tools",
+                "tools_summary"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "policy": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "selected_policy": {
+                  "const": "metadata",
+                  "type": "string"
+                },
+                "source_refs": {
+                  "items": {
+                    "properties": {
+                      "path": {
+                        "type": "string"
+                      },
+                      "sha256": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "sha256"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "selected_policy",
+                "policy",
+                "source_refs"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "selected_policy": {
+                  "const": "about-rhino",
+                  "type": "string"
+                },
+                "source_refs": {
+                  "items": {
+                    "properties": {
+                      "path": {
+                        "type": "string"
+                      },
+                      "sha256": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "sha256"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "selected_policy",
+                "text",
+                "source_refs"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "selected_policy": {
+                  "const": "script_preset",
+                  "type": "string"
+                },
+                "source_refs": {
+                  "items": {
+                    "properties": {
+                      "path": {
+                        "type": "string"
+                      },
+                      "sha256": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "sha256"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "selected_policy",
+                "text",
+                "source_refs"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "selected_policy": {
+                  "const": "rhinocode",
+                  "type": "string"
+                },
+                "source_refs": {
+                  "items": {
+                    "properties": {
+                      "path": {
+                        "type": "string"
+                      },
+                      "sha256": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "sha256"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "selected_policy",
+                "text",
+                "source_refs"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "script_preset": {
+          "anyOf": [
+            {
+              "properties": {
+                "available_policies": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "about-rhino": {
+                      "type": "string"
+                    },
+                    "basic": {
+                      "type": "string"
+                    },
+                    "metadata": {
+                      "type": "string"
+                    },
+                    "rhinocode": {
+                      "type": "string"
+                    },
+                    "script_preset": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "basic",
+                    "metadata",
+                    "about-rhino",
+                    "script_preset",
+                    "rhinocode"
+                  ],
+                  "type": "object"
+                },
+                "selected_policy": {
+                  "const": "basic",
+                  "type": "string"
+                },
+                "tools": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "tools_summary": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                }
+              },
+              "required": [
+                "selected_policy",
+                "available_policies",
+                "tools",
+                "tools_summary"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "policy": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "selected_policy": {
+                  "const": "metadata",
+                  "type": "string"
+                },
+                "source_refs": {
+                  "items": {
+                    "properties": {
+                      "path": {
+                        "type": "string"
+                      },
+                      "sha256": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "sha256"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "selected_policy",
+                "policy",
+                "source_refs"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "selected_policy": {
+                  "const": "about-rhino",
+                  "type": "string"
+                },
+                "source_refs": {
+                  "items": {
+                    "properties": {
+                      "path": {
+                        "type": "string"
+                      },
+                      "sha256": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "sha256"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "selected_policy",
+                "text",
+                "source_refs"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "selected_policy": {
+                  "const": "script_preset",
+                  "type": "string"
+                },
+                "source_refs": {
+                  "items": {
+                    "properties": {
+                      "path": {
+                        "type": "string"
+                      },
+                      "sha256": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "sha256"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "selected_policy",
+                "text",
+                "source_refs"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "selected_policy": {
+                  "const": "rhinocode",
+                  "type": "string"
+                },
+                "source_refs": {
+                  "items": {
+                    "properties": {
+                      "path": {
+                        "type": "string"
+                      },
+                      "sha256": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "sha256"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "selected_policy",
+                "text",
+                "source_refs"
+              ],
+              "type": "object"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
     "policy": {
       "additionalProperties": true,
       "type": "object"
     },
-    "scripting_skill": {
-      "properties": {
-        "sources": {
-          "items": {
-            "properties": {
-              "path": {
-                "type": "string"
-              },
-              "sha256": {
-                "type": "string"
-              },
-              "text": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "path",
-              "sha256",
-              "text"
-            ],
-            "type": "object"
-          },
-          "type": "array"
-        }
+    "selected_policies": {
+      "items": {
+        "enum": [
+          "basic",
+          "metadata",
+          "about-rhino",
+          "script_preset",
+          "rhinocode"
+        ],
+        "type": "string"
       },
-      "required": [
-        "sources"
-      ],
-      "type": "object"
-    },
-    "selected_guide": {
-      "anyOf": [
-        {
-          "properties": {
-            "fundamental": {
-              "enum": [
-                "drawing-analysis",
-                "space-and-assembly"
-              ],
-              "type": "string"
-            }
-          },
-          "required": [
-            "fundamental"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "framework": {
-              "enum": [
-                "defining-goal",
-                "about-rhino",
-                "glossary"
-              ],
-              "type": "string"
-            }
-          },
-          "required": [
-            "framework"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "workflow": {
-              "enum": [
-                "inspection",
-                "drawing",
-                "construction_detail",
-                "feedback_reporting",
-                "db_metadata_align",
-                "document_align"
-              ],
-              "type": "string"
-            }
-          },
-          "required": [
-            "workflow"
-          ],
-          "type": "object"
-        }
-      ]
+      "type": "array"
     },
     "selected_policy": {
       "enum": [
         "basic",
         "metadata",
-        "rhino_scripting",
+        "about-rhino",
+        "script_preset",
         "rhinocode"
       ],
       "type": "string"
@@ -6828,6 +9056,12 @@ Rhino 기술 자료를 조회한다. `basic`(기본값)은 공통 도구명과 �
         "type": "string"
       },
       "type": "array"
+    },
+    "tools_summary": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "type": "object"
     }
   },
   "type": "object"
@@ -7202,6 +9436,9 @@ Rhino 기술 자료를 조회한다. `basic`(기본값)은 공통 도구명과 �
           ],
           "description": "option을 생략하거나 document 없이 이 목록을 요청하면 ID를 포함한다. 이름과 ID는 capture_04-defined_view tool의 target에 쓸 수 있다."
         },
+        "next_step_guide": {
+          "type": "string"
+        },
         "project": {
           "properties": {
             "file_name": {
@@ -7237,6 +9474,9 @@ Rhino 기술 자료를 조회한다. `basic`(기본값)은 공통 도구명과 �
                         "type": "null"
                       }
                     ]
+                  },
+                  "file_id": {
+                    "type": "string"
                   },
                   "file_name": {
                     "type": "string"
@@ -7677,6 +9917,9 @@ Rhino 기술 자료를 조회한다. `basic`(기본값)은 공통 도구명과 �
       ],
       "description": "option을 생략하거나 document 없이 이 목록을 요청하면 ID를 포함한다. 이름과 ID는 capture_04-defined_view tool의 target에 쓸 수 있다."
     },
+    "next_step_guide": {
+      "type": "string"
+    },
     "project": {
       "properties": {
         "file_name": {
@@ -7712,6 +9955,9 @@ Rhino 기술 자료를 조회한다. `basic`(기본값)은 공통 도구명과 �
                     "type": "null"
                   }
                 ]
+              },
+              "file_id": {
+                "type": "string"
               },
               "file_name": {
                 "type": "string"
@@ -8040,6 +10286,9 @@ Rhino 기술 자료를 조회한다. `basic`(기본값)은 공통 도구명과 �
             }
           ]
         },
+        "file_id": {
+          "type": "string"
+        },
         "file_name": {
           "type": "string"
         },
@@ -8101,6 +10350,9 @@ Rhino 기술 자료를 조회한다. `basic`(기본값)은 공통 도구명과 �
         }
       ]
     },
+    "file_id": {
+      "type": "string"
+    },
     "file_name": {
       "type": "string"
     },
@@ -8141,7 +10393,321 @@ Rhino 기술 자료를 조회한다. `basic`(기본값)은 공통 도구명과 �
 </details>
 
 
-### 23. diagram_01-get
+### 23. context_06-attach_references
+
+**beyond · RhinoTerminal**
+
+```txt
+현재 Rhino worksession에 참조 `.3dm` 파일을 첨부한다. `context_04-get_project_info` tool에서 `missing_required_attachments`가 보고되면 `attach_missing_required=true`(기본값)로 호출해 필수 참조 파일을 먼저 연결한다.
+```
+
+<details><summary>beyond 입력 스키마</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "attach_missing_required": {
+      "default": true,
+      "description": "`true`면 현재 활성 문서의 `required_attachments` 중 누락된 파일을 자동으로 함께 첨부. · 기본값 true",
+      "type": "boolean"
+    },
+    "connection_id": {
+      "maxLength": 32,
+      "minLength": 32,
+      "pattern": "^[0-9a-f]{32}$",
+      "type": "string"
+    },
+    "expected_model_path": {
+      "description": "생략 시 현재 연결의 저장 문서 경로 사용. 지정 시 그 경로와 일치해야 한다.",
+      "type": "string"
+    },
+    "file_paths": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "추가 첨부할 `.3dm` 파일 경로 배열(프로젝트 루트 기준 상대경로 또는 절대경로). 생략·null이면 필수 첨부만 처리."
+    }
+  },
+  "required": [
+    "connection_id"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+<details><summary>RhinoTerminal 입력 스키마</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "attach_missing_required": {
+      "default": true,
+      "description": "`true`면 현재 활성 문서의 `required_attachments` 중 누락된 파일을 자동으로 함께 첨부. · 기본값 true",
+      "type": "boolean"
+    },
+    "expected_model_path": {
+      "description": "생략 시 현재 연결의 저장 문서 경로 사용. 지정 시 그 경로와 일치해야 한다.",
+      "type": "string"
+    },
+    "file_paths": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "추가 첨부할 `.3dm` 파일 경로 배열(프로젝트 루트 기준 상대경로 또는 절대경로). 생략·null이면 필수 첨부만 처리."
+    }
+  },
+  "type": "object"
+}
+```
+
+</details>
+
+<details><summary>beyond · RhinoTerminal 출력 스키마</summary>
+
+```json
+{
+  "anyOf": [
+    {
+      "properties": {
+        "already_attached": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "attached": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "failed": {
+          "items": {
+            "properties": {
+              "file_path": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "missing_on_disk": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "missing_required_attachments": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "requested_paths": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "status": {
+          "const": "executed",
+          "type": "string"
+        },
+        "worksession_files": {
+          "anyOf": [
+            {
+              "items": {
+                "properties": {
+                  "file_path": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "file_path"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "status",
+        "requested_paths",
+        "attached",
+        "already_attached",
+        "missing_on_disk",
+        "failed",
+        "worksession_files",
+        "missing_required_attachments"
+      ],
+      "type": "object"
+    },
+    {
+      "properties": {
+        "error_code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "next_step_guide": {
+          "type": "string"
+        },
+        "status": {
+          "const": "error",
+          "type": "string"
+        }
+      },
+      "required": [
+        "status",
+        "message"
+      ],
+      "type": "object"
+    }
+  ],
+  "properties": {
+    "already_attached": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "attached": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "error_code": {
+      "type": "string"
+    },
+    "failed": {
+      "items": {
+        "properties": {
+          "file_path": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "message": {
+      "type": "string"
+    },
+    "missing_on_disk": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "missing_required_attachments": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "next_step_guide": {
+      "type": "string"
+    },
+    "requested_paths": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "status": {
+      "enum": [
+        "executed",
+        "error"
+      ],
+      "type": "string"
+    },
+    "worksession_files": {
+      "anyOf": [
+        {
+          "items": {
+            "properties": {
+              "file_path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "file_path"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "status"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+
+### 24. diagram_01-get
 
 **beyond · RhinoTerminal**
 
@@ -8310,7 +10876,7 @@ Rhino 기술 자료를 조회한다. `basic`(기본값)은 공통 도구명과 �
 </details>
 
 
-### 24. diagram_02-list
+### 25. diagram_02-list
 
 **beyond · RhinoTerminal**
 
@@ -8498,7 +11064,7 @@ Rhino 기술 자료를 조회한다. `basic`(기본값)은 공통 도구명과 �
 </details>
 
 
-### 25. diagram_03-place
+### 26. diagram_03-place
 
 **beyond · RhinoTerminal**
 
@@ -9076,7 +11642,7 @@ Rhino 기술 자료를 조회한다. `basic`(기본값)은 공통 도구명과 �
 </details>
 
 
-### 26. diagram_04-search
+### 27. diagram_04-search
 
 **beyond · RhinoTerminal**
 
@@ -9292,7 +11858,7 @@ Rhino 기술 자료를 조회한다. `basic`(기본값)은 공통 도구명과 �
 </details>
 
 
-### 27. drawing_01-apply_style
+### 28. drawing_01-apply_style
 
 **beyond · RhinoTerminal**
 
@@ -9444,7 +12010,7 @@ Rhino 기술 자료를 조회한다. `basic`(기본값)은 공통 도구명과 �
 </details>
 
 
-### 28. drawing_02-get_recipe
+### 29. drawing_02-get_recipe
 
 **beyond · RhinoTerminal**
 
@@ -9621,7 +12187,7 @@ Rhino 기술 자료를 조회한다. `basic`(기본값)은 공통 도구명과 �
 </details>
 
 
-### 29. drawing_04-import_hatches
+### 30. drawing_04-import_hatches
 
 **beyond · RhinoTerminal**
 
@@ -9702,7 +12268,7 @@ Rhino 기술 자료를 조회한다. `basic`(기본값)은 공통 도구명과 �
 </details>
 
 
-### 30. drawing_05-list_recipes
+### 31. drawing_05-list_recipes
 
 **beyond · RhinoTerminal**
 
@@ -9867,7 +12433,7 @@ Rhino 기술 자료를 조회한다. `basic`(기본값)은 공통 도구명과 �
 </details>
 
 
-### 31. drawing_06-generate_plan_section
+### 32. drawing_06-generate_plan_section
 
 **beyond · RhinoTerminal**
 
@@ -9919,7 +12485,7 @@ Rhino 기술 자료를 조회한다. `basic`(기본값)은 공통 도구명과 �
   ],
   "properties": {
     "clipping_ids": {
-      "description": "절단 위치를 지정하는 클리핑 평면 GUID. 최소 1개, 중복은 한 번만 처리.",
+      "description": "절단 위치를 지정하는 클리핑 평면 Rhino 객체 UUID(최소 1개, 중복은 한 번만 처리). inspect_03-get_document_context tool(sections=[\"clipping_planes\"]) 또는 inspect_02-get_objects tool(filters={\"object_type\": \"ClippingPlane\"})로 조회한다.",
       "items": {
         "type": "string"
       },
@@ -10051,7 +12617,7 @@ Rhino 기술 자료를 조회한다. `basic`(기본값)은 공통 도구명과 �
   ],
   "properties": {
     "clipping_ids": {
-      "description": "절단 위치를 지정하는 클리핑 평면 GUID. 최소 1개, 중복은 한 번만 처리.",
+      "description": "절단 위치를 지정하는 클리핑 평면 Rhino 객체 UUID(최소 1개, 중복은 한 번만 처리). inspect_03-get_document_context tool(sections=[\"clipping_planes\"]) 또는 inspect_02-get_objects tool(filters={\"object_type\": \"ClippingPlane\"})로 조회한다.",
       "items": {
         "type": "string"
       },
@@ -10299,6 +12865,9 @@ Rhino 기술 자료를 조회한다. `basic`(기본값)은 공통 도구명과 �
     "mutation_state": {
       "type": "string"
     },
+    "next_step_guide": {
+      "type": "string"
+    },
     "requested": {
       "description": "중복을 제외한 클리핑 수",
       "type": "integer"
@@ -10339,12 +12908,12 @@ Rhino 기술 자료를 조회한다. `basic`(기본값)은 공통 도구명과 �
 </details>
 
 
-### 32. drawing_07-export_layouts_pdf
+### 33. drawing_07-export_layouts_pdf
 
 **beyond · RhinoTerminal**
 
 ```txt
-현재 문서의 Layout(RhinoPageView)을 탭 순서 또는 지정한 목록으로 일괄 PDF로 내보낸다. 각 페이지의 용지 크기(mm)·방향·Detail 수와 빈 Detail 경고를 함께 반환한다.
+현재 문서의 Layout(RhinoPageView)을 탭 순서 또는 지정한 목록으로 일괄 PDF로 내보낸다(기본 전체 시트 래스터 출력 `raster_mode=true`, 300 dpi). 각 페이지의 용지 크기(mm)·방향·Detail 수와 빈 Detail 경고를 함께 반환한다.
 ```
 
 <details><summary>beyond 입력 스키마</summary>
@@ -10398,6 +12967,10 @@ Rhino 기술 자료를 조회한다. `basic`(기본값)은 공통 도구명과 �
     "output_path": {
       "description": "`.almond/produced/` 또는 `.almond/tmp/` 내부의 .pdf 저장 경로. 상대경로는 활성 Plan 폴더(미지정 시 `.almond/tmp/exports/`) 기준. 생략 시 활성 Plan/연결 임시 폴더에 저장.",
       "type": "string"
+    },
+    "raster_mode": {
+      "description": "true이면 전체 페이지를 래스터(300 dpi)로 출력(기본값 true). false이면 벡터 출력(음영 Detail은 Rhino가 자동 래스터화).",
+      "type": "boolean"
     }
   },
   "required": [
@@ -10454,6 +13027,10 @@ Rhino 기술 자료를 조회한다. `basic`(기본값)은 공통 도구명과 �
     "output_path": {
       "description": "`.almond/produced/` 또는 `.almond/tmp/` 내부의 .pdf 저장 경로. 상대경로는 활성 Plan 폴더(미지정 시 `.almond/tmp/exports/`) 기준. 생략 시 활성 Plan/연결 임시 폴더에 저장.",
       "type": "string"
+    },
+    "raster_mode": {
+      "description": "true이면 전체 페이지를 래스터(300 dpi)로 출력(기본값 true). false이면 벡터 출력(음영 Detail은 Rhino가 자동 래스터화).",
+      "type": "boolean"
     }
   },
   "type": "object"
@@ -10518,6 +13095,9 @@ Rhino 기술 자료를 조회한다. `basic`(기본값)은 공통 도구명과 �
       },
       "type": "array"
     },
+    "raster_mode": {
+      "type": "boolean"
+    },
     "sha256": {
       "type": "string"
     },
@@ -10527,6 +13107,12 @@ Rhino 기술 자료를 조회한다. `basic`(기본값)은 공통 도구명과 �
         "error"
       ],
       "type": "string"
+    },
+    "warnings": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
     }
   },
   "type": "object"
@@ -10536,7 +13122,7 @@ Rhino 기술 자료를 조회한다. `basic`(기본값)은 공통 도구명과 �
 </details>
 
 
-### 33. drawing_08-resolve_plan_section_sources
+### 34. drawing_08-resolve_plan_section_sources
 
 **beyond · RhinoTerminal**
 
@@ -10688,7 +13274,7 @@ PlanSection 2D 도면 객체의 `UserDictionary["ps:sources"]`를 읽어 현재 
 </details>
 
 
-### 34. drawing_09-manage_layout
+### 35. drawing_09-manage_layout
 
 **beyond · RhinoTerminal**
 
@@ -10786,7 +13372,7 @@ Rhino Layout 페이지를 생성·수정·삭제한다. 작업은 Rhino Undo 기
           "type": "null"
         }
       ],
-      "description": "ISO 용지 규격 프리셋. width_mm/height_mm와 동시에 지정할 수 없다."
+      "description": "ISO 용지 규격 프리셋(생략 시 기본 A4). width_mm/height_mm와 동시에 지정할 수 없다."
     },
     "width_mm": {
       "anyOf": [
@@ -10894,7 +13480,7 @@ Rhino Layout 페이지를 생성·수정·삭제한다. 작업은 Rhino Undo 기
           "type": "null"
         }
       ],
-      "description": "ISO 용지 규격 프리셋. width_mm/height_mm와 동시에 지정할 수 없다."
+      "description": "ISO 용지 규격 프리셋(생략 시 기본 A4). width_mm/height_mm와 동시에 지정할 수 없다."
     },
     "width_mm": {
       "anyOf": [
@@ -10940,6 +13526,9 @@ Rhino Layout 페이지를 생성·수정·삭제한다. 작업은 Rhino Undo 기
     "mutation_state": {
       "type": "string"
     },
+    "next_step_guide": {
+      "type": "string"
+    },
     "orientation": {
       "enum": [
         "landscape",
@@ -10965,12 +13554,12 @@ Rhino Layout 페이지를 생성·수정·삭제한다. 작업은 Rhino Undo 기
 </details>
 
 
-### 35. drawing_10-manage_detail
+### 36. drawing_10-manage_detail
 
 **beyond · RhinoTerminal**
 
 ```txt
-Layout 위의 Detail 뷰포트를 생성·수정·삭제한다. 용지 경계(mm)·축척·Named View·표시 모드·클리핑 평면·잠금 상태를 Rhino Undo 기록 안에서 적용하고 갱신된 Detail 메타데이터를 반환한다.
+Layout 위의 Detail 뷰포트를 생성·수정·삭제한다. 용지 경계(mm)·축척·Named View·표시 모드·클리핑 평면·잠금 상태를 Rhino Undo 기록 안에서 적용하고 갱신된 Detail 메타데이터를 반환한다. `create`에서 `clipping_plane_ids`가 비어 있지 않고 `display_mode`를 생략하면 비-PlanSection 클리핑/3D 뷰용 `AGENT_Section`을 자동 적용한다(PlanSection 2D 도면은 Recipe의 `ALMOND Drawing` 등을 지정).
 ```
 
 <details><summary>beyond 입력 스키마</summary>
@@ -11020,7 +13609,7 @@ Layout 위의 Detail 뷰포트를 생성·수정·삭제한다. 용지 경계(mm
       "type": "string"
     },
     "display_mode": {
-      "description": "적용할 표시 모드 이름 또는 ID.",
+      "description": "적용할 표시 모드 이름 또는 ID. PlanSection 2D는 Recipe 모드(`ALMOND Drawing`), 비-PlanSection 클리핑/3D는 `AGENT_Section` 권장(`create`에서 `clipping_plane_ids` 지정 시 기본 자동 적용).",
       "type": "string"
     },
     "expected_model_path": {
@@ -11119,7 +13708,7 @@ Layout 위의 Detail 뷰포트를 생성·수정·삭제한다. 용지 경계(mm
       "type": "string"
     },
     "display_mode": {
-      "description": "적용할 표시 모드 이름 또는 ID.",
+      "description": "적용할 표시 모드 이름 또는 ID. PlanSection 2D는 Recipe 모드(`ALMOND Drawing`), 비-PlanSection 클리핑/3D는 `AGENT_Section` 권장(`create`에서 `clipping_plane_ids` 지정 시 기본 자동 적용).",
       "type": "string"
     },
     "expected_model_path": {
@@ -11232,6 +13821,9 @@ Layout 위의 Detail 뷰포트를 생성·수정·삭제한다. 용지 경계(mm
       },
       "type": "array"
     },
+    "default_display_mode_applied": {
+      "type": "string"
+    },
     "detail_id": {
       "type": "string"
     },
@@ -11261,6 +13853,9 @@ Layout 위의 Detail 뷰포트를 생성·수정·삭제한다. 용지 경계(mm
       "type": "string"
     },
     "mutation_state": {
+      "type": "string"
+    },
+    "next_step_guide": {
       "type": "string"
     },
     "projection": {
@@ -11297,7 +13892,7 @@ Layout 위의 Detail 뷰포트를 생성·수정·삭제한다. 용지 경계(mm
 </details>
 
 
-### 36. grasshopper_01-get_logic
+### 37. grasshopper_01-get_logic
 
 **beyond · RhinoTerminal**
 
@@ -11459,7 +14054,7 @@ Layout 위의 Detail 뷰포트를 생성·수정·삭제한다. 용지 경계(mm
 </details>
 
 
-### 37. grasshopper_02-list_capsules
+### 38. grasshopper_02-list_capsules
 
 **beyond · RhinoTerminal**
 
@@ -11663,7 +14258,7 @@ Layout 위의 Detail 뷰포트를 생성·수정·삭제한다. 용지 경계(mm
 </details>
 
 
-### 38. grasshopper_03-list_library
+### 39. grasshopper_03-list_library
 
 **beyond · RhinoTerminal**
 
@@ -11781,7 +14376,7 @@ Layout 위의 Detail 뷰포트를 생성·수정·삭제한다. 용지 경계(mm
 </details>
 
 
-### 39. grasshopper_04-run_definition
+### 40. grasshopper_04-run_definition
 
 **beyond · RhinoTerminal**
 
@@ -12033,7 +14628,7 @@ Layout 위의 Detail 뷰포트를 생성·수정·삭제한다. 용지 경계(mm
 </details>
 
 
-### 40. inspect_01-analyze_nested_blocks
+### 41. inspect_01-analyze_nested_blocks
 
 **beyond · RhinoTerminal**
 
@@ -12444,7 +15039,7 @@ outline은 중첩 블록 구조를 조회한다. resolve-block은 경로 끝의 
 </details>
 
 
-### 41. inspect_02-get_objects
+### 42. inspect_02-get_objects
 
 **beyond · RhinoTerminal**
 
@@ -12601,13 +15196,6 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
               "additionalProperties": false,
               "allOf": [
                 {
-                  "else": {
-                    "not": {
-                      "required": [
-                        "include_mode"
-                      ]
-                    }
-                  },
                   "if": {
                     "properties": {
                       "include": {
@@ -12625,13 +15213,6 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
                   }
                 },
                 {
-                  "else": {
-                    "not": {
-                      "required": [
-                        "exclude_mode"
-                      ]
-                    }
-                  },
                   "if": {
                     "properties": {
                       "exclude": {
@@ -12909,13 +15490,6 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
                   "additionalProperties": false,
                   "allOf": [
                     {
-                      "else": {
-                        "not": {
-                          "required": [
-                            "include_mode"
-                          ]
-                        }
-                      },
                       "if": {
                         "properties": {
                           "include": {
@@ -12933,13 +15507,6 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
                       }
                     },
                     {
-                      "else": {
-                        "not": {
-                          "required": [
-                            "exclude_mode"
-                          ]
-                        }
-                      },
                       "if": {
                         "properties": {
                           "exclude": {
@@ -13187,13 +15754,6 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
                   "additionalProperties": false,
                   "allOf": [
                     {
-                      "else": {
-                        "not": {
-                          "required": [
-                            "include_mode"
-                          ]
-                        }
-                      },
                       "if": {
                         "properties": {
                           "include": {
@@ -13211,13 +15771,6 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
                       }
                     },
                     {
-                      "else": {
-                        "not": {
-                          "required": [
-                            "exclude_mode"
-                          ]
-                        }
-                      },
                       "if": {
                         "properties": {
                           "exclude": {
@@ -13414,7 +15967,7 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
           "type": "null"
         }
       ],
-      "description": "layer·name·object_type·block·material은 {include, exclude} 외에 단일 문자열 또는 문자열 배열 축약(include로 정규화)도 허용한다. layer는 전체 경로 또는 GUID. group과 메타데이터의 키 존재 조건은 include·exclude 각각 1..64개다.\n한쪽에 2개 이상이면 해당 mode any(하나 이상) 또는 all(모두)이 필수이며 1개면 생략한다. exclude는 조건을 충족한 객체를 뺀다.\n기존 메타데이터 값 배열은 최대 16개 조건을 모두 검사한다. include·exclude의 값 비교는 각각 조건 하나를 받는다."
+      "description": "layer·name·object_type·block·material은 {include, exclude} 외에 단일 문자열 또는 문자열 배열 축약(include로 정규화)도 허용한다. layer는 전체 경로 또는 GUID, object_type은 Rhino ObjectType 이름과 별칭(ClippingPlane·Block·Text)을 지원한다. group과 메타데이터의 키 존재 조건은 include·exclude 각각 1..64개다.\n한쪽에 2개 이상이면 해당 mode any(하나 이상) 또는 all(모두)이 필수이며 1개일 때도 지정할 수 있다. exclude는 조건을 충족한 객체를 뺀다.\n기존 메타데이터 값 배열은 최대 16개 조건을 모두 검사한다. include·exclude의 값 비교는 각각 조건 하나를 받는다."
     },
     "group_ids": {
       "anyOf": [
@@ -13653,13 +16206,6 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
               "additionalProperties": false,
               "allOf": [
                 {
-                  "else": {
-                    "not": {
-                      "required": [
-                        "include_mode"
-                      ]
-                    }
-                  },
                   "if": {
                     "properties": {
                       "include": {
@@ -13677,13 +16223,6 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
                   }
                 },
                 {
-                  "else": {
-                    "not": {
-                      "required": [
-                        "exclude_mode"
-                      ]
-                    }
-                  },
                   "if": {
                     "properties": {
                       "exclude": {
@@ -13961,13 +16500,6 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
                   "additionalProperties": false,
                   "allOf": [
                     {
-                      "else": {
-                        "not": {
-                          "required": [
-                            "include_mode"
-                          ]
-                        }
-                      },
                       "if": {
                         "properties": {
                           "include": {
@@ -13985,13 +16517,6 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
                       }
                     },
                     {
-                      "else": {
-                        "not": {
-                          "required": [
-                            "exclude_mode"
-                          ]
-                        }
-                      },
                       "if": {
                         "properties": {
                           "exclude": {
@@ -14239,13 +16764,6 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
                   "additionalProperties": false,
                   "allOf": [
                     {
-                      "else": {
-                        "not": {
-                          "required": [
-                            "include_mode"
-                          ]
-                        }
-                      },
                       "if": {
                         "properties": {
                           "include": {
@@ -14263,13 +16781,6 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
                       }
                     },
                     {
-                      "else": {
-                        "not": {
-                          "required": [
-                            "exclude_mode"
-                          ]
-                        }
-                      },
                       "if": {
                         "properties": {
                           "exclude": {
@@ -14466,7 +16977,7 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
           "type": "null"
         }
       ],
-      "description": "layer·name·object_type·block·material은 {include, exclude} 외에 단일 문자열 또는 문자열 배열 축약(include로 정규화)도 허용한다. layer는 전체 경로 또는 GUID. group과 메타데이터의 키 존재 조건은 include·exclude 각각 1..64개다.\n한쪽에 2개 이상이면 해당 mode any(하나 이상) 또는 all(모두)이 필수이며 1개면 생략한다. exclude는 조건을 충족한 객체를 뺀다.\n기존 메타데이터 값 배열은 최대 16개 조건을 모두 검사한다. include·exclude의 값 비교는 각각 조건 하나를 받는다."
+      "description": "layer·name·object_type·block·material은 {include, exclude} 외에 단일 문자열 또는 문자열 배열 축약(include로 정규화)도 허용한다. layer는 전체 경로 또는 GUID, object_type은 Rhino ObjectType 이름과 별칭(ClippingPlane·Block·Text)을 지원한다. group과 메타데이터의 키 존재 조건은 include·exclude 각각 1..64개다.\n한쪽에 2개 이상이면 해당 mode any(하나 이상) 또는 all(모두)이 필수이며 1개일 때도 지정할 수 있다. exclude는 조건을 충족한 객체를 뺀다.\n기존 메타데이터 값 배열은 최대 16개 조건을 모두 검사한다. include·exclude의 값 비교는 각각 조건 하나를 받는다."
     },
     "group_ids": {
       "anyOf": [
@@ -15121,7 +17632,7 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
 </details>
 
 
-### 42. inspect_03-get_document_context
+### 43. inspect_03-get_document_context
 
 **beyond · RhinoTerminal**
 
@@ -15162,7 +17673,8 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
               "layouts",
               "layout_details",
               "layer_tree",
-              "display_modes"
+              "display_modes",
+              "clipping_planes"
             ],
             "type": "string"
           },
@@ -15211,7 +17723,8 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
               "layouts",
               "layout_details",
               "layer_tree",
-              "display_modes"
+              "display_modes",
+              "clipping_planes"
             ],
             "type": "string"
           },
@@ -15235,6 +17748,36 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
 ```json
 {
   "properties": {
+    "clipping_planes": {
+      "anyOf": [
+        {
+          "items": {
+            "properties": {
+              "clipped_viewport_ids": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "id": {
+                "type": "string"
+              },
+              "layer_path": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "display_modes": {
       "anyOf": [
         {
@@ -15717,7 +18260,7 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
 </details>
 
 
-### 43. intersect_01-find
+### 44. intersect_01-find
 
 **beyond · RhinoTerminal**
 
@@ -15870,7 +18413,7 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
 </details>
 
 
-### 44. intersect_02-resolve
+### 45. intersect_02-resolve
 
 **beyond · RhinoTerminal**
 
@@ -16863,12 +19406,12 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
 </details>
 
 
-### 45. model_01-assign_material
+### 46. model_01-assign_material
 
 **beyond · RhinoTerminal**
 
 ```txt
-재료만 바꿀 때는 floor: [], structural_role: "preserve_existing"으로 객체마다 기존 층과 역할을 유지한다. 여러 재료를 나눠 처리할 때는 각 호출의 성공을 확인한 뒤 다음 묶음을 요청한다. 재료 ID를 기록하고 재료는 ByLayer, 지정 객체의 표시색은 ByMaterial로 설정한다. 직접 지정한 표시색도 교체한다. 블록 인스턴스의 실제 표시는 정의 멤버의 속성에 따라 달라진다. 출력색 설정은 유지되며 ByDisplay 출력은 새 표시색을 따른다. applied_guids는 처리 성공, changed_guids는 실제 변경 대상이다.
+재료만 바꿀 때는 `floor`와 `structural_role`을 생략(기본값 `floor: []`, `structural_role: "preserve_existing"`)해 객체마다 기존 층과 역할을 유지한다. 여러 재료를 나눠 처리할 때는 각 호출의 성공을 확인한 뒤 다음 묶음을 요청한다. 재료 ID를 기록하고 재료는 ByLayer, 지정 객체의 표시색은 ByMaterial로 설정한다. 직접 지정한 표시색도 교체한다. 블록 인스턴스의 실제 표시는 정의 멤버의 속성에 따라 달라진다. 출력색 설정은 유지되며 ByDisplay 출력은 새 표시색을 따른다. applied_guids는 처리 성공, changed_guids는 실제 변경 대상이다.
 ```
 
 <details><summary>beyond 입력 스키마</summary>
@@ -16920,7 +19463,8 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
           "type": "array"
         }
       ],
-      "description": "객체 속성 UserDictionary의 Floor. 문자열 또는 층 이름 배열을 기록. \"\"와 []는 기존 값을 보존하고 키가 없으면 빈 문자열을 기록."
+      "default": [],
+      "description": "객체 속성 UserDictionary의 Floor. 문자열 또는 층 이름 배열을 기록. \"\"와 []는 기존 값을 보존하고 키가 없으면 빈 문자열을 기록. 생략 시 []."
     },
     "guids": {
       "description": "현재 Rhino 객체 GUID",
@@ -16953,15 +19497,14 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
           "type": "string"
         }
       ],
-      "description": "\"preserve_existing\"은 객체별 기존 역할을 보존하고 키가 없을 때만 빈값을 기록한다. 다른 값은 모든 대상의 부재 역할(User Text)을 해당 값으로 변경한다."
+      "default": "preserve_existing",
+      "description": "\"preserve_existing\"은 객체별 기존 역할을 보존하고 키가 없을 때만 빈값을 기록한다. 다른 값은 모든 대상의 부재 역할(User Text)을 해당 값으로 변경한다. · 기본값 \"preserve_existing\""
     }
   },
   "required": [
     "connection_id",
-    "floor",
     "guids",
-    "material_id",
-    "structural_role"
+    "material_id"
   ],
   "type": "object"
 }
@@ -17012,7 +19555,8 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
           "type": "array"
         }
       ],
-      "description": "객체 속성 UserDictionary의 Floor. 문자열 또는 층 이름 배열을 기록. \"\"와 []는 기존 값을 보존하고 키가 없으면 빈 문자열을 기록."
+      "default": [],
+      "description": "객체 속성 UserDictionary의 Floor. 문자열 또는 층 이름 배열을 기록. \"\"와 []는 기존 값을 보존하고 키가 없으면 빈 문자열을 기록. 생략 시 []."
     },
     "guids": {
       "description": "현재 Rhino 객체 GUID",
@@ -17045,14 +19589,13 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
           "type": "string"
         }
       ],
-      "description": "\"preserve_existing\"은 객체별 기존 역할을 보존하고 키가 없을 때만 빈값을 기록한다. 다른 값은 모든 대상의 부재 역할(User Text)을 해당 값으로 변경한다."
+      "default": "preserve_existing",
+      "description": "\"preserve_existing\"은 객체별 기존 역할을 보존하고 키가 없을 때만 빈값을 기록한다. 다른 값은 모든 대상의 부재 역할(User Text)을 해당 값으로 변경한다. · 기본값 \"preserve_existing\""
     }
   },
   "required": [
-    "floor",
     "guids",
-    "material_id",
-    "structural_role"
+    "material_id"
   ],
   "type": "object"
 }
@@ -17137,7 +19680,7 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
 </details>
 
 
-### 46. model_02-update_metadata
+### 47. model_02-update_metadata
 
 **beyond · RhinoTerminal**
 
@@ -17420,6 +19963,9 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
     "mutation_state": {
       "type": "string"
     },
+    "next_step_guide": {
+      "type": "string"
+    },
     "result_error": {
       "type": "string"
     },
@@ -17439,7 +19985,7 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
 </details>
 
 
-### 47. model_03-edit_planar_faces
+### 48. model_03-edit_planar_faces
 
 **beyond · RhinoTerminal**
 
@@ -17639,7 +20185,7 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
     "error_code": {
       "type": "string"
     },
-    "excuted": {
+    "executed": {
       "description": "적용을 확인한 객체 GUID.",
       "items": {
         "type": "string"
@@ -17677,7 +20223,7 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
 </details>
 
 
-### 48. model_04-list_materials
+### 49. model_04-list_materials
 
 **beyond · RhinoTerminal**
 
@@ -17860,12 +20406,12 @@ objects는 최상위 객체 행, hierarchy는 그룹·블록 계층, summary는 
 </details>
 
 
-### 49. plan_02-create
+### 50. plan_02-create
 
 **beyond · RhinoTerminal**
 
 ```txt
-Phase 또는 Plan을 만든다. Plan은 버전 1(`version_no=1`, `revision=1`, `status="pending"`)에서 시작한다.
+Phase 또는 Plan을 만든다. Plan은 버전 1(`version_no=1`, `revision=1`, `status="pending"`)에서 시작한다. `target`과 해당 대상에 허용된 필드를 최상위 인자로 전달한다.
 ```
 
 <details><summary>beyond 입력 스키마</summary>
@@ -17873,18 +20419,12 @@ Phase 또는 Plan을 만든다. Plan은 버전 1(`version_no=1`, `revision=1`, `
 ```json
 {
   "additionalProperties": false,
-  "properties": {
-    "connection_id": {
-      "maxLength": 32,
-      "minLength": 32,
-      "pattern": "^[0-9a-f]{32}$",
-      "type": "string"
-    },
-    "request": {
-      "anyOf": [
-        {
-          "additionalProperties": false,
+  "not": {
+    "allOf": [
+      {
+        "not": {
           "properties": {
+            "child_plan": false,
             "depends_on": {
               "anyOf": [
                 {
@@ -17899,13 +20439,12 @@ Phase 또는 Plan을 만든다. Plan은 버전 1(`version_no=1`, `revision=1`, `
               ],
               "description": "같은 종류의 ID 형식만 검사. 대상 존재·순환·작업 순서는 확인하거나 강제하지 않음."
             },
-            "description": {
-              "type": "string"
-            },
-            "name": {
-              "description": "공백만 있는 이름은 거부.",
-              "type": "string"
-            },
+            "file_name": false,
+            "goal": false,
+            "grounding": false,
+            "holon_ids": false,
+            "parent_plan": false,
+            "phase_id": false,
             "previous_id": {
               "anyOf": [
                 {
@@ -17917,47 +20456,21 @@ Phase 또는 Plan을 만든다. Plan은 버전 1(`version_no=1`, `revision=1`, `
               ],
               "description": "Phase ID 형식만 검사. 참조 대상의 존재는 확인하지 않음."
             },
-            "status": {
-              "default": "pending",
-              "description": "기본값 \"pending\"",
-              "enum": [
-                "pending",
-                "running",
-                "paused",
-                "completed",
-                "failed",
-                "blocked"
-              ],
-              "type": "string"
-            },
+            "scene_ids": false,
             "target": {
               "const": "phase",
               "type": "string"
-            }
+            },
+            "title": false
           },
           "required": [
-            "target",
             "name"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
+          ]
+        }
+      },
+      {
+        "not": {
           "properties": {
-            "child_plan": {
-              "anyOf": [
-                {
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": "array"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "하위 Plan의 존재를 검사하거나 상대 Plan을 자동 수정하지 않음."
-            },
             "depends_on": {
               "anyOf": [
                 {
@@ -17972,51 +20485,8 @@ Phase 또는 Plan을 만든다. Plan은 버전 1(`version_no=1`, `revision=1`, `
               ],
               "description": "결과나 결정에 의존하는 관련 Plan. 같은 종류의 ID 형식만 검사. 대상 존재·순환·작업 순서는 확인하거나 강제하지 않음."
             },
-            "file_name": {
-              "description": "context_04-get_project_info tool의 `project.files`에 등록된 파일명 배열. 입력 순서를 유지하며 생략하면 연결 없이 시작.",
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            "goal": {
-              "description": "이 Plan에서 합의된 설계 방향·범위·고정 조건·열어둔 탐색 기준. 회차 질문·피드백은 별도로 둔다.",
-              "type": "string"
-            },
-            "grounding": {
-              "description": "현재 대상 공간·장면·도면의 현황과 출발 기준(직전 버전에서 이어받은 상태·검증된 사실).",
-              "type": "string"
-            },
-            "holon_ids": {
-              "anyOf": [
-                {
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": "array"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "parent_plan": {
-              "anyOf": [
-                {
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": "array"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "상위 Plan의 존재를 검사하거나 상대 Plan을 자동 수정하지 않음."
-            },
-            "phase_id": {
-              "type": "string"
-            },
+            "description": false,
+            "name": false,
             "previous_id": {
               "anyOf": [
                 {
@@ -18028,46 +20498,195 @@ Phase 또는 Plan을 만든다. Plan은 버전 1(`version_no=1`, `revision=1`, `
               ],
               "description": "작업 순서상 직전 Plan. Plan ID 형식만 검사. 참조 대상의 존재는 확인하지 않음."
             },
-            "scene_ids": {
-              "anyOf": [
-                {
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": "array"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
+            "status": false,
             "target": {
               "const": "plan",
               "type": "string"
-            },
-            "title": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "생략하면 goal 또는 grounding 첫 줄에서 생성. 버전 번호(`v01`/`v02`)는 시스템이 자동 넘버링하므로 제목에 직접 적지 않는다. 공백만 있는 제목은 거부."
             }
+          }
+        }
+      }
+    ]
+  },
+  "properties": {
+    "child_plan": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
           },
-          "required": [
-            "target"
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "하위 Plan의 존재를 검사하거나 상대 Plan을 자동 수정하지 않음."
+    },
+    "connection_id": {
+      "maxLength": 32,
+      "minLength": 32,
+      "pattern": "^[0-9a-f]{32}$",
+      "type": "string"
+    },
+    "depends_on": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
           ],
-          "type": "object"
+          "description": "같은 종류의 ID 형식만 검사. 대상 존재·순환·작업 순서는 확인하거나 강제하지 않음."
+        },
+        {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "결과나 결정에 의존하는 관련 Plan. 같은 종류의 ID 형식만 검사. 대상 존재·순환·작업 순서는 확인하거나 강제하지 않음."
         }
       ]
+    },
+    "description": {
+      "type": "string"
+    },
+    "file_name": {
+      "description": "context_04-get_project_info tool의 `project.files`에 등록된 파일명 배열. 입력 순서를 유지하며 생략하면 연결 없이 시작.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "goal": {
+      "description": "이 Plan에서 합의된 설계 방향·범위·고정 조건·열어둔 탐색 기준. 회차 질문·피드백은 별도로 둔다.",
+      "type": "string"
+    },
+    "grounding": {
+      "description": "현재 대상 공간·장면·도면의 현황과 출발 기준(직전 버전에서 이어받은 상태·검증된 사실).",
+      "type": "string"
+    },
+    "holon_ids": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "name": {
+      "description": "공백만 있는 이름은 거부.",
+      "type": "string"
+    },
+    "parent_plan": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "상위 Plan의 존재를 검사하거나 상대 Plan을 자동 수정하지 않음."
+    },
+    "phase_id": {
+      "type": "string"
+    },
+    "previous_id": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Phase ID 형식만 검사. 참조 대상의 존재는 확인하지 않음."
+        },
+        {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "작업 순서상 직전 Plan. Plan ID 형식만 검사. 참조 대상의 존재는 확인하지 않음."
+        }
+      ]
+    },
+    "scene_ids": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "status": {
+      "default": "pending",
+      "description": "기본값 \"pending\"",
+      "enum": [
+        "pending",
+        "running",
+        "paused",
+        "completed",
+        "failed",
+        "blocked"
+      ],
+      "type": "string"
+    },
+    "target": {
+      "enum": [
+        "phase",
+        "plan"
+      ],
+      "type": "string"
+    },
+    "title": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "생략하면 goal 또는 grounding 첫 줄에서 생성. 버전 번호(`v01`/`v02`)는 시스템이 자동 넘버링하므로 제목에 직접 적지 않는다. 공백만 있는 제목은 거부."
     }
   },
   "required": [
     "connection_id",
-    "request"
+    "target"
   ],
   "type": "object"
 }
@@ -18080,12 +20699,12 @@ Phase 또는 Plan을 만든다. Plan은 버전 1(`version_no=1`, `revision=1`, `
 ```json
 {
   "additionalProperties": false,
-  "properties": {
-    "request": {
-      "anyOf": [
-        {
-          "additionalProperties": false,
+  "not": {
+    "allOf": [
+      {
+        "not": {
           "properties": {
+            "child_plan": false,
             "depends_on": {
               "anyOf": [
                 {
@@ -18100,13 +20719,12 @@ Phase 또는 Plan을 만든다. Plan은 버전 1(`version_no=1`, `revision=1`, `
               ],
               "description": "같은 종류의 ID 형식만 검사. 대상 존재·순환·작업 순서는 확인하거나 강제하지 않음."
             },
-            "description": {
-              "type": "string"
-            },
-            "name": {
-              "description": "공백만 있는 이름은 거부.",
-              "type": "string"
-            },
+            "file_name": false,
+            "goal": false,
+            "grounding": false,
+            "holon_ids": false,
+            "parent_plan": false,
+            "phase_id": false,
             "previous_id": {
               "anyOf": [
                 {
@@ -18118,47 +20736,21 @@ Phase 또는 Plan을 만든다. Plan은 버전 1(`version_no=1`, `revision=1`, `
               ],
               "description": "Phase ID 형식만 검사. 참조 대상의 존재는 확인하지 않음."
             },
-            "status": {
-              "default": "pending",
-              "description": "기본값 \"pending\"",
-              "enum": [
-                "pending",
-                "running",
-                "paused",
-                "completed",
-                "failed",
-                "blocked"
-              ],
-              "type": "string"
-            },
+            "scene_ids": false,
             "target": {
               "const": "phase",
               "type": "string"
-            }
+            },
+            "title": false
           },
           "required": [
-            "target",
             "name"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
+          ]
+        }
+      },
+      {
+        "not": {
           "properties": {
-            "child_plan": {
-              "anyOf": [
-                {
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": "array"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "하위 Plan의 존재를 검사하거나 상대 Plan을 자동 수정하지 않음."
-            },
             "depends_on": {
               "anyOf": [
                 {
@@ -18173,51 +20765,8 @@ Phase 또는 Plan을 만든다. Plan은 버전 1(`version_no=1`, `revision=1`, `
               ],
               "description": "결과나 결정에 의존하는 관련 Plan. 같은 종류의 ID 형식만 검사. 대상 존재·순환·작업 순서는 확인하거나 강제하지 않음."
             },
-            "file_name": {
-              "description": "context_04-get_project_info tool의 `project.files`에 등록된 파일명 배열. 입력 순서를 유지하며 생략하면 연결 없이 시작.",
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            "goal": {
-              "description": "이 Plan에서 합의된 설계 방향·범위·고정 조건·열어둔 탐색 기준. 회차 질문·피드백은 별도로 둔다.",
-              "type": "string"
-            },
-            "grounding": {
-              "description": "현재 대상 공간·장면·도면의 현황과 출발 기준(직전 버전에서 이어받은 상태·검증된 사실).",
-              "type": "string"
-            },
-            "holon_ids": {
-              "anyOf": [
-                {
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": "array"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "parent_plan": {
-              "anyOf": [
-                {
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": "array"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "상위 Plan의 존재를 검사하거나 상대 Plan을 자동 수정하지 않음."
-            },
-            "phase_id": {
-              "type": "string"
-            },
+            "description": false,
+            "name": false,
             "previous_id": {
               "anyOf": [
                 {
@@ -18229,45 +20778,188 @@ Phase 또는 Plan을 만든다. Plan은 버전 1(`version_no=1`, `revision=1`, `
               ],
               "description": "작업 순서상 직전 Plan. Plan ID 형식만 검사. 참조 대상의 존재는 확인하지 않음."
             },
-            "scene_ids": {
-              "anyOf": [
-                {
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": "array"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
+            "status": false,
             "target": {
               "const": "plan",
               "type": "string"
-            },
-            "title": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "생략하면 goal 또는 grounding 첫 줄에서 생성. 버전 번호(`v01`/`v02`)는 시스템이 자동 넘버링하므로 제목에 직접 적지 않는다. 공백만 있는 제목은 거부."
             }
+          }
+        }
+      }
+    ]
+  },
+  "properties": {
+    "child_plan": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
           },
-          "required": [
-            "target"
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "하위 Plan의 존재를 검사하거나 상대 Plan을 자동 수정하지 않음."
+    },
+    "depends_on": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
           ],
-          "type": "object"
+          "description": "같은 종류의 ID 형식만 검사. 대상 존재·순환·작업 순서는 확인하거나 강제하지 않음."
+        },
+        {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "결과나 결정에 의존하는 관련 Plan. 같은 종류의 ID 형식만 검사. 대상 존재·순환·작업 순서는 확인하거나 강제하지 않음."
         }
       ]
+    },
+    "description": {
+      "type": "string"
+    },
+    "file_name": {
+      "description": "context_04-get_project_info tool의 `project.files`에 등록된 파일명 배열. 입력 순서를 유지하며 생략하면 연결 없이 시작.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "goal": {
+      "description": "이 Plan에서 합의된 설계 방향·범위·고정 조건·열어둔 탐색 기준. 회차 질문·피드백은 별도로 둔다.",
+      "type": "string"
+    },
+    "grounding": {
+      "description": "현재 대상 공간·장면·도면의 현황과 출발 기준(직전 버전에서 이어받은 상태·검증된 사실).",
+      "type": "string"
+    },
+    "holon_ids": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "name": {
+      "description": "공백만 있는 이름은 거부.",
+      "type": "string"
+    },
+    "parent_plan": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "상위 Plan의 존재를 검사하거나 상대 Plan을 자동 수정하지 않음."
+    },
+    "phase_id": {
+      "type": "string"
+    },
+    "previous_id": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Phase ID 형식만 검사. 참조 대상의 존재는 확인하지 않음."
+        },
+        {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "작업 순서상 직전 Plan. Plan ID 형식만 검사. 참조 대상의 존재는 확인하지 않음."
+        }
+      ]
+    },
+    "scene_ids": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "status": {
+      "default": "pending",
+      "description": "기본값 \"pending\"",
+      "enum": [
+        "pending",
+        "running",
+        "paused",
+        "completed",
+        "failed",
+        "blocked"
+      ],
+      "type": "string"
+    },
+    "target": {
+      "enum": [
+        "phase",
+        "plan"
+      ],
+      "type": "string"
+    },
+    "title": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "생략하면 goal 또는 grounding 첫 줄에서 생성. 버전 번호(`v01`/`v02`)는 시스템이 자동 넘버링하므로 제목에 직접 적지 않는다. 공백만 있는 제목은 거부."
     }
   },
   "required": [
-    "request"
+    "target"
   ],
   "type": "object"
 }
@@ -18316,15 +21008,15 @@ Phase 또는 Plan을 만든다. Plan은 버전 1(`version_no=1`, `revision=1`, `
 </details>
 
 
-### 50. plan_03-set_working
+### 51. plan_03-set_working
 
 **beyond · RhinoTerminal**
 
 ```txt
-현재 연결에서 작업할 Plan과 버전을 선택하고 계층형 `<plan_dir>/Version_NN` 산출물 폴더를 자동 넘버링해 생성·바인딩한다(버전 번호는 시스템이 자동 부여하며 직접 입력하지 않는다).
+현재 연결에서 작업할 Plan과 버전을 선택하고 계층형 `<plan_dir>/<NN>`(`01`, `02`, ...) 산출물 폴더를 자동 넘버링해 생성·바인딩한다(버전 번호는 시스템이 자동 부여하며 직접 입력하지 않는다).
 - `mode="start"`(기본값 · 작업 착수): 현재 버전을 바인딩하고 상태를 `running`으로 전환하며 필요 시 `grounding`·`feedback` 등을 갱신한다.
 - `mode="next_version"`(다음 차수 · wrap-up 후 자동 넘버링): 현재 버전(`Version N`)에 `takeaways`·`design_rationale`·`output_refs`·`feedback`을 마감 기록한 뒤, 다음 버전(`Version N+1`, 폴더 `Version_NN`)을 자동 생성하고 `grounding`·`goal`을 이어받으며 새 버전의 `feedback`은 비워 둔다.
-- `mode="complete"`(작업 완료): 사용자 확인 후 최종 기록을 남기고 `status="completed"`로 완료 처리하며 불필요한 Layout·Named View·임시 객체 정리 안내를 반환한다.
+- `mode="complete"`(작업 완료): 2단계 정리 게이트로 동작한다. 미정리 Layout·Named View가 있거나 `completed_summary`가 비어 있으면 먼저 `status="cleanup_pending"`과 `cleanup_audit`을 반환하며, 정리·저장 후 `cleanup_confirmed=true`·`cleanup_note`와 함께 다시 호출하면 `status="completed"`로 완료한다.
 `cleanup_temp=true`이면 선택 저장 후 Rhino의 `temp` 하위 레이어·객체를 정리한다.
 ```
 
@@ -18335,13 +21027,33 @@ Phase 또는 Plan을 만든다. Plan은 버전 1(`version_no=1`, `revision=1`, `
   "additionalProperties": false,
   "properties": {
     "artifact_name": {
-      "description": "선택적 폴더명 재정의. 생략하면 `parent_plan` 계층에 따라 `.almond/produced/<상위 plan_id>/<plan_id>`를 자동 사용. 버전 번호(`v01`/`Version_01` 등)는 입력 불가.",
+      "description": "선택적 폴더명 재정의. 생략하면 `parent_plan` 계층에 따라 `.almond/produced/<file_id>/<상위 plan_id>/<plan_id>`를 자동 사용. 버전 번호(`01`/`v01`/`Version_01` 등)는 입력 불가.",
+      "type": "string"
+    },
+    "cleanup_confirmed": {
+      "default": false,
+      "description": "`mode=\"complete\"` 1차 점검(`cleanup_pending`)에서 반환된 임시 Layout·Named View·스텀디 객체를 정리·저장한 뒤 `true`로 확정. · 기본값 false",
+      "type": "boolean"
+    },
+    "cleanup_note": {
+      "description": "완료 시 정리·유지 근거 메모(예: 삭제/보존한 Layout·Named View 목록).",
       "type": "string"
     },
     "cleanup_temp": {
       "default": false,
       "description": "`true`면 Rhino 문서의 Temp 하위 레이어·객체를 함께 정리. · 기본값 false",
       "type": "boolean"
+    },
+    "completed_summary": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Plan 완료 시(`mode=\"complete\"`) 최종 설계 결정·수행 작업·산출물·결론 요약. 버전 반복 중에는 비워 두고, 빈 문자열은 내용 삭제."
     },
     "connection_id": {
       "maxLength": 32,
@@ -18377,7 +21089,7 @@ Phase 또는 Plan을 만든다. Plan은 버전 1(`version_no=1`, `revision=1`, `
     },
     "mode": {
       "default": "start",
-      "description": "`start`(작업 착수/이어하기), `next_version`(현재 차수 wrap-up 후 다음 Version 자동 생성), `complete`(사용자 확인 후 작업 완료). · 기본값 \"start\"",
+      "description": "`start`(작업 착수/이어하기), `next_version`(현재 차수 wrap-up 후 다음 Version 자동 생성), `complete`(사용자 확인 후 2단계 정리 게이트로 완료). · 기본값 \"start\"",
       "enum": [
         "start",
         "next_version",
@@ -18432,13 +21144,33 @@ Phase 또는 Plan을 만든다. Plan은 버전 1(`version_no=1`, `revision=1`, `
   "additionalProperties": false,
   "properties": {
     "artifact_name": {
-      "description": "선택적 폴더명 재정의. 생략하면 `parent_plan` 계층에 따라 `.almond/produced/<상위 plan_id>/<plan_id>`를 자동 사용. 버전 번호(`v01`/`Version_01` 등)는 입력 불가.",
+      "description": "선택적 폴더명 재정의. 생략하면 `parent_plan` 계층에 따라 `.almond/produced/<file_id>/<상위 plan_id>/<plan_id>`를 자동 사용. 버전 번호(`01`/`v01`/`Version_01` 등)는 입력 불가.",
+      "type": "string"
+    },
+    "cleanup_confirmed": {
+      "default": false,
+      "description": "`mode=\"complete\"` 1차 점검(`cleanup_pending`)에서 반환된 임시 Layout·Named View·스텀디 객체를 정리·저장한 뒤 `true`로 확정. · 기본값 false",
+      "type": "boolean"
+    },
+    "cleanup_note": {
+      "description": "완료 시 정리·유지 근거 메모(예: 삭제/보존한 Layout·Named View 목록).",
       "type": "string"
     },
     "cleanup_temp": {
       "default": false,
       "description": "`true`면 Rhino 문서의 Temp 하위 레이어·객체를 함께 정리. · 기본값 false",
       "type": "boolean"
+    },
+    "completed_summary": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Plan 완료 시(`mode=\"complete\"`) 최종 설계 결정·수행 작업·산출물·결론 요약. 버전 반복 중에는 비워 두고, 빈 문자열은 내용 삭제."
     },
     "design_rationale": {
       "anyOf": [
@@ -18468,7 +21200,7 @@ Phase 또는 Plan을 만든다. Plan은 버전 1(`version_no=1`, `revision=1`, `
     },
     "mode": {
       "default": "start",
-      "description": "`start`(작업 착수/이어하기), `next_version`(현재 차수 wrap-up 후 다음 Version 자동 생성), `complete`(사용자 확인 후 작업 완료). · 기본값 \"start\"",
+      "description": "`start`(작업 착수/이어하기), `next_version`(현재 차수 wrap-up 후 다음 Version 자동 생성), `complete`(사용자 확인 후 2단계 정리 게이트로 완료). · 기본값 \"start\"",
       "enum": [
         "start",
         "next_version",
@@ -18544,12 +21276,72 @@ Phase 또는 Plan을 만든다. Plan은 버전 1(`version_no=1`, `revision=1`, `
           },
           "type": "array"
         },
+        "layout_references": {
+          "items": {
+            "properties": {
+              "clipping_plane_ids": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "display_modes": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "layout_name": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "local_clipping_plane_count": {
+          "type": "integer"
+        },
+        "local_clipping_planes": {
+          "items": {
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "used_by_layouts": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "type": "object"
+          },
+          "type": "array"
+        },
         "named_view_count": {
           "type": "integer"
         },
         "named_view_names": {
           "items": {
             "type": "string"
+          },
+          "type": "array"
+        },
+        "unreferenced_local_clipping_planes": {
+          "items": {
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "type": "object"
           },
           "type": "array"
         }
@@ -18562,6 +21354,9 @@ Phase 또는 Plan을 만든다. Plan은 버전 1(`version_no=1`, `revision=1`, `
       },
       "type": "array"
     },
+    "cleanup_note": {
+      "type": "string"
+    },
     "cleanup_required": {
       "type": "boolean"
     },
@@ -18571,6 +21366,9 @@ Phase 또는 Plan을 만든다. Plan은 버전 1(`version_no=1`, `revision=1`, `
         "rolled_back",
         "unknown"
       ],
+      "type": "string"
+    },
+    "completed_summary": {
       "type": "string"
     },
     "error_code": {
@@ -18587,6 +21385,9 @@ Phase 또는 Plan을 만든다. Plan은 버전 1(`version_no=1`, `revision=1`, `
     },
     "message": {
       "type": "string"
+    },
+    "missing_completed_summary": {
+      "type": "boolean"
     },
     "next_step_guide": {
       "type": "string"
@@ -18640,12 +21441,12 @@ Phase 또는 Plan을 만든다. Plan은 버전 1(`version_no=1`, `revision=1`, `
 </details>
 
 
-### 51. plan_05-get
+### 52. plan_05-get
 
 **beyond · RhinoTerminal**
 
 ```txt
-Phase 또는 Plan 작업 기록 조회. `include_details=true`로 상세를 포함. 다음 작업에 필요한 파일은 반환된 프로젝트 상대경로로 열어 확인.
+Phase 또는 Plan 작업 기록 조회. `target`과 해당 대상의 필드를 최상위 인자로 전달한다. `include_details=true`로 상세를 포함. 다음 작업에 필요한 파일은 반환된 프로젝트 상대경로로 열어 확인.
 
 과거 `version_no`를 지정하면 읽기 전용(`read_only=true`) 기록을 반환.
 ```
@@ -18655,6 +21456,39 @@ Phase 또는 Plan 작업 기록 조회. `include_details=true`로 상세를 포�
 ```json
 {
   "additionalProperties": false,
+  "not": {
+    "allOf": [
+      {
+        "not": {
+          "properties": {
+            "plan_id": false,
+            "target": {
+              "const": "phase",
+              "type": "string"
+            },
+            "version_no": false
+          },
+          "required": [
+            "phase_id"
+          ]
+        }
+      },
+      {
+        "not": {
+          "properties": {
+            "phase_id": false,
+            "target": {
+              "const": "plan",
+              "type": "string"
+            }
+          },
+          "required": [
+            "plan_id"
+          ]
+        }
+      }
+    ]
+  },
   "properties": {
     "connection_id": {
       "maxLength": 32,
@@ -18662,65 +21496,37 @@ Phase 또는 Plan 작업 기록 조회. `include_details=true`로 상세를 포�
       "pattern": "^[0-9a-f]{32}$",
       "type": "string"
     },
-    "request": {
+    "include_details": {
+      "type": "boolean"
+    },
+    "phase_id": {
+      "type": "string"
+    },
+    "plan_id": {
+      "type": "string"
+    },
+    "target": {
+      "enum": [
+        "phase",
+        "plan"
+      ],
+      "type": "string"
+    },
+    "version_no": {
       "anyOf": [
         {
-          "additionalProperties": false,
-          "properties": {
-            "include_details": {
-              "type": "boolean"
-            },
-            "phase_id": {
-              "type": "string"
-            },
-            "target": {
-              "const": "phase",
-              "type": "string"
-            }
-          },
-          "required": [
-            "target",
-            "phase_id"
-          ],
-          "type": "object"
+          "type": "integer"
         },
         {
-          "additionalProperties": false,
-          "properties": {
-            "include_details": {
-              "type": "boolean"
-            },
-            "plan_id": {
-              "type": "string"
-            },
-            "target": {
-              "const": "plan",
-              "type": "string"
-            },
-            "version_no": {
-              "anyOf": [
-                {
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "1 이상. 생략·`null`은 최신 버전."
-            }
-          },
-          "required": [
-            "target",
-            "plan_id"
-          ],
-          "type": "object"
+          "type": "null"
         }
-      ]
+      ],
+      "description": "1 이상. 생략·`null`은 최신 버전."
     }
   },
   "required": [
     "connection_id",
-    "request"
+    "target"
   ],
   "type": "object"
 }
@@ -18733,65 +21539,70 @@ Phase 또는 Plan 작업 기록 조회. `include_details=true`로 상세를 포�
 ```json
 {
   "additionalProperties": false,
-  "properties": {
-    "request": {
-      "anyOf": [
-        {
-          "additionalProperties": false,
+  "not": {
+    "allOf": [
+      {
+        "not": {
           "properties": {
-            "include_details": {
-              "type": "boolean"
-            },
-            "phase_id": {
-              "type": "string"
-            },
+            "plan_id": false,
             "target": {
               "const": "phase",
               "type": "string"
-            }
+            },
+            "version_no": false
           },
           "required": [
-            "target",
             "phase_id"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
+          ]
+        }
+      },
+      {
+        "not": {
           "properties": {
-            "include_details": {
-              "type": "boolean"
-            },
-            "plan_id": {
-              "type": "string"
-            },
+            "phase_id": false,
             "target": {
               "const": "plan",
               "type": "string"
-            },
-            "version_no": {
-              "anyOf": [
-                {
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "1 이상. 생략·`null`은 최신 버전."
             }
           },
           "required": [
-            "target",
             "plan_id"
-          ],
-          "type": "object"
+          ]
         }
-      ]
+      }
+    ]
+  },
+  "properties": {
+    "include_details": {
+      "type": "boolean"
+    },
+    "phase_id": {
+      "type": "string"
+    },
+    "plan_id": {
+      "type": "string"
+    },
+    "target": {
+      "enum": [
+        "phase",
+        "plan"
+      ],
+      "type": "string"
+    },
+    "version_no": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "1 이상. 생략·`null`은 최신 버전."
     }
   },
   "required": [
-    "request"
+    "target"
   ],
   "type": "object"
 }
@@ -18863,7 +21674,7 @@ Phase 또는 Plan 작업 기록 조회. `include_details=true`로 상세를 포�
     "plan": {
       "properties": {
         "artifact_dir": {
-          "description": "이 버전의 산출물 폴더(`<plan_dir>/Version_NN`). 선택 전이면 빈 문자열.",
+          "description": "이 버전의 산출물 폴더(`<plan_dir>/<NN>`, 예: `01`, `02`). 선택 전이면 빈 문자열.",
           "type": "string"
         },
         "artifact_refs": {
@@ -18877,6 +21688,9 @@ Phase 또는 Plan 작업 기록 조회. `include_details=true`로 상세를 포�
             "type": "string"
           },
           "type": "array"
+        },
+        "completed_summary": {
+          "type": "string"
         },
         "created_at": {
           "description": "한국 시간 `YYYY-MM-DD-HH:MM`.",
@@ -19016,12 +21830,12 @@ Phase 또는 Plan 작업 기록 조회. `include_details=true`로 상세를 포�
 </details>
 
 
-### 52. plan_08-list
+### 53. plan_08-list
 
 **beyond · RhinoTerminal**
 
 ```txt
-Phase·Plan 목록 또는 한 Plan의 버전 목록 조회. `offset` 미지원.
+Phase·Plan 목록 또는 한 Plan의 버전 목록 조회. `target`과 해당 대상의 필드를 최상위 인자로 전달한다. `offset` 미지원.
 ```
 
 <details><summary>beyond 입력 스키마</summary>
@@ -19029,6 +21843,53 @@ Phase·Plan 목록 또는 한 Plan의 버전 목록 조회. `offset` 미지원.
 ```json
 {
   "additionalProperties": false,
+  "not": {
+    "allOf": [
+      {
+        "not": {
+          "properties": {
+            "phase_id": false,
+            "plan_id": false,
+            "scene_id": false,
+            "status": false,
+            "target": {
+              "const": "phase",
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "not": {
+          "properties": {
+            "field_groups": false,
+            "plan_id": false,
+            "target": {
+              "const": "plan",
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "not": {
+          "properties": {
+            "field_groups": false,
+            "phase_id": false,
+            "scene_id": false,
+            "status": false,
+            "target": {
+              "const": "version",
+              "type": "string"
+            }
+          },
+          "required": [
+            "plan_id"
+          ]
+        }
+      }
+    ]
+  },
   "properties": {
     "connection_id": {
       "maxLength": 32,
@@ -19036,116 +21897,70 @@ Phase·Plan 목록 또는 한 Plan의 버전 목록 조회. `offset` 미지원.
       "pattern": "^[0-9a-f]{32}$",
       "type": "string"
     },
-    "request": {
+    "field_groups": {
       "anyOf": [
         {
-          "additionalProperties": false,
-          "properties": {
-            "field_groups": {
-              "anyOf": [
-                {
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": "array"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "`description`은 설명, `audit`는 생성·수정 시각, `all`은 전체. 기존 `scope`는 추가 필드 없이 허용. 생략하거나 비우면 요약 반환."
-            },
-            "limit": {
-              "default": 50,
-              "description": "1~500. · 기본값 50",
-              "type": "integer"
-            },
-            "target": {
-              "const": "phase",
-              "type": "string"
-            }
+          "items": {
+            "type": "string"
           },
-          "required": [
-            "target"
-          ],
-          "type": "object"
+          "type": "array"
         },
         {
-          "additionalProperties": false,
-          "properties": {
-            "limit": {
-              "default": 50,
-              "description": "1~500. · 기본값 50",
-              "type": "integer"
-            },
-            "phase_id": {
-              "description": "생략하거나 비우면 Phase 소속 여부와 관계없이 조회.",
-              "type": "string"
-            },
-            "scene_id": {
-              "description": "생략하거나 비우면 Scene 연결 여부와 관계없이 조회.",
-              "type": "string"
-            },
-            "status": {
-              "anyOf": [
-                {
-                  "const": "",
-                  "type": "string"
-                },
-                {
-                  "enum": [
-                    "pending",
-                    "running",
-                    "paused",
-                    "completed",
-                    "failed",
-                    "blocked"
-                  ],
-                  "type": "string"
-                }
-              ],
-              "description": "생략하거나 비우면 상태 필터를 적용하지 않음."
-            },
-            "target": {
-              "const": "plan",
-              "type": "string"
-            }
-          },
-          "required": [
-            "target"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "limit": {
-              "default": 50,
-              "description": "1~500. 버전 번호 오름차순 반환. · 값 1~500 · 기본값 50",
-              "maximum": 500,
-              "minimum": 1,
-              "type": "integer"
-            },
-            "plan_id": {
-              "type": "string"
-            },
-            "target": {
-              "const": "version",
-              "type": "string"
-            }
-          },
-          "required": [
-            "target",
-            "plan_id"
-          ],
-          "type": "object"
+          "type": "null"
         }
-      ]
+      ],
+      "description": "`description`은 설명, `audit`는 생성·수정 시각, `all`은 전체. 기존 `scope`는 추가 필드 없이 허용. 생략하거나 비우면 요약 반환."
+    },
+    "limit": {
+      "default": 50,
+      "description": "1~500 (version 조회는 버전 번호 오름차순 반환). · 기본값 50",
+      "maximum": 500,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "phase_id": {
+      "description": "생략하거나 비우면 Phase 소속 여부와 관계없이 조회.",
+      "type": "string"
+    },
+    "plan_id": {
+      "type": "string"
+    },
+    "scene_id": {
+      "description": "생략하거나 비우면 Scene 연결 여부와 관계없이 조회.",
+      "type": "string"
+    },
+    "status": {
+      "anyOf": [
+        {
+          "const": "",
+          "type": "string"
+        },
+        {
+          "enum": [
+            "pending",
+            "running",
+            "paused",
+            "completed",
+            "failed",
+            "blocked"
+          ],
+          "type": "string"
+        }
+      ],
+      "description": "생략하거나 비우면 상태 필터를 적용하지 않음."
+    },
+    "target": {
+      "enum": [
+        "phase",
+        "plan",
+        "version"
+      ],
+      "type": "string"
     }
   },
   "required": [
     "connection_id",
-    "request"
+    "target"
   ],
   "type": "object"
 }
@@ -19158,116 +21973,117 @@ Phase·Plan 목록 또는 한 Plan의 버전 목록 조회. `offset` 미지원.
 ```json
 {
   "additionalProperties": false,
-  "properties": {
-    "request": {
-      "anyOf": [
-        {
-          "additionalProperties": false,
+  "not": {
+    "allOf": [
+      {
+        "not": {
           "properties": {
-            "field_groups": {
-              "anyOf": [
-                {
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": "array"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "`description`은 설명, `audit`는 생성·수정 시각, `all`은 전체. 기존 `scope`는 추가 필드 없이 허용. 생략하거나 비우면 요약 반환."
-            },
-            "limit": {
-              "default": 50,
-              "description": "1~500. · 기본값 50",
-              "type": "integer"
-            },
+            "phase_id": false,
+            "plan_id": false,
+            "scene_id": false,
+            "status": false,
             "target": {
               "const": "phase",
               "type": "string"
             }
-          },
-          "required": [
-            "target"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
+          }
+        }
+      },
+      {
+        "not": {
           "properties": {
-            "limit": {
-              "default": 50,
-              "description": "1~500. · 기본값 50",
-              "type": "integer"
-            },
-            "phase_id": {
-              "description": "생략하거나 비우면 Phase 소속 여부와 관계없이 조회.",
-              "type": "string"
-            },
-            "scene_id": {
-              "description": "생략하거나 비우면 Scene 연결 여부와 관계없이 조회.",
-              "type": "string"
-            },
-            "status": {
-              "anyOf": [
-                {
-                  "const": "",
-                  "type": "string"
-                },
-                {
-                  "enum": [
-                    "pending",
-                    "running",
-                    "paused",
-                    "completed",
-                    "failed",
-                    "blocked"
-                  ],
-                  "type": "string"
-                }
-              ],
-              "description": "생략하거나 비우면 상태 필터를 적용하지 않음."
-            },
+            "field_groups": false,
+            "plan_id": false,
             "target": {
               "const": "plan",
               "type": "string"
             }
-          },
-          "required": [
-            "target"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
+          }
+        }
+      },
+      {
+        "not": {
           "properties": {
-            "limit": {
-              "default": 50,
-              "description": "1~500. 버전 번호 오름차순 반환. · 값 1~500 · 기본값 50",
-              "maximum": 500,
-              "minimum": 1,
-              "type": "integer"
-            },
-            "plan_id": {
-              "type": "string"
-            },
+            "field_groups": false,
+            "phase_id": false,
+            "scene_id": false,
+            "status": false,
             "target": {
               "const": "version",
               "type": "string"
             }
           },
           "required": [
-            "target",
             "plan_id"
-          ],
-          "type": "object"
+          ]
         }
-      ]
+      }
+    ]
+  },
+  "properties": {
+    "field_groups": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "`description`은 설명, `audit`는 생성·수정 시각, `all`은 전체. 기존 `scope`는 추가 필드 없이 허용. 생략하거나 비우면 요약 반환."
+    },
+    "limit": {
+      "default": 50,
+      "description": "1~500 (version 조회는 버전 번호 오름차순 반환). · 기본값 50",
+      "maximum": 500,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "phase_id": {
+      "description": "생략하거나 비우면 Phase 소속 여부와 관계없이 조회.",
+      "type": "string"
+    },
+    "plan_id": {
+      "type": "string"
+    },
+    "scene_id": {
+      "description": "생략하거나 비우면 Scene 연결 여부와 관계없이 조회.",
+      "type": "string"
+    },
+    "status": {
+      "anyOf": [
+        {
+          "const": "",
+          "type": "string"
+        },
+        {
+          "enum": [
+            "pending",
+            "running",
+            "paused",
+            "completed",
+            "failed",
+            "blocked"
+          ],
+          "type": "string"
+        }
+      ],
+      "description": "생략하거나 비우면 상태 필터를 적용하지 않음."
+    },
+    "target": {
+      "enum": [
+        "phase",
+        "plan",
+        "version"
+      ],
+      "type": "string"
     }
   },
   "required": [
-    "request"
+    "target"
   ],
   "type": "object"
 }
@@ -19342,6 +22158,9 @@ Phase·Plan 목록 또는 한 Plan의 버전 목록 조회. `offset` 미지원.
     "plans": {
       "items": {
         "properties": {
+          "completed_summary": {
+            "type": "string"
+          },
           "file_name": {
             "description": "Plan의 순서 있는 프로젝트 파일명.",
             "items": {
@@ -19412,7 +22231,7 @@ Phase·Plan 목록 또는 한 Plan의 버전 목록 조회. `offset` 미지원.
 </details>
 
 
-### 53. plan_09-rename_artifact_folder
+### 54. plan_09-rename_artifact_folder
 
 **beyond · RhinoTerminal**
 
@@ -19511,18 +22330,18 @@ Phase·Plan 목록 또는 한 Plan의 버전 목록 조회. `offset` 미지원.
 </details>
 
 
-### 54. plan_12-update
+### 55. plan_12-update
 
 **beyond · RhinoTerminal**
 
 ```txt
-Phase 또는 Plan의 현재 버전 작업 정보·상태·입출력 참조·판단 기록을 수정한다.
+Phase 또는 Plan의 현재 버전 작업 정보·상태·입출력 참조·판단 기록을 수정한다. `target`과 해당 대상에 허용된 필드를 최상위 인자로 전달한다.
 
 `depends_on`은 `add`/`remove` 패치. `input_refs`, `output_refs`, `artifact_refs` 및 나머지 대상·상하위 관계 배열은 전체 교체. 생략·`null`은 기존 값 유지, 교체 배열의 `[]`는 전체 삭제.
 
 응답 `status`는 모두 반영해 값이 바뀌면 `updated`, 바뀐 값이 없으면 `no_change`, 변경과 건너뛴 항목이 함께 있으면 `partial_success`. 이미 추가된 값, 없어서 지울 수 없는 값, 중복·잘못된 값과 두 목록에 동시에 넣은 값은 issues에서 확인.
 
-Plan 완료(`status="completed"`)는 사용자 확인 후 지정한다.
+Plan 완료(`target="plan"`, `status="completed"`)는 여기서 차단(`use_set_working_complete`)되며 `plan_03-set_working` tool(`mode="complete"`)로만 처리한다.
 ```
 
 <details><summary>beyond 입력 스키마</summary>
@@ -19530,18 +22349,14 @@ Plan 완료(`status="completed"`)는 사용자 확인 후 지정한다.
 ```json
 {
   "additionalProperties": false,
-  "properties": {
-    "connection_id": {
-      "maxLength": 32,
-      "minLength": 32,
-      "pattern": "^[0-9a-f]{32}$",
-      "type": "string"
-    },
-    "request": {
-      "anyOf": [
-        {
-          "additionalProperties": false,
+  "not": {
+    "allOf": [
+      {
+        "not": {
           "properties": {
+            "artifact_refs": false,
+            "child_plan": false,
+            "completed_summary": false,
             "depends_on": {
               "anyOf": [
                 {
@@ -19568,32 +22383,20 @@ Plan 완료(`status="completed"`)는 사용자 확인 후 지정한다.
               ],
               "description": "같은 종류의 Phase ID만 사용. 대상 존재·순환·완료 여부는 검사하지 않음."
             },
-            "description": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "빈 문자열은 설명 삭제."
-            },
-            "name": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "빈 이름은 거부."
-            },
+            "design_rationale": false,
+            "feedback": false,
+            "file_name": false,
+            "goal": false,
+            "grounding": false,
+            "holon_ids": false,
+            "input_refs": false,
+            "output_refs": false,
+            "parent_plan": false,
             "phase_id": {
-              "description": "plan_08-list tool의 `request.target=\"phase\"` 결과에 있는 `phases[].phase_id` 또는 plan_05-get tool의 phase_id.",
+              "description": "plan_08-list tool의 `target=\"phase\"` 결과에 있는 `phases[].phase_id` 또는 plan_05-get tool의 phase_id.",
               "type": "string"
             },
+            "plan_id": false,
             "previous_id": {
               "anyOf": [
                 {
@@ -19605,6 +22408,7 @@ Plan 완료(`status="completed"`)는 사용자 확인 후 지정한다.
               ],
               "description": "빈 문자열은 연결 해제."
             },
+            "scene_ids": false,
             "status": {
               "anyOf": [
                 {
@@ -19623,47 +22427,21 @@ Plan 완료(`status="completed"`)는 사용자 확인 후 지정한다.
                 }
               ]
             },
+            "takeaways": false,
             "target": {
               "const": "phase",
               "type": "string"
-            }
+            },
+            "title": false
           },
           "required": [
-            "target",
             "phase_id"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
+          ]
+        }
+      },
+      {
+        "not": {
           "properties": {
-            "artifact_refs": {
-              "anyOf": [
-                {
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": "array"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "child_plan": {
-              "anyOf": [
-                {
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": "array"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "상대 Plan을 자동 수정하거나 참조 대상의 존재를 검사하지 않음."
-            },
             "depends_on": {
               "anyOf": [
                 {
@@ -19690,119 +22468,8 @@ Plan 완료(`status="completed"`)는 사용자 확인 후 지정한다.
               ],
               "description": "결과나 결정에 의존하는 관련 Plan. Plan ID 형식만 검사. 대상 존재·자기 참조·순환은 확인하지 않으며 순서나 완료도 강제하지 않음."
             },
-            "design_rationale": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "`takeaways`에 담긴 설계 발전을 이끈 발상·문제의식·트레이드오프 판단 근거. 빈 문자열은 내용 삭제."
-            },
-            "feedback": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "이번 버전의 `output_refs`에 대한 사용자 피드백·스케치·지적. 비어 있으면 진행 중, 채워지면 다음 버전 `grounding`으로 이어지는 연결 고리. 빈 문자열은 내용 삭제."
-            },
-            "file_name": {
-              "anyOf": [
-                {
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": "array"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "context_04-get_project_info tool의 `project.files`에 등록된 파일명 배열로 교체. 입력 순서를 유지. 생략·`null`은 유지, `[]`는 연결 해제."
-            },
-            "goal": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "이 Plan에서 합의된 설계 방향·범위·고정 조건·완료 기준. 합의한 범위·고정 조건은 사용자 확인 후에만 변경한다."
-            },
-            "grounding": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "현재 대상 공간·장면·도면의 현황과 출발 기준(직전 버전에서 이어받은 상태·검증된 사실). 빈 문자열은 내용 삭제."
-            },
-            "holon_ids": {
-              "anyOf": [
-                {
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": "array"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "input_refs": {
-              "anyOf": [
-                {
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": "array"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "이번 버전 설계의 출발·참고 입력 참조 배열(전체 교체). 항목마다 `<항목 유형>: <이름·경로 등 참조 내용>`을 적는다. 예: `file: drawings/A-101.pdf`(프로젝트 루트 기준 상대경로), `layout: A-101`(Rhino Layout 이름), `named view: Entrance`(Named View 이름). 생략·`null`은 유지, `[]`는 비운다."
-            },
-            "output_refs": {
-              "anyOf": [
-                {
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": "array"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "이번 Plan 버전에서 만들어 제출한 구체적 설계 산출물 배열(전체 교체). 예: `file: .almond/produced/plan_xxx/Version_01/review.pdf`, `layout: 1F_PLAN`, `named view: Entry_Iso`. 작업 중인 `.3dm` 프로젝트 모델 파일은 여기에 넣지 말고 `file_name`에 등록한다. 생략·`null`은 유지, `[]`는 비운다."
-            },
-            "parent_plan": {
-              "anyOf": [
-                {
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": "array"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "상대 Plan을 자동 수정하거나 참조 대상의 존재를 검사하지 않음."
-            },
+            "description": false,
+            "name": false,
             "phase_id": {
               "anyOf": [
                 {
@@ -19814,10 +22481,6 @@ Plan 완료(`status="completed"`)는 사용자 확인 후 지정한다.
               ],
               "description": "빈 문자열은 Phase 소속 해제."
             },
-            "plan_id": {
-              "description": "plan_08-list tool의 request.target=plan 응답에 있는 plans[].plan_id 또는 plan_05-get tool의 plan_id",
-              "type": "string"
-            },
             "previous_id": {
               "anyOf": [
                 {
@@ -19828,19 +22491,6 @@ Plan 완료(`status="completed"`)는 사용자 확인 후 지정한다.
                 }
               ],
               "description": "작업 순서상 직전 Plan. 빈 문자열은 연결 해제."
-            },
-            "scene_ids": {
-              "anyOf": [
-                {
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": "array"
-                },
-                {
-                  "type": "null"
-                }
-              ]
             },
             "status": {
               "anyOf": [
@@ -19859,47 +22509,388 @@ Plan 완료(`status="completed"`)는 사용자 확인 후 지정한다.
                   "type": "null"
                 }
               ],
-              "description": "`completed`는 사용자의 완료 결정 후 지정."
-            },
-            "takeaways": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "작업 로그(`~했다`)가 아니라, `grounding`에서 출발해 이번 버전에서 발전·구축된 설계안의 공간·구축·동선 변화와 확인된 결과. 빈 문자열은 내용 삭제."
+              "description": "`completed`는 이 도구에서 차단됩니다. plan_03-set_working tool(mode='complete')를 사용하세요."
             },
             "target": {
               "const": "plan",
               "type": "string"
-            },
-            "title": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "빈 제목은 거부."
             }
           },
           "required": [
-            "target",
             "plan_id"
-          ],
-          "type": "object"
+          ]
+        }
+      }
+    ]
+  },
+  "properties": {
+    "artifact_refs": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
         }
       ]
+    },
+    "child_plan": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "상대 Plan을 자동 수정하거나 참조 대상의 존재를 검사하지 않음."
+    },
+    "completed_summary": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Plan 완료 시(또는 완료된 Plan 보완 시) 최종 설계 결정·수행 작업·산출물·결론 요약. 버전 반복 중에는 비워 두고, 빈 문자열은 내용 삭제."
+    },
+    "connection_id": {
+      "maxLength": 32,
+      "minLength": 32,
+      "pattern": "^[0-9a-f]{32}$",
+      "type": "string"
+    },
+    "depends_on": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "add": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "remove": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "같은 종류의 Phase ID만 사용. 대상 존재·순환·완료 여부는 검사하지 않음."
+        },
+        {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "add": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "remove": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "결과나 결정에 의존하는 관련 Plan. Plan ID 형식만 검사. 대상 존재·자기 참조·순환은 확인하지 않으며 순서나 완료도 강제하지 않음."
+        }
+      ]
+    },
+    "description": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "빈 문자열은 설명 삭제."
+    },
+    "design_rationale": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "`takeaways`에 담긴 설계 발전을 이끈 발상·문제의식·트레이드오프 판단 근거. 빈 문자열은 내용 삭제."
+    },
+    "feedback": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "이번 버전의 `output_refs`에 대한 사용자 피드백·스케치·지적. 비어 있으면 진행 중, 채워지면 다음 버전 `grounding`으로 이어지는 연결 고리. 빈 문자열은 내용 삭제."
+    },
+    "file_name": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "context_04-get_project_info tool의 `project.files`에 등록된 파일명 배열로 교체. 입력 순서를 유지. 생략·`null`은 유지, `[]`는 연결 해제."
+    },
+    "goal": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "이 Plan에서 합의된 설계 방향·범위·고정 조건·완료 기준. 합의한 범위·고정 조건은 사용자 확인 후에만 변경한다."
+    },
+    "grounding": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "현재 대상 공간·장면·도면의 현황과 출발 기준(직전 버전에서 이어받은 상태·검증된 사실). 빈 문자열은 내용 삭제."
+    },
+    "holon_ids": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "input_refs": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "이번 버전 설계의 출발·참고 입력 참조 배열(전체 교체). 항목마다 `<항목 유형>: <이름·경로 등 참조 내용>`을 적는다. 예: `file: drawings/A-101.pdf`(프로젝트 루트 기준 상대경로), `layout: A-101`(Rhino Layout 이름), `named view: Entrance`(Named View 이름). 생략·`null`은 유지, `[]`는 비운다."
+    },
+    "name": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "빈 이름은 거부."
+    },
+    "output_refs": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "이번 Plan 버전에서 만들어 제출한 구체적 설계 산출물 배열(전체 교체). 예: `file: .almond/produced/<file_id>/plan_xxx/01/review.pdf`, `layout: 1F_PLAN`, `named view: Entry_Iso`. 작업 중인 `.3dm` 프로젝트 모델 파일은 여기에 넣지 말고 `file_name`에 등록한다. 생략·`null`은 유지, `[]`는 비운다."
+    },
+    "parent_plan": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "상대 Plan을 자동 수정하거나 참조 대상의 존재를 검사하지 않음."
+    },
+    "phase_id": {
+      "anyOf": [
+        {
+          "description": "plan_08-list tool의 `target=\"phase\"` 결과에 있는 `phases[].phase_id` 또는 plan_05-get tool의 phase_id.",
+          "type": "string"
+        },
+        {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "빈 문자열은 Phase 소속 해제."
+        }
+      ]
+    },
+    "plan_id": {
+      "description": "plan_08-list tool의 target=\"plan\" 응답에 있는 plans[].plan_id 또는 plan_05-get tool의 plan_id",
+      "type": "string"
+    },
+    "previous_id": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "빈 문자열은 연결 해제."
+        },
+        {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "작업 순서상 직전 Plan. 빈 문자열은 연결 해제."
+        }
+      ]
+    },
+    "scene_ids": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "status": {
+      "anyOf": [
+        {
+          "enum": [
+            "pending",
+            "running",
+            "paused",
+            "completed",
+            "failed",
+            "blocked"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        },
+        {
+          "anyOf": [
+            {
+              "enum": [
+                "pending",
+                "running",
+                "paused",
+                "completed",
+                "failed",
+                "blocked"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`completed`는 이 도구에서 차단됩니다. plan_03-set_working tool(mode='complete')를 사용하세요."
+        }
+      ]
+    },
+    "takeaways": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "작업 로그(`~했다`)가 아니라, `grounding`에서 출발해 이번 버전에서 발전·구축된 설계안의 공간·구축·동선 변화와 확인된 결과. 빈 문자열은 내용 삭제."
+    },
+    "target": {
+      "enum": [
+        "phase",
+        "plan"
+      ],
+      "type": "string"
+    },
+    "title": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "빈 제목은 거부."
     }
   },
   "required": [
     "connection_id",
-    "request"
+    "target"
   ],
   "type": "object"
 }
@@ -19912,12 +22903,14 @@ Plan 완료(`status="completed"`)는 사용자 확인 후 지정한다.
 ```json
 {
   "additionalProperties": false,
-  "properties": {
-    "request": {
-      "anyOf": [
-        {
-          "additionalProperties": false,
+  "not": {
+    "allOf": [
+      {
+        "not": {
           "properties": {
+            "artifact_refs": false,
+            "child_plan": false,
+            "completed_summary": false,
             "depends_on": {
               "anyOf": [
                 {
@@ -19944,32 +22937,20 @@ Plan 완료(`status="completed"`)는 사용자 확인 후 지정한다.
               ],
               "description": "같은 종류의 Phase ID만 사용. 대상 존재·순환·완료 여부는 검사하지 않음."
             },
-            "description": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "빈 문자열은 설명 삭제."
-            },
-            "name": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "빈 이름은 거부."
-            },
+            "design_rationale": false,
+            "feedback": false,
+            "file_name": false,
+            "goal": false,
+            "grounding": false,
+            "holon_ids": false,
+            "input_refs": false,
+            "output_refs": false,
+            "parent_plan": false,
             "phase_id": {
-              "description": "plan_08-list tool의 `request.target=\"phase\"` 결과에 있는 `phases[].phase_id` 또는 plan_05-get tool의 phase_id.",
+              "description": "plan_08-list tool의 `target=\"phase\"` 결과에 있는 `phases[].phase_id` 또는 plan_05-get tool의 phase_id.",
               "type": "string"
             },
+            "plan_id": false,
             "previous_id": {
               "anyOf": [
                 {
@@ -19981,6 +22962,7 @@ Plan 완료(`status="completed"`)는 사용자 확인 후 지정한다.
               ],
               "description": "빈 문자열은 연결 해제."
             },
+            "scene_ids": false,
             "status": {
               "anyOf": [
                 {
@@ -19999,47 +22981,21 @@ Plan 완료(`status="completed"`)는 사용자 확인 후 지정한다.
                 }
               ]
             },
+            "takeaways": false,
             "target": {
               "const": "phase",
               "type": "string"
-            }
+            },
+            "title": false
           },
           "required": [
-            "target",
             "phase_id"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
+          ]
+        }
+      },
+      {
+        "not": {
           "properties": {
-            "artifact_refs": {
-              "anyOf": [
-                {
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": "array"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "child_plan": {
-              "anyOf": [
-                {
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": "array"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "상대 Plan을 자동 수정하거나 참조 대상의 존재를 검사하지 않음."
-            },
             "depends_on": {
               "anyOf": [
                 {
@@ -20066,119 +23022,8 @@ Plan 완료(`status="completed"`)는 사용자 확인 후 지정한다.
               ],
               "description": "결과나 결정에 의존하는 관련 Plan. Plan ID 형식만 검사. 대상 존재·자기 참조·순환은 확인하지 않으며 순서나 완료도 강제하지 않음."
             },
-            "design_rationale": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "`takeaways`에 담긴 설계 발전을 이끈 발상·문제의식·트레이드오프 판단 근거. 빈 문자열은 내용 삭제."
-            },
-            "feedback": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "이번 버전의 `output_refs`에 대한 사용자 피드백·스케치·지적. 비어 있으면 진행 중, 채워지면 다음 버전 `grounding`으로 이어지는 연결 고리. 빈 문자열은 내용 삭제."
-            },
-            "file_name": {
-              "anyOf": [
-                {
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": "array"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "context_04-get_project_info tool의 `project.files`에 등록된 파일명 배열로 교체. 입력 순서를 유지. 생략·`null`은 유지, `[]`는 연결 해제."
-            },
-            "goal": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "이 Plan에서 합의된 설계 방향·범위·고정 조건·완료 기준. 합의한 범위·고정 조건은 사용자 확인 후에만 변경한다."
-            },
-            "grounding": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "현재 대상 공간·장면·도면의 현황과 출발 기준(직전 버전에서 이어받은 상태·검증된 사실). 빈 문자열은 내용 삭제."
-            },
-            "holon_ids": {
-              "anyOf": [
-                {
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": "array"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "input_refs": {
-              "anyOf": [
-                {
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": "array"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "이번 버전 설계의 출발·참고 입력 참조 배열(전체 교체). 항목마다 `<항목 유형>: <이름·경로 등 참조 내용>`을 적는다. 예: `file: drawings/A-101.pdf`(프로젝트 루트 기준 상대경로), `layout: A-101`(Rhino Layout 이름), `named view: Entrance`(Named View 이름). 생략·`null`은 유지, `[]`는 비운다."
-            },
-            "output_refs": {
-              "anyOf": [
-                {
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": "array"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "이번 Plan 버전에서 만들어 제출한 구체적 설계 산출물 배열(전체 교체). 예: `file: .almond/produced/plan_xxx/Version_01/review.pdf`, `layout: 1F_PLAN`, `named view: Entry_Iso`. 작업 중인 `.3dm` 프로젝트 모델 파일은 여기에 넣지 말고 `file_name`에 등록한다. 생략·`null`은 유지, `[]`는 비운다."
-            },
-            "parent_plan": {
-              "anyOf": [
-                {
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": "array"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "상대 Plan을 자동 수정하거나 참조 대상의 존재를 검사하지 않음."
-            },
+            "description": false,
+            "name": false,
             "phase_id": {
               "anyOf": [
                 {
@@ -20190,10 +23035,6 @@ Plan 완료(`status="completed"`)는 사용자 확인 후 지정한다.
               ],
               "description": "빈 문자열은 Phase 소속 해제."
             },
-            "plan_id": {
-              "description": "plan_08-list tool의 request.target=plan 응답에 있는 plans[].plan_id 또는 plan_05-get tool의 plan_id",
-              "type": "string"
-            },
             "previous_id": {
               "anyOf": [
                 {
@@ -20204,19 +23045,6 @@ Plan 완료(`status="completed"`)는 사용자 확인 후 지정한다.
                 }
               ],
               "description": "작업 순서상 직전 Plan. 빈 문자열은 연결 해제."
-            },
-            "scene_ids": {
-              "anyOf": [
-                {
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": "array"
-                },
-                {
-                  "type": "null"
-                }
-              ]
             },
             "status": {
               "anyOf": [
@@ -20235,46 +23063,381 @@ Plan 완료(`status="completed"`)는 사용자 확인 후 지정한다.
                   "type": "null"
                 }
               ],
-              "description": "`completed`는 사용자의 완료 결정 후 지정."
-            },
-            "takeaways": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "작업 로그(`~했다`)가 아니라, `grounding`에서 출발해 이번 버전에서 발전·구축된 설계안의 공간·구축·동선 변화와 확인된 결과. 빈 문자열은 내용 삭제."
+              "description": "`completed`는 이 도구에서 차단됩니다. plan_03-set_working tool(mode='complete')를 사용하세요."
             },
             "target": {
               "const": "plan",
               "type": "string"
-            },
-            "title": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "빈 제목은 거부."
             }
           },
           "required": [
-            "target",
             "plan_id"
-          ],
-          "type": "object"
+          ]
+        }
+      }
+    ]
+  },
+  "properties": {
+    "artifact_refs": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
         }
       ]
+    },
+    "child_plan": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "상대 Plan을 자동 수정하거나 참조 대상의 존재를 검사하지 않음."
+    },
+    "completed_summary": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Plan 완료 시(또는 완료된 Plan 보완 시) 최종 설계 결정·수행 작업·산출물·결론 요약. 버전 반복 중에는 비워 두고, 빈 문자열은 내용 삭제."
+    },
+    "depends_on": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "add": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "remove": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "같은 종류의 Phase ID만 사용. 대상 존재·순환·완료 여부는 검사하지 않음."
+        },
+        {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "add": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "remove": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "결과나 결정에 의존하는 관련 Plan. Plan ID 형식만 검사. 대상 존재·자기 참조·순환은 확인하지 않으며 순서나 완료도 강제하지 않음."
+        }
+      ]
+    },
+    "description": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "빈 문자열은 설명 삭제."
+    },
+    "design_rationale": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "`takeaways`에 담긴 설계 발전을 이끈 발상·문제의식·트레이드오프 판단 근거. 빈 문자열은 내용 삭제."
+    },
+    "feedback": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "이번 버전의 `output_refs`에 대한 사용자 피드백·스케치·지적. 비어 있으면 진행 중, 채워지면 다음 버전 `grounding`으로 이어지는 연결 고리. 빈 문자열은 내용 삭제."
+    },
+    "file_name": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "context_04-get_project_info tool의 `project.files`에 등록된 파일명 배열로 교체. 입력 순서를 유지. 생략·`null`은 유지, `[]`는 연결 해제."
+    },
+    "goal": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "이 Plan에서 합의된 설계 방향·범위·고정 조건·완료 기준. 합의한 범위·고정 조건은 사용자 확인 후에만 변경한다."
+    },
+    "grounding": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "현재 대상 공간·장면·도면의 현황과 출발 기준(직전 버전에서 이어받은 상태·검증된 사실). 빈 문자열은 내용 삭제."
+    },
+    "holon_ids": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "input_refs": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "이번 버전 설계의 출발·참고 입력 참조 배열(전체 교체). 항목마다 `<항목 유형>: <이름·경로 등 참조 내용>`을 적는다. 예: `file: drawings/A-101.pdf`(프로젝트 루트 기준 상대경로), `layout: A-101`(Rhino Layout 이름), `named view: Entrance`(Named View 이름). 생략·`null`은 유지, `[]`는 비운다."
+    },
+    "name": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "빈 이름은 거부."
+    },
+    "output_refs": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "이번 Plan 버전에서 만들어 제출한 구체적 설계 산출물 배열(전체 교체). 예: `file: .almond/produced/<file_id>/plan_xxx/01/review.pdf`, `layout: 1F_PLAN`, `named view: Entry_Iso`. 작업 중인 `.3dm` 프로젝트 모델 파일은 여기에 넣지 말고 `file_name`에 등록한다. 생략·`null`은 유지, `[]`는 비운다."
+    },
+    "parent_plan": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "상대 Plan을 자동 수정하거나 참조 대상의 존재를 검사하지 않음."
+    },
+    "phase_id": {
+      "anyOf": [
+        {
+          "description": "plan_08-list tool의 `target=\"phase\"` 결과에 있는 `phases[].phase_id` 또는 plan_05-get tool의 phase_id.",
+          "type": "string"
+        },
+        {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "빈 문자열은 Phase 소속 해제."
+        }
+      ]
+    },
+    "plan_id": {
+      "description": "plan_08-list tool의 target=\"plan\" 응답에 있는 plans[].plan_id 또는 plan_05-get tool의 plan_id",
+      "type": "string"
+    },
+    "previous_id": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "빈 문자열은 연결 해제."
+        },
+        {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "작업 순서상 직전 Plan. 빈 문자열은 연결 해제."
+        }
+      ]
+    },
+    "scene_ids": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "status": {
+      "anyOf": [
+        {
+          "enum": [
+            "pending",
+            "running",
+            "paused",
+            "completed",
+            "failed",
+            "blocked"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        },
+        {
+          "anyOf": [
+            {
+              "enum": [
+                "pending",
+                "running",
+                "paused",
+                "completed",
+                "failed",
+                "blocked"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`completed`는 이 도구에서 차단됩니다. plan_03-set_working tool(mode='complete')를 사용하세요."
+        }
+      ]
+    },
+    "takeaways": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "작업 로그(`~했다`)가 아니라, `grounding`에서 출발해 이번 버전에서 발전·구축된 설계안의 공간·구축·동선 변화와 확인된 결과. 빈 문자열은 내용 삭제."
+    },
+    "target": {
+      "enum": [
+        "phase",
+        "plan"
+      ],
+      "type": "string"
+    },
+    "title": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "빈 제목은 거부."
     }
   },
   "required": [
-    "request"
+    "target"
   ],
   "type": "object"
 }
@@ -20383,7 +23546,7 @@ Plan 완료(`status="completed"`)는 사용자 확인 후 지정한다.
 </details>
 
 
-### 55. research_01-get_construction_guidance
+### 56. research_01-get_construction_guidance
 
 **beyond · RhinoTerminal**
 
@@ -20652,7 +23815,7 @@ Plan 완료(`status="completed"`)는 사용자 확인 후 지정한다.
 </details>
 
 
-### 56. research_02-get_typology_narrative
+### 57. research_02-get_typology_narrative
 
 **beyond · RhinoTerminal**
 
@@ -20850,7 +24013,7 @@ Plan 완료(`status="completed"`)는 사용자 확인 후 지정한다.
 </details>
 
 
-### 57. research_03-search_details
+### 58. research_03-search_details
 
 **beyond · RhinoTerminal**
 
@@ -21025,7 +24188,7 @@ Plan 완료(`status="completed"`)는 사용자 확인 후 지정한다.
 </details>
 
 
-### 58. scene_01-add_objects
+### 59. scene_01-add_objects
 
 **beyond · RhinoTerminal**
 
@@ -21189,7 +24352,7 @@ Rhino 객체 또는 일반 그룹을 Scene에 추가한다. Holon과 그 내부 
 </details>
 
 
-### 59. scene_02-create
+### 60. scene_02-create
 
 **beyond · RhinoTerminal**
 
@@ -21317,7 +24480,7 @@ Rhino 객체 또는 일반 그룹을 Scene에 추가한다. Holon과 그 내부 
 </details>
 
 
-### 60. scene_03-focus_holons
+### 61. scene_03-focus_holons
 
 **beyond · RhinoTerminal**
 
@@ -21627,7 +24790,7 @@ Holon의 유효 구성원을 선택·격리·확대한다. 격리 해제는 view
 </details>
 
 
-### 61. scene_04-get
+### 62. scene_04-get
 
 **beyond · RhinoTerminal**
 
@@ -21827,7 +24990,7 @@ Holon의 유효 구성원을 선택·격리·확대한다. 격리 해제는 view
 </details>
 
 
-### 62. scene_05-get_holon
+### 63. scene_05-get_holon
 
 **beyond · RhinoTerminal**
 
@@ -22117,7 +25280,7 @@ Holon의 등록 정보와 구성원 조회. live=true로 현재 Rhino 상태를 
 </details>
 
 
-### 63. scene_06-get_objects
+### 64. scene_06-get_objects
 
 **beyond · RhinoTerminal**
 
@@ -22309,7 +25472,7 @@ Holon의 등록 정보와 구성원 조회. live=true로 현재 Rhino 상태를 
 </details>
 
 
-### 64. scene_07-list
+### 65. scene_07-list
 
 **beyond · RhinoTerminal**
 
@@ -22491,7 +25654,7 @@ Holon의 등록 정보와 구성원 조회. live=true로 현재 Rhino 상태를 
 </details>
 
 
-### 65. scene_08-list_holons
+### 66. scene_08-list_holons
 
 **beyond · RhinoTerminal**
 
@@ -22711,7 +25874,7 @@ Holon의 등록 정보와 구성원 조회. live=true로 현재 Rhino 상태를 
 </details>
 
 
-### 66. scene_09-remove_holon
+### 67. scene_09-remove_holon
 
 **beyond · RhinoTerminal**
 
@@ -22797,7 +25960,7 @@ Holon 등록 해제. Rhino 형상과 그룹은 보존. 변경 여부가 불확�
 </details>
 
 
-### 67. scene_10-remove_objects
+### 68. scene_10-remove_objects
 
 **beyond · RhinoTerminal**
 
@@ -22960,7 +26123,7 @@ Holon 등록 해제. Rhino 형상과 그룹은 보존. 변경 여부가 불확�
 </details>
 
 
-### 68. scene_11-sync_holon
+### 69. scene_11-sync_holon
 
 **beyond · RhinoTerminal**
 
@@ -23213,7 +26376,7 @@ Holon 등록 해제. Rhino 형상과 그룹은 보존. 변경 여부가 불확�
 </details>
 
 
-### 69. scene_12-update
+### 70. scene_12-update
 
 **beyond · RhinoTerminal**
 
@@ -23397,7 +26560,7 @@ Scene의 이름, 설명, 프로젝트 파일 연결 수정. 생략하거나 null
 </details>
 
 
-### 70. scene_13-upsert_holon
+### 71. scene_13-upsert_holon
 
 **beyond · RhinoTerminal**
 
@@ -23627,7 +26790,7 @@ Scene의 이름, 설명, 프로젝트 파일 연결 수정. 생략하거나 null
 </details>
 
 
-### 71. scene_14-change_holon_membership
+### 72. scene_14-change_holon_membership
 
 **beyond · RhinoTerminal**
 
@@ -23869,7 +27032,7 @@ Scene의 이름, 설명, 프로젝트 파일 연결 수정. 생략하거나 null
 </details>
 
 
-### 72. script_01-run_project_python
+### 73. script_01-run_project_python
 
 **beyond · RhinoTerminal**
 
@@ -24075,12 +27238,20 @@ Scene의 이름, 설명, 프로젝트 파일 연결 수정. 생략하거나 null
 </details>
 
 
-### 73. script_02-run_rhino
+### 74. script_02-run_rhino
 
 **beyond · RhinoTerminal**
 
 ```txt
-RhinoCode에서 스크립트나 명령을 실행한다. 관리 출력은 `plan_03-set_working`으로 선택한 현재 버전의 산출물 폴더에 기록한다. 실행 완료가 불확실하면 request_id로 실행 기록과 모델 상태를 확인한다. Rhino 모달 대화상자나 명령 대기로 막히면 GUI/Computer Use로 우회하지 말고 원인을 보고한다.
+RhinoCode에서 직접 Rhino 명령(`language="command"`) 또는 내부 Python 3(`language="python"`, 기본값)·Python 2(`language="python2"`)·C# 문장 본문(`language="csharp"`/`"csharp-script"`)을 실행한다.
+
+반복 작업(단면 스타일·레이어 상태·페이지 주석·클리핑 평면 등)은 직접 코드를 작성하기 전에 `context_01-get_policy` tool(`policy="script_preset"`)로 내장 프리셋을 먼저 확인하고 `script_path="preset:..."` + `preset_params`로 실행한다. 내장 프리셋 목록:
+- `preset:clipping/create_clipping_plane.cs`
+- `preset:drawing/add_page_annotations.cs`
+- `preset:drawing/set_layer_section_style.cs`
+- `preset:drawing/set_layer_state.cs`
+
+RhinoCommon·`doc`/`result`/`result_json` 계약은 `context_01-get_policy` tool(`policy="rhinocode"`)을 참고한다. 관리 출력은 `plan_03-set_working`으로 선택한 현재 버전의 산출물 폴더에 기록한다. 실행 완료가 불확실하면 `script_03-get_execution` tool에 `request_id`를 전달해 실행 기록과 모델 상태를 확인한다. 비모달 명령행 프롬프트에 멈추면 `language="command"`, `script="_Cancel"`을 1회만 전송해 빠져나오고, 모달 대화상자에서 멈추면 GUI/Computer Use로 우회하지 말고 즉시 중단해 원인을 보고한다.
 ```
 
 <details><summary>beyond 입력 스키마</summary>
@@ -24111,12 +27282,24 @@ RhinoCode에서 스크립트나 명령을 실행한다. 관리 출력은 `plan_0
       ],
       "type": "string"
     },
+    "preset_params": {
+      "anyOf": [
+        {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "`script_path`로 지정한 프리셋(`PRESET_PARAMS_JSON` 자리표시자 포함)에 주입할 입력 JSON 객체."
+    },
     "script": {
       "description": "Python은 result에 JSON 호환 값, C# 문장 본문은 result_json에 JSON을 할당. doc은 연결 문서. 명령 매크로는 !·Pause·대화상자 없이 종료해야 한다. script와 script_path 중 하나만 비어 있지 않게 전달.",
       "type": "string"
     },
     "script_path": {
-      "description": "프로젝트 또는 임시 폴더 안의 UTF-8 스크립트 파일 경로. script와 동시에 지정할 수 없다.",
+      "description": "프로젝트, 내장 프리셋(`preset:<분류>/<파일>`), 또는 임시 폴더 안의 스크립트 파일 경로(utf-8-sig 읽기, Windows는 cp949·mbcs fallback 지원). script와 동시에 지정할 수 없다.",
       "type": "string"
     },
     "timeout_seconds": {
@@ -24157,12 +27340,24 @@ RhinoCode에서 스크립트나 명령을 실행한다. 관리 출력은 `plan_0
       ],
       "type": "string"
     },
+    "preset_params": {
+      "anyOf": [
+        {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "`script_path`로 지정한 프리셋(`PRESET_PARAMS_JSON` 자리표시자 포함)에 주입할 입력 JSON 객체."
+    },
     "script": {
       "description": "Python은 result에 JSON 호환 값, C# 문장 본문은 result_json에 JSON을 할당. doc은 연결 문서. 명령 매크로는 !·Pause·대화상자 없이 종료해야 한다. script와 script_path 중 하나만 비어 있지 않게 전달.",
       "type": "string"
     },
     "script_path": {
-      "description": "프로젝트 또는 임시 폴더 안의 UTF-8 스크립트 파일 경로. script와 동시에 지정할 수 없다.",
+      "description": "프로젝트, 내장 프리셋(`preset:<분류>/<파일>`), 또는 임시 폴더 안의 스크립트 파일 경로(utf-8-sig 읽기, Windows는 cp949·mbcs fallback 지원). script와 동시에 지정할 수 없다.",
       "type": "string"
     },
     "timeout_seconds": {
@@ -24307,7 +27502,7 @@ RhinoCode에서 스크립트나 명령을 실행한다. 관리 출력은 `plan_0
 </details>
 
 
-### 74. script_03-get_execution
+### 75. script_03-get_execution
 
 **beyond · RhinoTerminal**
 
@@ -24695,7 +27890,7 @@ RhinoCode에서 스크립트나 명령을 실행한다. 관리 출력은 `plan_0
 </details>
 
 
-### 75. script_04-save_document
+### 76. script_04-save_document
 
 **beyond · RhinoTerminal**
 
@@ -24776,12 +27971,12 @@ RhinoCode에서 스크립트나 명령을 실행한다. 관리 출력은 `plan_0
 </details>
 
 
-### 76. view_01-manipulate
+### 77. view_01-manipulate
 
 **beyond · RhinoTerminal**
 
 ```txt
-활성 원근 모델 뷰를 회전하거나 확대한다. rotate에는 mode와 0이 아닌 yaw_deg 또는 pitch_deg를, zoom에는 양수 factor를 사용한다. 결과는 capture_03-current_view tool에 대상 없이 호출해 확인한다.
+활성 원근 모델 뷰를 조작하거나 저장된 원근 Named View로 복원한다. `rotate`는 mode와 0이 아닌 yaw_deg/pitch_deg, `zoom`은 양수 factor, `set_camera`는 절대 camera_location/camera_target(선택 camera_up, lens_mm), `move`는 수평 기준 forward/right 및 Z축 up 상대 이동, `restore_named_view`는 named_view 이름 또는 GUID를 사용한다. 결과는 capture_03-current_view tool에 대상 없이 호출해 확인한다.
 
 조작하는 것은 현재 뷰이며, 객체가 속한 ModelSpace 또는 Layout의 PageSpace는 바뀌지 않는다.
 ```
@@ -24796,11 +27991,19 @@ RhinoCode에서 스크립트나 명령을 실행한다. 관리 출력은 `plan_0
       {
         "not": {
           "properties": {
+            "camera_location": false,
+            "camera_target": false,
+            "camera_up": false,
             "factor": false,
+            "forward": false,
+            "lens_mm": false,
+            "named_view": false,
             "operation": {
               "const": "rotate",
               "type": "string"
-            }
+            },
+            "right": false,
+            "up": false
           },
           "required": [
             "mode"
@@ -24810,22 +28013,122 @@ RhinoCode에서 스크립트나 명령을 실행한다. 관리 출력은 `plan_0
       {
         "not": {
           "properties": {
+            "camera_location": false,
+            "camera_target": false,
+            "camera_up": false,
+            "forward": false,
+            "lens_mm": false,
             "mode": false,
+            "named_view": false,
             "operation": {
               "const": "zoom",
               "type": "string"
             },
             "pitch_deg": false,
+            "right": false,
+            "up": false,
             "yaw_deg": false
           },
           "required": [
             "factor"
           ]
         }
+      },
+      {
+        "not": {
+          "properties": {
+            "factor": false,
+            "forward": false,
+            "mode": false,
+            "named_view": false,
+            "operation": {
+              "const": "set_camera",
+              "type": "string"
+            },
+            "pitch_deg": false,
+            "right": false,
+            "up": false,
+            "yaw_deg": false
+          },
+          "required": [
+            "camera_location",
+            "camera_target"
+          ]
+        }
+      },
+      {
+        "not": {
+          "properties": {
+            "camera_location": false,
+            "camera_target": false,
+            "camera_up": false,
+            "factor": false,
+            "lens_mm": false,
+            "mode": false,
+            "named_view": false,
+            "operation": {
+              "const": "move",
+              "type": "string"
+            },
+            "pitch_deg": false,
+            "yaw_deg": false
+          }
+        }
+      },
+      {
+        "not": {
+          "properties": {
+            "camera_location": false,
+            "camera_target": false,
+            "camera_up": false,
+            "factor": false,
+            "forward": false,
+            "lens_mm": false,
+            "mode": false,
+            "operation": {
+              "const": "restore_named_view",
+              "type": "string"
+            },
+            "pitch_deg": false,
+            "right": false,
+            "up": false,
+            "yaw_deg": false
+          },
+          "required": [
+            "named_view"
+          ]
+        }
       }
     ]
   },
   "properties": {
+    "camera_location": {
+      "description": "절대 카메라 위치 [x, y, z] (문서 단위).",
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 3,
+      "minItems": 3,
+      "type": "array"
+    },
+    "camera_target": {
+      "description": "절대 카메라 타깃 [x, y, z] (문서 단위).",
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 3,
+      "minItems": 3,
+      "type": "array"
+    },
+    "camera_up": {
+      "description": "선택적 카메라 상향 벡터 [x, y, z] (기본 [0, 0, 1]).",
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 3,
+      "minItems": 3,
+      "type": "array"
+    },
     "connection_id": {
       "maxLength": 32,
       "minLength": 32,
@@ -24845,6 +28148,15 @@ RhinoCode에서 스크립트나 명령을 실행한다. 관리 출력은 `plan_0
       "exclusiveMinimum": 0,
       "type": "number"
     },
+    "forward": {
+      "description": "시선 수평 투영 방향 이동 거리(문서 단위, 기본 0).",
+      "type": "number"
+    },
+    "lens_mm": {
+      "description": "선택적 35mm 환산 렌즈 초점거리(mm, 양수).",
+      "exclusiveMinimum": 0,
+      "type": "number"
+    },
     "mode": {
       "description": "look은 카메라 위치 고정. orbit은 타깃과 카메라 거리 고정.",
       "enum": [
@@ -24853,15 +28165,30 @@ RhinoCode에서 스크립트나 명령을 실행한다. 관리 출력은 `plan_0
       ],
       "type": "string"
     },
+    "named_view": {
+      "description": "복원할 원근 Named View의 이름 또는 GUID.",
+      "type": "string"
+    },
     "operation": {
       "enum": [
         "rotate",
-        "zoom"
+        "zoom",
+        "set_camera",
+        "move",
+        "restore_named_view"
       ],
       "type": "string"
     },
     "pitch_deg": {
       "description": "yaw_deg 적용 후 상대 상하 회전(도). 양수는 위, 기본 0.",
+      "type": "number"
+    },
+    "right": {
+      "description": "수평 우측 이동 거리(문서 단위, 기본 0).",
+      "type": "number"
+    },
+    "up": {
+      "description": "수직(+Z) 이동 거리(문서 단위, 기본 0).",
       "type": "number"
     },
     "yaw_deg": {
@@ -24889,11 +28216,19 @@ RhinoCode에서 스크립트나 명령을 실행한다. 관리 출력은 `plan_0
       {
         "not": {
           "properties": {
+            "camera_location": false,
+            "camera_target": false,
+            "camera_up": false,
             "factor": false,
+            "forward": false,
+            "lens_mm": false,
+            "named_view": false,
             "operation": {
               "const": "rotate",
               "type": "string"
-            }
+            },
+            "right": false,
+            "up": false
           },
           "required": [
             "mode"
@@ -24903,22 +28238,122 @@ RhinoCode에서 스크립트나 명령을 실행한다. 관리 출력은 `plan_0
       {
         "not": {
           "properties": {
+            "camera_location": false,
+            "camera_target": false,
+            "camera_up": false,
+            "forward": false,
+            "lens_mm": false,
             "mode": false,
+            "named_view": false,
             "operation": {
               "const": "zoom",
               "type": "string"
             },
             "pitch_deg": false,
+            "right": false,
+            "up": false,
             "yaw_deg": false
           },
           "required": [
             "factor"
           ]
         }
+      },
+      {
+        "not": {
+          "properties": {
+            "factor": false,
+            "forward": false,
+            "mode": false,
+            "named_view": false,
+            "operation": {
+              "const": "set_camera",
+              "type": "string"
+            },
+            "pitch_deg": false,
+            "right": false,
+            "up": false,
+            "yaw_deg": false
+          },
+          "required": [
+            "camera_location",
+            "camera_target"
+          ]
+        }
+      },
+      {
+        "not": {
+          "properties": {
+            "camera_location": false,
+            "camera_target": false,
+            "camera_up": false,
+            "factor": false,
+            "lens_mm": false,
+            "mode": false,
+            "named_view": false,
+            "operation": {
+              "const": "move",
+              "type": "string"
+            },
+            "pitch_deg": false,
+            "yaw_deg": false
+          }
+        }
+      },
+      {
+        "not": {
+          "properties": {
+            "camera_location": false,
+            "camera_target": false,
+            "camera_up": false,
+            "factor": false,
+            "forward": false,
+            "lens_mm": false,
+            "mode": false,
+            "operation": {
+              "const": "restore_named_view",
+              "type": "string"
+            },
+            "pitch_deg": false,
+            "right": false,
+            "up": false,
+            "yaw_deg": false
+          },
+          "required": [
+            "named_view"
+          ]
+        }
       }
     ]
   },
   "properties": {
+    "camera_location": {
+      "description": "절대 카메라 위치 [x, y, z] (문서 단위).",
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 3,
+      "minItems": 3,
+      "type": "array"
+    },
+    "camera_target": {
+      "description": "절대 카메라 타깃 [x, y, z] (문서 단위).",
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 3,
+      "minItems": 3,
+      "type": "array"
+    },
+    "camera_up": {
+      "description": "선택적 카메라 상향 벡터 [x, y, z] (기본 [0, 0, 1]).",
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 3,
+      "minItems": 3,
+      "type": "array"
+    },
     "expected_model_path": {
       "description": "주면 현재 문서의 모델 경로와 일치해야 한다.",
       "type": "string"
@@ -24932,6 +28367,15 @@ RhinoCode에서 스크립트나 명령을 실행한다. 관리 출력은 `plan_0
       "exclusiveMinimum": 0,
       "type": "number"
     },
+    "forward": {
+      "description": "시선 수평 투영 방향 이동 거리(문서 단위, 기본 0).",
+      "type": "number"
+    },
+    "lens_mm": {
+      "description": "선택적 35mm 환산 렌즈 초점거리(mm, 양수).",
+      "exclusiveMinimum": 0,
+      "type": "number"
+    },
     "mode": {
       "description": "look은 카메라 위치 고정. orbit은 타깃과 카메라 거리 고정.",
       "enum": [
@@ -24940,15 +28384,30 @@ RhinoCode에서 스크립트나 명령을 실행한다. 관리 출력은 `plan_0
       ],
       "type": "string"
     },
+    "named_view": {
+      "description": "복원할 원근 Named View의 이름 또는 GUID.",
+      "type": "string"
+    },
     "operation": {
       "enum": [
         "rotate",
-        "zoom"
+        "zoom",
+        "set_camera",
+        "move",
+        "restore_named_view"
       ],
       "type": "string"
     },
     "pitch_deg": {
       "description": "yaw_deg 적용 후 상대 상하 회전(도). 양수는 위, 기본 0.",
+      "type": "number"
+    },
+    "right": {
+      "description": "수평 우측 이동 거리(문서 단위, 기본 0).",
+      "type": "number"
+    },
+    "up": {
+      "description": "수직(+Z) 이동 거리(문서 단위, 기본 0).",
       "type": "number"
     },
     "yaw_deg": {
@@ -24970,6 +28429,16 @@ RhinoCode에서 스크립트나 명령을 실행한다. 관리 출력은 `plan_0
 ```json
 {
   "properties": {
+    "aspect_ratio": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "camera_location": {
       "items": {
         "type": "number"
@@ -25014,6 +28483,20 @@ RhinoCode에서 스크립트나 명령을 실행한다. 관리 출력은 `plan_0
     },
     "viewport_id": {
       "type": "string"
+    },
+    "viewport_size": {
+      "items": {
+        "type": "integer"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
+    "warnings": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
     }
   },
   "required": [
@@ -25026,7 +28509,7 @@ RhinoCode에서 스크립트나 명령을 실행한다. 관리 출력은 `plan_0
 </details>
 
 
-### 77. view_02-save_named_view
+### 78. view_02-save_named_view
 
 **beyond · RhinoTerminal**
 
@@ -25040,6 +28523,19 @@ RhinoCode에서 스크립트나 명령을 실행한다. 관리 출력은 `plan_0
 {
   "additionalProperties": false,
   "properties": {
+    "aspect_ratio": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "선택적 목표 화면비(width/height, 0.5~2.5). 패널로 뷰포트가 좁아진 상태에서도 정상 비율 Named View로 저장할 때 지정(예: A4 가로 1.414, 1.5, 1.778). delete=true일 때는 지정 불가.",
+      "maximum": 2.5,
+      "minimum": 0.5
+    },
     "connection_id": {
       "maxLength": 32,
       "minLength": 32,
@@ -25087,6 +28583,19 @@ RhinoCode에서 스크립트나 명령을 실행한다. 관리 출력은 `plan_0
 {
   "additionalProperties": false,
   "properties": {
+    "aspect_ratio": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "선택적 목표 화면비(width/height, 0.5~2.5). 패널로 뷰포트가 좁아진 상태에서도 정상 비율 Named View로 저장할 때 지정(예: A4 가로 1.414, 1.5, 1.778). delete=true일 때는 지정 불가.",
+      "maximum": 2.5,
+      "minimum": 0.5
+    },
     "delete": {
       "default": false,
       "description": "true이면 해당 이름의 Named View를 삭제한다. · 기본값 false",
@@ -25134,6 +28643,9 @@ RhinoCode에서 스크립트나 명령을 실행한다. 관리 출력은 `plan_0
       ],
       "type": "string"
     },
+    "aspect_ratio": {
+      "type": "number"
+    },
     "deleted": {
       "type": "boolean"
     },
@@ -25165,6 +28677,14 @@ RhinoCode에서 스크립트나 명령을 실행한다. 관리 출력은 `plan_0
     "requires_reconciliation": {
       "type": "boolean"
     },
+    "source_viewport_size": {
+      "items": {
+        "type": "integer"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
     "status": {
       "enum": [
         "executed",
@@ -25174,6 +28694,14 @@ RhinoCode에서 스크립트나 명령을 실행한다. 관리 출력은 `plan_0
     },
     "viewport_id": {
       "type": "string"
+    },
+    "viewport_size": {
+      "items": {
+        "type": "integer"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
     }
   },
   "required": [
