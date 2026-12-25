@@ -419,7 +419,7 @@ window.DomainExplorer = class {
     }
   }
   renderStatus({ status, message, source }, files) {
-    this.$("status-source").textContent = source ? ".orchestrate/" + source : ".orchestrate";
+    this.$("status-source").textContent = source?.includes("/") ? source : ".orchestrate/" + (source || "");
     const host = this.$("status-content");
     if (!status) {
       host.append(this.node("p", message, "hint"));
@@ -458,17 +458,19 @@ window.DomainExplorer = class {
         const label = this.node("dt");
         label.append(Array.isArray(entry) ? String(Number(key) + 1) : linkText(labels.get(key) || key, file));
         const body = this.node("dd");
-        if (typeof value === "string" && value && /(_path|_root|scene_db|rhino_file)$/.test(key)) {
+        box.append(label, body);
+        if (typeof value === "string" && value.trim() && /(_path|_root|scene_db|rhino_file)$/.test(key)) {
           const path = value.trim().replace(/^"(.+)"$/, "$1");
           const short = key === "last_pdf_path" || key === "rhino_file";
           body.append(this.artifactButton(path, short ? undefined : path));
-          if (key === "last_pdf_path" && /[\\/]/.test(path)) {
+          if (key === "last_pdf_path") {
             const folder = path.slice(0, Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
-            body.append(this.artifactButton(folder, "폴더"));
+            const directory = this.node("dd");
+            directory.append(this.artifactButton(folder || ".", folder || "프로젝트 폴더"));
+            box.append(this.node("dt", "제출 폴더"), directory);
           }
         }
         else body.append(fields(value, file, depth + 1));
-        box.append(label, body);
       }
       return box;
     };
@@ -530,6 +532,8 @@ window.DomainExplorer = class {
         this.save();
       });
     };
+    const fileCounts = new Map();
+    for (const { name } of rows) fileCounts.set(name, (fileCounts.get(name) || 0) + 1);
     rows.sort((a, b) => this.fileNumber(a.name) - this.fileNumber(b.name));
     for (const { file, name, key, record, id } of rows) {
       const { note, last_pdf_path, status: code, version_no, plan_title, progress, ...rest } = record;
@@ -537,7 +541,9 @@ window.DomainExplorer = class {
       counts.set(state, (counts.get(state) || 0) + 1);
       const card = this.node("details", undefined, "status-row");
       card.dataset.file = name;
-      rememberOpen(card, JSON.stringify([record.file_id || name, key]));
+      // A file's building key or array position can change between snapshots.
+      const rowKey = fileCounts.get(name) === 1 ? [name] : [record.file_id || name, key];
+      rememberOpen(card, JSON.stringify(rowKey));
       const summary = this.node("summary");
       const title = plan_title || record.current_plan_title || record.plan_name;
       const plan = typeof id === "string" && id && file

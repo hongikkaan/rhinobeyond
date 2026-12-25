@@ -55,14 +55,17 @@ def project_root_for_database(db_path: Path) -> Path:
 
 def project_status(db_path: Path) -> dict:
     directory = db_path.parent.parent.parent / ".orchestrate"
+    fallback = directory.parent / "orchestrate" / "status.json"
     try:
         path = directory / "state.json"
         if not path.exists():
             path = directory / "status.json"
+        if not path.exists():
+            path = fallback
         if path.resolve() != path:
             return {"message": f"연결된 외부 경로를 읽을 수 없습니다. {path}"}
         if not path.is_file():
-            return {"message": f"{directory}에서 state.json과 status.json을 찾을 수 없습니다."}
+            return {"message": f"{directory}의 state.json, status.json과 {fallback}을 찾을 수 없습니다."}
         with path.open("rb") as stream:
             data = stream.read(1_048_577)
         if len(data) > 1_048_576:
@@ -71,7 +74,7 @@ def project_status(db_path: Path) -> dict:
         if not isinstance(status, (dict, list)):
             raise ValueError
         json.dumps(status, allow_nan=False)
-        return {"status": status, "source": path.name}
+        return {"status": status, "source": "orchestrate/status.json" if path == fallback else path.name}
     except (OSError, RuntimeError, ValueError):
         return {"message": "상태 파일을 읽지 못했습니다. JSON 형식을 확인하세요."}
 

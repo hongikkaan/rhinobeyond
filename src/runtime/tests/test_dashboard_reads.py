@@ -108,10 +108,14 @@ def test_dashboard_project_status_tracks_the_selected_project(tmp_path):
         assert _request(server, "/api/project-status?database=old", headers=headers)[0] == HTTPStatus.CONFLICT
         assert str(status.parent) in _request(server, route, headers=headers)[1]["message"]
         assert not status.exists()
+        fallback = tmp_path / "orchestrate" / "status.json"
+        fallback.parent.mkdir()
+        record = {"files": {"Lobby.3dm": {"last_plan_id": plan}}}
+        fallback.write_text(json.dumps(record), encoding="utf-8")
+        assert _request(server, route, headers=headers)[1] == {"status": record, "source": "orchestrate/status.json"}
         for invalid in (b"{", b"null", b" " * 1_048_577):
             status.write_bytes(invalid)
             assert "message" in _request(server, route, headers=headers)[1]
-        record = {"files": {"Lobby.3dm": {"last_plan_id": plan}}}
         status.write_text(json.dumps(record), encoding="utf-8-sig")
         assert _request(server, route, headers=headers)[1] == {"status": record, "source": "status.json"}
         state = {"buildings": {"museum": {"rhino_file": "C:/modeling/미술관.3dm", "plan_id": plan}}}

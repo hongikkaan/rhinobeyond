@@ -41,6 +41,13 @@ async function checkJourney(page, { url, plan, phase, launch }) {
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), path.normalize("C:/modeling/Lobby.3dm"));
   await lobby.locator(".status-badge").click();
   await page.getByText("로비 메모").waitFor();
+  const fields = lobby.locator(".status-fields");
+  assert.equal(await fields.locator("dt:has-text('최근 제출 PDF') + dd").innerText(), "로비_01.pdf");
+  const folder = fields.locator("dt:has-text('제출 폴더') + dd button");
+  assert.equal(await folder.innerText(), ".almond/produced/");
+  await folder.click();
+  await page.locator("#message").filter({ hasText: /produced$/ }).waitFor();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), path.dirname(pdfPath));
   await page.getByRole("button", { name: "제출 완료 1" }).click();
   await page.locator("#refresh").click();
   await page.locator("#refresh:enabled").waitFor();
@@ -171,6 +178,7 @@ async function checkJourney(page, { url, plan, phase, launch }) {
   await page.locator("#refresh").click();
   await page.getByText(".orchestrate/status.json", { exact: true }).waitFor();
   await rows.locator("summary").getByRole("button", { name: "입구 설계" }).waitFor();
+  assert.ok(await rows.first().evaluate(row => row.open));
   await taskTab.click();
   await card.getByText("새 입구 검토", { exact: true }).waitFor();
   assert.equal(await file.locator("option").nth(1).textContent(), "2 · Lobby.3dm");
