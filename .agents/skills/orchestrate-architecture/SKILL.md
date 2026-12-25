@@ -1,12 +1,12 @@
 ---
 name: orchestrate-architecture
-description: "Hermes architect 총괄이 건물 하나 또는 여러 건물의 RhinoBeyond 설계를 agy에 맡길 때 사용한다. 구상 반환과 총괄 검토를 거쳐 별도로 실행을 지시하고 회차별 제출을 검증한다."
-version: 4.1.0
+description: "Hermes·Antigravity·Codex가 RhinoBeyond 건축 설계를 총괄하고 건물별 agy CLI 워커에 맡길 때 사용한다. 구상과 실행을 나누고 진행 중인 작업을 다른 총괄에 인계한다."
+version: 5.0.0
 ---
 
 # Orchestrate Architecture
 
-한 `architect` 세션이 총괄한다. `/new`는 새 작업 단위다. [컨트롤러](scripts/orch_ctl.py)가 현황·파견 준비·프로세스 연결·결과 검증을 맡고, 총괄이 Hermes `terminal(background=true, notify=true)`로 `agy -p`를 직접 기동한다. 건물별 중간 래퍼를 두지 않는다.
+프로젝트당 한 세션이 총괄한다. Hermes, Antigravity, Codex 모두 같은 [컨트롤러](scripts/orch_ctl.py)를 쓴다. 설계 판단과 검토는 총괄이 맡고, 컨트롤러가 건물별 agy CLI 기동·실행 기록·결과 검증을 맡는다. 워커로 파견된 대화는 전달받은 단계만 수행한다. 스스로 총괄을 인수하거나 다시 파견하지 않는다.
 
 ## 구상 검토와 실행 지시
 
@@ -22,38 +22,58 @@ version: 4.1.0
 
 - **`--action chores`**는 대상과 해법이 확정된 독립 정리에 한한다. 예를 들어 특정 시트의 오탈자나 명시한 중복선만 정리한다. 삭제 표시가 있어도 새 접합이나 공간 판단이 필요하면 구상으로 보낸다. 워커가 선택 필요성을 발견하면 변경 전에 `NEEDS_PLAN`으로 돌려보낸다.
 - **`--action complete`**는 익환이 승인한 Plan의 완료 정리 전용이다. `plan_03-set_working` tool의 `complete`로 정리 대상을 확인하고 전용 Layout·Detail·NamedView·ClippingPlane·임시 객체를 정리·저장한 뒤 `completed_summary`·`cleanup_note`·`cleanup_confirmed=true`로 확정한다. 총괄이 DB 상태를 직접 고치거나 후속 설계까지 덧붙이지 않는다.
-- 단순 직접 조회와 대화형 설계는 [RhinoBeyond](../rhinobeyond/SKILL.md)를 따른다. 다파일 이력·인벤토리 대조 등 비정형 **읽기 전용 조사**에만 [조사 지침](references/wrapper-brief.md)을 붙여 `delegate_task(group="chore-<주제>", ...)`를 사용한다. 모델을 정리하는 `--action chores`와 구별한다.
+- 단순 직접 조회와 대화형 설계는 [RhinoBeyond](../rhinobeyond/SKILL.md)를 따른다. 다파일 이력·인벤토리 대조 등 비정형 **읽기 전용 조사**는 총괄이 직접 한다. Hermes에서 별도 조사 위임이 허용된 경우에만 [조사 지침](references/wrapper-brief.md)을 붙여 `delegate_task(group="chore-<주제>", ...)`를 쓸 수 있다. 모델을 정리하는 `--action chores`와 구별한다.
 
-## Hermes에서 파견하는 법
+## 총괄 시작과 인계
 
-`--project-root`에는 프로젝트 루트를 준다. 스크립트와 프로필 위치가 다르면 `--hermes-home`에 실제 프로필을 지정한다. 아래는 Windows의 Hermes 셸 예시다. 프로젝트·건물·지시·프로세스 값은 해당 작업의 값으로 바꾼다.
+Python 3.12 이상으로 이 스킬의 `scripts/orch_ctl.py`를 실행한다. `orch_runner.py`는 같은 디렉터리에 둔다. 프로젝트 루트에 기존 `.orchestrate/state.json`이 있어야 한다. 다음 예시는 Windows Bash 기준이다. `SKILL_DIR`에 지금 읽고 있는 `SKILL.md`의 상위 폴더 절대경로를 지정한다. 명령마다 새 셸을 쓰는 환경에서는 인자를 다시 전달한다.
 
 ```bash
 PY="/c/Python314/python.exe"
-ORCH_CTL="C:/Users/hopho/.agents/skills/orchestrate-architecture/scripts/orch_ctl.py"
+ORCH_CTL="${SKILL_DIR:?Set SKILL_DIR}/scripts/orch_ctl.py"
 ROOT="C:/WIP1/01_Portfolio/Projects/DPRK"
-PROFILE="C:/Users/hopho/AppData/Local/hermes/profiles/architect"
-orch() { "$PY" "$ORCH_CTL" --project-root "$ROOT" --hermes-home "$PROFILE" "$@"; }
-orch status --format table
-orch status --building museum --format json
+read_orch() { "$PY" "$ORCH_CTL" --project-root "$ROOT" "$@"; }
+read_orch status --format table
+read_orch status --building museum --format json
+```
+
+1. `status`로 총괄 식별자 `owner`, 건물별 상태, 실행 번호와 검토 대상을 먼저 확인한다. 한 세션의 고유 ID 앞에 `hermes:`, `antigravity:`, `codex:`를 붙인다. 환경에서 ID를 제공하지 않으면 해당 총괄 세션에서만 사용할 임의 UUID를 한 번 생성한다. 구형 도구의 도움말에 `claim`, `handoff`, `wait`가 없으면 두 버전을 섞어 쓰지 않는다.
+2. 담당자가 비어 있을 때만 `read_orch claim --session "codex:$SESSION_ID"`로 맡는다. 반환된 `owner` 전체를 `OWNER`로 기억한다. 쓰기 명령은 아래처럼 이 값을 전달한다. 다른 세션의 값을 그대로 복사해 쓰지 않는다.
+3. 정상 인계 시 기존 총괄이 `orch handoff --to "antigravity:$NEXT_SESSION_ID"`로 새 담당자를 지정한다. 새 총괄에 갱신된 `owner`, 원문 파일과 첨부 경로, 미결 판단을 전달한다. 이전 세션은 쓰기를 멈춘다. 같은 환경으로 돌아가도 이전 세대의 식별자는 무효다.
+4. 이전 세션을 복구할 수 없고 인수가 허용된 경우에만 `read_orch claim --session "hermes:$SESSION_ID" --take-over "$PREVIOUS_OWNER"`를 사용한다. 직전 조회 값과 현재 값이 다르면 다시 조회한다. 구형 장부의 총괄은 `@0`으로 표시된다. 구버전 컨트롤러는 새 잠금을 모르므로 사용 중이면 기존 총괄과 먼저 조율한다.
+5. 인수 후 다시 `status`를 읽는다. 실행 중이면 기존 `proc_id`를 기다리고, 검토 중이면 `proposal` 또는 `checkpoint`와 `review_run`을 확인한다. 인계 자체로 실행이나 새 회차를 시작하지 않는다.
+
+```bash
+orch() { read_orch --owner "$OWNER" "$@"; }
+```
+
+PowerShell에서는 다음처럼 같은 인자를 전달한다. 아래 명령의 변수는 실제 경로와 인수한 값으로 설정한다.
+
+```powershell
+& $Python $Controller --project-root $Root status --format table
+& $Python $Controller --project-root $Root --owner $Owner dispatch --building museum --instruction-file $Original
+& $Python $Controller --project-root $Root wait --building museum --proc-id $ProcId --timeout 300
+& $Python $Controller --project-root $Root --owner $Owner verify --building museum --proc-id $ProcId
 ```
 
 ### 한 번에 한 단계씩
 
-1. `dispatch`에 익환의 **같은 원문**을 `--instruction` 또는 UTF-8 `--instruction-file`로 전한다. 긴 원문은 재구성하거나 줄이지 않는다. 이미지·스케치는 파일명까지 보존해 `--feedback`, 다른 자료는 `--ref`로 전달한다. 둘 다 반복 가능하다. `--auto-feedback`은 회차의 수신 파일을 찾는다. 워커가 원본 픽셀을 직접 판독한다. 총괄은 `vision_analyze`·크롭 제작·전체 PDF·트랜스크립트·DB 덤프 대신 해당 구상과 검증 결과를 읽는다.
-2. 반환된 `launch_command`를 해당 `workdir`에서 Hermes `terminal(command=..., workdir=..., background=true, notify=true)`로 한 번만 기동한다. `--print-timeout`은 지정하지 않는다. `proc_id`를 받은 턴에 바로 `bind`하고 폴링 없이 완료 알림을 기다린다. 서로 다른 건물은 병렬로 기동할 수 있다. 장부 쓰기는 총괄이 순서대로 한다. `--bind`는 여러 쌍을 한 번에 받는다.
-3. 알림이 오면 해당 건물의 일치하는 `proc_id`로 `verify`한다. 결과가 아직 없거나 agy가 살아 있으면 연결을 유지하고 실제 종료를 확인한다. `verify`의 상태를 판독한 뒤 다음 단계를 결정한다.
+1. `dispatch`에 익환의 **같은 원문**을 `--instruction` 또는 UTF-8 `--instruction-file`로 전한다. 긴 원문은 재구성하거나 줄이지 않는다. 이미지·스케치는 파일명까지 보존해 `--feedback`, 다른 자료는 `--ref`로 전달한다. 둘 다 반복 가능하다. `--auto-feedback`은 회차의 수신 파일을 찾는다. 워커가 원본 픽셀을 직접 판독한다. 총괄은 구상과 검증 결과를 직접 읽는다.
+2. `dispatch` 한 번으로 기동과 연결이 끝난다. 반환된 건물·`run_id`·`proc_id`를 확인한다. 별도로 agy를 실행하거나 `bind`하지 않는다. 한 총괄이 여러 건물을 동시에 맡길 수 있다. 응답이 끊기면 먼저 장부를 확인한다.
+3. 반환된 `wait_args`를 같은 프로젝트의 컨트롤러에 전달한다. **백그라운드 완료 알림을 지원하면 대기 명령에 사용한다.** Hermes는 `terminal(background=true, notify=true)`에 이 명령을 한 번만 보낸다. Antigravity와 Codex는 해당 세션이 제공하는 터미널 완료 알림을 우선한다. 알림을 지원하지 않거나 놓쳤으면 직접 `wait`한다. 터미널의 작업 번호와 컨트롤러의 `proc_id`를 구별한다.
+4. `RESULT_READY`(종료 코드 0)는 검증할 결과가 있다는 뜻이다. 같은 `proc_id`로 `verify_args`를 실행한다. `WAIT_TIMEOUT`(3)이면 같은 번호로 대기를 이어간다. `STALE_BINDING`(2)이면 현재 상태를 조회한다. 늦은 알림으로 새 실행을 검증하지 않는다. 기동·결과가 불명확하면 아래 기록을 확인하고 재파견을 보류한다.
 
 ```bash
-# 첫 구상만 준비한다.
 orch dispatch --building museum --instruction-file "$ORIGINAL" --feedback "$MARKUP"
-# 위 launch_command를 기동해 받은 핸들로 연결한다.
-orch bind --bind "museum=$PROC_ID"
-# 해당 핸들의 종료 알림을 받은 뒤 실행한다.
+# 위 응답의 proc_id를 PROC_ID에 넣는다. 백그라운드 작업에도 같은 절대경로와 인자를 쓴다.
+read_orch wait --building museum --proc-id "$PROC_ID" --timeout 300
+# RESULT_READY 확인 후 현재 총괄만 검증한다.
 orch verify --building museum --proc-id "$PROC_ID"
 ```
 
-다음 두 명령은 **검토 후 택하는 서로 다른 예시**다. 하나를 파견할 때마다 위 기동·연결·검증 절차를 새로 밟는다. `ORIGINAL`은 구상에 쓴 원문 파일이다. 임시 입력을 썼다면 같은 원문이 필요한 단계를 마친 후 정리한다. `REVIEW_RUN`은 최신 `verify` 또는 단일 건물 `status`의 `review_run`이다.
+구버전 Hermes에서 이미 시작한 실행은 같은 프로필의 `--hermes-home "$PROFILE"`을 전역 인자로 전달한다. `DISPATCHING`에 남은 실제 Hermes 실행만 확인한 핸들로 `orch bind --bind "museum=$PROC_ID"` 후 기다린다. 기존 `AGY_RUNNING`은 바로 대기·검증한다.
+
+다음 예시는 검토 후 필요한 단계만 선택한다. 매번 파견 후 새 번호로 대기·검증한다. `ORIGINAL`은 구상에 쓴 원문 파일이다. 인수 후에도 같은 원문 파일을 쓴다. 임시 입력은 모든 단계가 끝난 뒤 정리한다. `REVIEW_RUN`은 최신 `verify` 또는 단일 건물 `status`의 `review_run`이다.
 
 ```bash
 # 근거가 부족할 때만 보완을 요청한다.
@@ -100,7 +120,8 @@ orch steer --building museum --message "서측 벽체는 유지하고 중앙 코
 
 ## 기록 위치
 
-- **설계 기록**은 `modeling/.almond/scene.sqlite3`에 둔다. 컨트롤러는 읽기 전용으로 조회한다. 제출 후 다음 회차를 열기 전의 초안은 해당 Hermes `logs/process-results/<proc_id>.json`에서 읽는다.
+- **설계 기록**은 `modeling/.almond/scene.sqlite3`에 둔다. 컨트롤러는 읽기 전용으로 조회한다.
+- **실행 기록**은 `.orchestrate/runs/<proc_id>/`에 남긴다. `launch.json`은 기동 시도, `started.json`은 워커 PID, `result.json`은 종료 시각·종료 코드·응답, `runner.log`는 오류 진단용이다. `RUN_UNCONFIRMED`가 지속되면 같은 실행의 파일과 프로세스를 대조한다. 결과 파일이 없거나 손상되었으면 장부를 유지하고 중복 실행을 막는다. 기존 Hermes 기록만 해당 프로필의 `logs/process-results/<proc_id>.json`에서 읽는다. 실행 기록과 임시 프롬프트에는 프로젝트 자료가 포함될 수 있어 외부에 공유하지 않는다.
 - **총괄 장부**는 `.orchestrate/state.json`이다. 건물별 `plan_id`·`rhino_file`·`version_no`·`expected_action`·`status`·`run_id`·`proc_id`·`agy_conversation_id`·`last_verify_log`·`last_pdf_path`와 `progress`를 원자적으로 갱신한다. `progress[].wrapper`에는 지시 요지, `progress[].cli`에는 해당 결과를 남긴다. 검토 대상은 식별자·경로·비교값으로 연결하고 본문을 복사하지 않는다. `last_pdf_path`는 같은 Plan의 마지막 제출 때만 갱신한다.
 - 총괄 메모와 조사 결과는 `.orchestrate/YYYY/MM/DD/<session_id>/ledger.md`와 `chores/`에 둔다. 프로젝트 밖에 장부나 사본을 두지 않는다. `dispatch`의 일회용 OS Temp 프롬프트는 결과 확인 후 정리하며 `brief/`에 보관하지 않는다.
 - **회차 산출물**은 `modeling/.almond/produced/<file_id>/.../<plan_id>/<NN>/`에 둔다. 루트는 PDF·요약, `brief/`는 작업자료, `Feedback/`은 사용자 마크업 수신 전용, `work/`는 중간물, `verify/`는 검증 증적이다. 구상·미바인딩 검증은 `.orchestrate/verify_fallback/`에 기록한다. 로그를 지우거나 미착수 폴더를 선점하지 않는다.

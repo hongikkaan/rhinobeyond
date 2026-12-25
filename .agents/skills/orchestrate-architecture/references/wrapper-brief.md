@@ -1,6 +1,6 @@
-# Read-Only `chore-*` Subagent Brief (`orchestrate-architecture` v4)
+# Read-Only `chore-*` Subagent Brief (`orchestrate-architecture`)
 
-> The coordinator uses [orch_ctl.py](../scripts/orch_ctl.py) to dispatch agy directly. Design work starts with a proposal, followed by coordinator review and a separate execution request. The next regular dispatch rolls over at 400 steps. See [the coordinator instructions](../SKILL.md).
+> The coordinator uses [orch_ctl.py](../scripts/orch_ctl.py) to launch and track agy. Design work starts with a proposal, followed by coordinator review and a separate execution request. The next regular dispatch rolls over at 400 steps. See [the coordinator instructions](../SKILL.md).
 >
 > Pass this brief in `delegate_task(..., group="chore-<topic>", context=...)` **ONLY** for 1-off, multi-file read-only investigations that would otherwise bloat the coordinator's context.
 

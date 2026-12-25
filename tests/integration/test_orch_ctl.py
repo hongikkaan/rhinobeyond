@@ -1,11 +1,14 @@
-"""Exercise the 4.1 CLI with a disposable project, session databases and Hermes replies."""
+"""Exercise the controller with disposable projects, agy processes and legacy replies."""
 from contextlib import closing
 import importlib.util
 import json
 import os
 from pathlib import Path
 import sqlite3
+import subprocess
+import sys
 import tempfile
+import time
 
 import pytest
 
@@ -45,6 +48,8 @@ class Project:
         """)
         self.options = ["--project-root", str(root), "--agy-home", str(self.agy.parent),
                         "--hermes-home", str(root / "hermes")]
+        self.owner = self.call("claim", "--session", "hermes:original")["owner"]
+        self.options.extend(["--owner", self.owner])
 
     def sql(self, script):
         with closing(sqlite3.connect(self.db)) as conn:
@@ -54,7 +59,9 @@ class Project:
         return json.loads(self.state.read_text("utf-8"))["buildings"]["museum"]
 
     def write_state(self, building):
-        self.state.write_text(json.dumps({"buildings": {"museum": building}}), "utf-8")
+        state = json.loads(self.state.read_text("utf-8")) if self.state.exists() else {}
+        state["buildings"] = {"museum": building}
+        self.state.write_text(json.dumps(state), "utf-8")
 
     def call(self, *args, code=0):
         result = ctl.main([*self.options, *args])
@@ -71,15 +78,19 @@ class Project:
     def status(self):
         return self.call("status", "--building", "museum", "--format", "json")["buildings"]["museum"]
 
-    def bind(self):
-        proc = "proc_" + self.building()["run_id"]
-        self.call("bind", "--bind", "museum=" + proc)
-        return proc
+    def result_path(self, proc):
+        return self.state.parent / "runs" / proc / "result.json"
 
     def finish(self, output, code=0, proc=None, exit_code=0):
-        proc = proc or self.bind()
-        (self.results / f"{proc}.json").write_text(json.dumps(
-            dict(id=proc, output=output, exit_code=exit_code)), "utf-8")
+        b = self.building()
+        proc = proc or b["proc_id"]
+        data = dict(id=proc, output=output, exit_code=exit_code)
+        if b.get("result_source") == "project":
+            data.update(run_id=b["run_id"], building="museum", runner_pid=111, worker_pid=222,
+                        started_at=b["dispatched_epoch"], finished_at=time.time())
+            self.result_path(proc).write_text(json.dumps(data), "utf-8")
+        else:
+            (self.results / f"{proc}.json").write_text(json.dumps(data), "utf-8")
         return self.call("verify", "--building", "museum", "--proc-id", proc, code=code)
 
     def ready(self, run, draft=None):
@@ -118,6 +129,8 @@ class Project:
 def project(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
     monkeypatch.setattr(ctl, "_list_live_processes", lambda: dict(agy_pids=[], agy_cmdlines=[], rhino_pids=[]))
+    monkeypatch.setattr(ctl, "_agy_command", lambda: ["offline-only"])
+    monkeypatch.setattr(ctl, "_start_runner", lambda *args: None)
     return Project(tmp_path, capsys)
 
 
@@ -136,7 +149,7 @@ def test_review_then_revise_and_execute_in_same_session(project):
     text = prompt(run)
     assert run["action"] == "plan" and "ACTION: PLAN_ONLY" in text and ORIGINAL in text
     assert "defining-goal.md" in text and "SAVE:" not in text and "SHEETS:" not in text
-    assert "--conversation session" in run["launch_command"]
+    assert run["resume_agy_conversation_id"] == "session"
     reply = p.ready(run)
     assert reply["status"] == "PLAN_REVIEW" and reply["manifest"]["PDF"] is None
     assert not p.folder.exists() and not Path(run["prompt_file"]).exists()
@@ -198,7 +211,7 @@ def test_unreviewed_changes_invalidate_the_handoff(project, change):
     elif change == "file":
         (p.model.parent / "U8.pdf").touch()
     elif change == "response":
-        (p.results / (reply["proc_id"] + ".json")).write_text("{}", "utf-8")
+        p.result_path(reply["proc_id"]).write_text("{}", "utf-8")
     else:
         p.sql(f"""UPDATE plan_versions SET {change}='["changed"]' WHERE plan_id='p';""")
     assert "PLAN_REVIEW_STALE" in p.status()["warnings"]
@@ -245,10 +258,10 @@ def test_bound_result_not_ready_duplicate_launch_and_late_notification(project):
     p = project
     run = p.dispatch()
     p.dispatch(code=2)
-    proc = p.bind()
+    proc = run["proc_id"]
     p.call("bind", "--bind", "museum=wrong", code=2)
     p.call("verify", "--building", "museum", "--proc-id", "other", code=2)
-    p.call("verify", "--building", "museum", code=2)
+    p.call("verify", "--building", "museum", "--proc-id", proc, code=2)
     assert Path(run["prompt_file"]).exists() and p.building()["proc_id"] == proc
     p.dispatch(code=2)
     p.finish("STATUS: BLOCKED_USER", proc=proc)
@@ -351,14 +364,18 @@ def test_independent_chores_do_not_require_a_plan(project):
 def test_early_exit_and_unrelated_hermes_results_preserve_binding(project, monkeypatch):
     p = project
     run = p.dispatch()
-    proc = p.bind()
+    legacy = p.building()
+    legacy.pop("result_source")
+    p.write_state(legacy | dict(status="DISPATCHING", proc_id=None))
+    proc = "proc_legacy"
+    p.call("bind", "--bind", "museum=" + proc)
     path = p.results / (proc + ".json")
     path.write_text(json.dumps(dict(command="cat agy_prompt_other.txt", exit_code=0)), "utf-8")
-    p.call("verify", "--building", "museum", code=2)
+    p.call("verify", "--building", "museum", "--proc-id", proc, code=2)
     monkeypatch.setattr(ctl, "_list_live_processes", lambda: dict(
         agy_pids=["1"], agy_cmdlines=[{"pid": "1", "cmdline": "agy -p RUN: " + run["run_id"]}], rhino_pids=[]))
     path.write_text(json.dumps(dict(output="", exit_code=-15)), "utf-8")
-    p.call("verify", "--building", "museum", code=2)
+    p.call("verify", "--building", "museum", "--proc-id", proc, code=2)
     assert p.building()["proc_id"] == proc and Path(run["prompt_file"]).is_file()
 
 
@@ -421,7 +438,6 @@ def test_live_steer_queue_and_status_tracking(project):
     p = project
     p.session(10)
     p.dispatch()
-    p.bind()
     queued = p.call("steer", "--building", "museum", "--message", "서측 벽은 유지하고 코어 폭만 먼저 조정해")
     assert queued["status"] == "STEER_QUEUED" and queued["pending_count"] == 1
     assert queued["agy_conversation_id"] == "session"
@@ -433,3 +449,208 @@ def test_live_steer_queue_and_status_tracking(project):
     cleared = p.call("steer", "--building", "museum", "--clear")
     assert cleared["status"] == "STEER_CLEARED" and cleared["removed"] is True
     assert p.status()["agy_session"]["pending_steers"] == 0
+
+
+def test_legacy_review_can_be_inherited_then_executed_locally(project):
+    p = project
+    prepared = p.dispatch()
+    legacy = p.building()
+    legacy.pop("result_source")
+    p.write_state(legacy | dict(proc_id="hermes_1"))
+    ready = p.finish(f"{OBSERVATION}\nPLAN_READY: {prepared['run_id']}")
+    owner = p.call("handoff", "--to", "antigravity:new")["owner"]
+    p.options[-1] = owner
+    assert p.status()["proposal"] == ready["proposal"]
+    active = p.execute(ready["review_run"])
+    assert p.building()["result_source"] == "project"
+    # An old Hermes result with exactly this id cannot complete a new run.
+    proc = active["proc_id"]
+    (p.results / (proc + ".json")).write_text(json.dumps(dict(exit_code=0, output="STATUS: BLOCKED_USER")))
+    p.result_path(proc).write_text('{"output":', "utf-8")
+    assert p.call(*active["wait_args"], "--timeout", "0", code=3)["status"] == "WAIT_TIMEOUT"
+    p.call(*active["verify_args"], code=2)
+    assert p.building()["proc_id"] == proc and not p.status()["proc_completed_file_ready"]
+    p.dispatch("--force", code=2)
+
+
+def test_owner_generation_fences_all_writes_including_recovery(project):
+    p = project
+    p.session(2)
+    active = p.dispatch()
+    p.call("steer", "--building", "museum", "--message", "원본 확인")
+    new = p.call("handoff", "--to", "hermes:second")["owner"]
+    before = p.state.read_bytes()
+    for cmd in [("steer", "--building", "museum", "--clear"),
+                ("steer", "--building", "museum", "--message", "old"),
+                ("bind", "--bind", "museum=other"), active["verify_args"],
+                ("dispatch", "--building", "museum", "--instruction", "old", "--force"),
+                ("handoff", "--to", "codex:stale")]:
+        assert "NOT_COORDINATOR" in p.call(*cmd, code=2)
+    p.call("claim", "--session", "codex:late", "--take-over", p.owner, code=2)
+    assert p.call("steer", "--building", "museum", "--list")["pending_count"] == 1
+    assert p.state.read_bytes() == before
+    returned = p.call("claim", "--session", "hermes:original", "--take-over", new)["owner"]
+    assert returned != p.owner
+    assert "NOT_COORDINATOR" in p.call("steer", "--building", "museum", "--clear", code=2)
+    p.options[-1] = returned
+    assert p.call("steer", "--building", "museum", "--clear")["removed"]
+
+
+def test_failed_launcher_keeps_previous_review(project, monkeypatch):
+    p = project
+    plan = p.ready(p.dispatch())
+    before = p.state.read_bytes()
+
+    def cannot_launch(*args):
+        raise FileNotFoundError("runner missing")
+
+    monkeypatch.setattr(ctl, "_start_runner", cannot_launch)
+    assert "runner missing" in p.execute(plan["review_run"], code=2)
+    assert p.state.read_bytes() == before and p.status()["proposal"] == plan["proposal"]
+
+
+# The controller, detached runner and agy stand-in run as separate processes.
+# Override the executable in the test driver only. Never consult real workers or DBs.
+DRIVER = """
+import sys
+sys.path.insert(0, sys.argv[1])
+import orch_ctl
+orch_ctl._agy_command = lambda: [sys.executable, '-I', sys.argv[2]]
+orch_ctl._list_live_processes = lambda: dict(agy_pids=[], agy_cmdlines=[], rhino_pids=[])
+raise SystemExit(orch_ctl.main(sys.argv[3:]))
+"""
+
+STAND_IN = r"""
+import json, pathlib, re, sys, time
+sys.stdout.reconfigure(encoding="utf-8")
+prompt = sys.argv[sys.argv.index("-p")+1]
+run = re.search(r"(?m)^RUN: (\w+)", prompt)[1]
+with pathlib.Path("calls.jsonl").open("a", encoding="utf-8") as fp:
+    fp.write(json.dumps([run, sys.argv[1:]]) + "\n")
+deadline = time.monotonic()+20
+while not pathlib.Path("finish").exists() and time.monotonic() < deadline:
+    time.sleep(.05)
+if "fail-worker" in prompt:
+    print("STATUS: BLOCKED_USER")
+    sys.exit(7)
+if "ACTION: PLAN_ONLY" in prompt:
+    print("한글 응답\nPLAN_READY: " + run)
+elif "ACTION: EXECUTE" in prompt:
+    print("SAVE: OK\nSTATUS: CHECKPOINT\nCHECKPOINT: 중간 저장")
+else:
+    print("SAVE: OK\n실측 확인\nCHORES_DONE: " + run)
+"""
+
+
+def start_cli(p, *args, owner=None):
+    worker = p.root / "한글 'worker' & test.py"
+    if not worker.exists():
+        worker.write_text(STAND_IN, "utf-8")
+    cmd = [sys.executable, "-I", "-B", "-c", DRIVER, str(SCRIPT.parent), str(worker),
+           "--project-root", str(p.root), "--agy-home", str(p.agy.parent),
+           "--hermes-home", str(p.root / "absent")]
+    if owner:
+        cmd += ["--owner", owner]
+    return subprocess.Popen([*cmd, *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8",
+                            env=dict(os.environ, TEMP=str(p.root), TMP=str(p.root), TMPDIR=str(p.root)))
+
+
+def collect(cli, code=0):
+    out, err = cli.communicate(timeout=30)
+    assert cli.returncode == code, (out, err)
+    return json.loads(out) if out else err
+
+
+def test_detached_run_notification_handoff_and_resume(project):
+    p = project
+    p.session(2)
+    instruction = "  시트 'A' \"B\" & $(echo x)\n두 번째 줄  "
+    dispatch = ["dispatch", "--building", "museum", "--instruction", instruction]
+    # The dispatching terminal exits first and leaves the worker running.
+    active = collect(start_cli(p, *dispatch, owner=p.owner))
+    try:
+        assert collect(start_cli(p, *active["wait_args"], "--timeout", "0"), 3)["status"] == "WAIT_TIMEOUT"
+        notify = start_cli(p, *active["wait_args"], "--timeout", "15")
+        ag = collect(start_cli(p, "handoff", "--to", "antigravity:ag", owner=p.owner))["owner"]
+        assert "NOT_COORDINATOR" in collect(start_cli(p, *active["verify_args"], owner=p.owner), 2)
+        assert p.building()["proc_id"] == active["proc_id"]
+    finally:
+        (p.root / "finish").touch()
+    assert collect(notify)["status"] == "RESULT_READY"
+    review = collect(start_cli(p, *active["verify_args"], owner=ag))
+    assert review["status"] == "PLAN_REVIEW"
+    codex = collect(start_cli(p, "handoff", "--to", "codex:cx", owner=ag))["owner"]
+    assert p.status()["proposal"]["worker_reply"] == "한글 응답"
+    resumed = collect(start_cli(p, *dispatch, "--action", "execute", "--review-note", REVIEW,
+                                "--reviewed-run", review["review_run"], owner=codex))
+    collect(start_cli(p, *active["wait_args"]), 2)
+    collect(start_cli(p, *active["verify_args"], owner=codex), 2)
+    assert collect(start_cli(p, *resumed["wait_args"], "--timeout", "15"))["exit_code"] == 0
+    assert collect(start_cli(p, *resumed["verify_args"], owner=codex))["status"] == "CHECKPOINT_REVIEW"
+    assert p.status()["checkpoint"]["summary"] == "중간 저장"
+    calls = [json.loads(line) for line in (p.root / "calls.jsonl").read_text("utf-8").splitlines()]
+    assert [run for run, _ in calls] == [active["run_id"], resumed["run_id"]]
+    for _, argv in calls:
+        assert argv[argv.index("--conversation")+1] == "session" and instruction in argv[argv.index("-p")+1]
+    assert not (p.root / "absent").exists()
+
+
+def test_parallel_buildings_and_duplicate_dispatch(project):
+    p = project
+    state = json.loads(p.state.read_text("utf-8"))
+    state["buildings"]["hall"] = {"rhino_file": str(p.model.with_name("hall.3dm"))}
+    p.state.write_text(json.dumps(state), "utf-8")
+    command = ["dispatch", "--action", "chores", "--instruction", "정리", "--building"]
+    try:
+        jobs = [start_cli(p, *command, slug, owner=p.owner) for slug in ("museum", "museum", "hall")]
+        results = [job.communicate(timeout=30) for job in jobs]
+        assert sorted(job.returncode for job in jobs) == [0, 0, 2], results
+        assert any("ERR_CONCURRENT_BUILDING_RUN" in err for _, err in results)
+        active = [json.loads(out) for out, _ in results if out]
+        assert {r["building"] for r in active} == {"museum", "hall"}
+    finally:
+        (p.root / "finish").touch()
+    for run in active:
+        collect(start_cli(p, *run["wait_args"], "--timeout", "15"))
+    jobs = [start_cli(p, *r["verify_args"], owner=p.owner) for r in active]
+    assert all(collect(j)["status"] == "CHORES_DONE" for j in jobs)
+    assert {x["status"] for x in json.loads(p.state.read_text("utf-8"))["buildings"].values()} == {"CHORES_DONE"}
+    assert len((p.root / "calls.jsonl").read_text("utf-8").splitlines()) == 2
+
+
+def test_nonzero_exit_survives_missing_notification(project):
+    p = project
+    (p.root / "finish").touch()
+    run = collect(start_cli(p, "dispatch", "--building", "museum", "--instruction", "fail-worker", owner=p.owner))
+    assert collect(start_cli(p, *run["wait_args"], "--timeout", "15"))["exit_code"] == 7
+    reply = collect(start_cli(p, *run["verify_args"], owner=p.owner), 1)
+    assert reply["status"] == "FAILED" and "NON_ZERO_EXIT_CODE: 7" in reply["discrepancies"]
+
+
+def test_only_one_coordinator_can_recover_the_same_generation(project):
+    p = project
+    jobs = [start_cli(p, "claim", "--session", who, "--take-over", p.owner)
+            for who in ("antigravity:ag", "codex:cx")]
+    replies = [job.communicate(timeout=30) for job in jobs]
+    assert sorted(job.returncode for job in jobs) == [0, 2], replies
+    winner, = [json.loads(out) for out, _ in replies if out]
+    assert winner["previous"] == p.owner and winner["owner"] == p.call("status")["owner"]
+    assert any("OWNER_CHANGED" in err for _, err in replies)
+
+
+def test_identity_mismatch_does_not_consume_result_or_review(project):
+    p = project
+    active = p.dispatch()
+    proc = active["proc_id"]
+    path = p.result_path(proc)
+    receipt = dict(id=proc, run_id=active["run_id"], building="museum", worker_pid=22,
+                   runner_pid=11, started_at=p.building()["dispatched_epoch"])
+    path.with_name("started.json").write_text(json.dumps(receipt), "utf-8")
+    valid = dict(receipt, exit_code=0, finished_at=time.time(), output=f"준비\nPLAN_READY: {active['run_id']}")
+    for mismatch in [dict(worker_pid=100), dict(run_id="other"), dict(building="hall"), dict(started_at=0)]:
+        path.write_text(json.dumps(valid | mismatch), "utf-8")
+        p.call(*active["verify_args"], code=2)
+        assert p.building()["proc_id"] == proc
+    path.write_text(json.dumps(valid), "utf-8")
+    assert p.call(*active["verify_args"])["status"] == "PLAN_REVIEW"
+    assert "NO_RUNNING_WORKER" in p.call("steer", "--building", "museum", "--message", "늦은 지시", code=2)

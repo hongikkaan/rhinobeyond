@@ -1,26 +1,22 @@
 #!/usr/bin/env python3
-"""Hermes → agy controller for orchestrate-architecture 4.1.0 (standard library, Python 3.12+).
-
-status reads the project, dispatch prepares one phase, bind records the Hermes
-handle and verify checks its result. Only the coordinator can request execution.
-"""
+"""Shared agy controller for Hermes, Antigravity and Codex (Python 3.12+)."""
 
 from __future__ import annotations
 
 import argparse
-from contextlib import closing
+from contextlib import closing, contextmanager
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
-import shlex
 from uuid import uuid4
 import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 from typing import Any
 import zlib
 
@@ -115,6 +111,43 @@ def _atomic_write_json(target: Path, payload: dict[str, Any]) -> None:
         except OSError:
             pass
         raise
+
+
+@contextmanager
+def _writer_lock(root: Path):
+    """Serialize read/check/replace across processes. Never hold this while waiting for agy."""
+    with (root / ".orchestrate" / "coordinator.lock").open("a+b") as fh:
+        if os.name == "nt":
+            import msvcrt
+            fh.seek(0)
+            msvcrt.locking(fh.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fh, fcntl.LOCK_EX)
+        yield  # Closing the descriptor releases the lock even on failure.
+
+
+def _owner(state: dict) -> str | None:
+    session = state.get("active_coordinator_session")
+    return f"{session}@{state.get('coordinator_generation', 0)}" if session else None
+
+
+def _change_owner(args: argparse.Namespace, path: Path, state: dict) -> int:
+    current = _owner(state)
+    if args.subcommand == "claim" and args.take_over != current:
+        print("OWNER_CHANGED: inspect status before taking over an existing session.", file=sys.stderr)
+        return 2
+    if not re.fullmatch(r"(hermes|antigravity|codex):[\w.-]{1,160}", args.session):
+        print("Use a unique hermes:<id>, antigravity:<id> or codex:<id>.", file=sys.stderr)
+        return 2
+    state["active_coordinator_session"] = args.session
+    state["coordinator_generation"] = state.get("coordinator_generation", 0) + 1
+    state["updated_at"] = _iso_now()
+    change = dict(previous=current, owner=_owner(state), at=state["updated_at"], action=args.subcommand)
+    state.setdefault("coordinator_history", []).append(change)
+    _atomic_write_json(path, state)
+    print(json.dumps(change, ensure_ascii=False))
+    return 0
 
 
 def _connect_ro_sqlite(db_path: Path) -> sqlite3.Connection:
@@ -256,17 +289,75 @@ def _digest(value: Any) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
-def _read_result(directory: Path, proc_id: str | None) -> dict[str, Any]:
-    if not proc_id or not re.fullmatch(r"[\w-]+", proc_id):
-        return {}
-    path = directory / f"{proc_id}.json"
-    if not path.is_file():
-        return {}
+def _read_object(path: Path) -> dict:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError:
+    except (OSError, UnicodeError, json.JSONDecodeError):
         return {}
-    return data if isinstance(data, dict) and data.get("id", proc_id) == proc_id else {}
+    return data if isinstance(data, dict) else {}
+
+
+def _read_result(root: Path, args: argparse.Namespace, slug: str, b: dict) -> dict:
+    """Choose by recorded origin, never by whichever result file happens to exist."""
+    proc = b.get("proc_id") if b.get("status") == "AGY_RUNNING" else b.get("last_proc_id")
+    if not proc or not re.fullmatch(r"[\w-]+", proc):
+        return {}
+    run = b.get("run_id")
+    source = b.get("result_source", "hermes")
+    if source == "project":
+        if not run or proc != f"orch_{run}" or not re.fullmatch(r"orch_[0-9a-f]{32}", proc):
+            return {}
+        directory = root / ".orchestrate" / "runs" / proc
+        data = _read_object(directory / "result.json")
+        if (data.get("id") != proc or data.get("run_id") != run or data.get("building") != slug
+                or not isinstance(data.get("started_at"), (int, float))
+                or not isinstance(data.get("finished_at"), (int, float))
+                or not 0 < data["started_at"] <= data["finished_at"] or not isinstance(data.get("output"), str)):
+            return {}
+        if data.get("launch_error"):
+            if data.get("exit_code") != -1:
+                return {}
+        elif not data.get("worker_pid") or not data.get("runner_pid"):
+            return {}
+        elif (started := _read_object(directory / "started.json")) and any(
+                started.get(key) != data.get(key) for key in ("worker_pid", "runner_pid", "started_at", "run_id")):
+            return {}
+    elif source == "hermes":
+        home = Path(_norm_slash(args.hermes_home)) if args.hermes_home else _default_hermes_profile_home()
+        data = _read_object(home / "logs" / "process-results" / f"{proc}.json")
+        command = str(data.get("command") or "")
+        if data.get("id", proc) != proc or (run and "agy_prompt_" in command and f"agy_prompt_{run}.txt" not in command):
+            return {}
+    else:
+        return {}
+    if (type(data.get("exit_code")) is not int or not isinstance(data.get("output", ""), str)
+            or (b.get("status") in {"PLAN_REVIEW", "CHECKPOINT_REVIEW"} and data["exit_code"] != 0)):
+        return {}
+    try:
+        if float(data.get("started_at") or b.get("dispatched_epoch") or 0) + 1 < float(b.get("dispatched_epoch") or 0):
+            return {}
+    except (ValueError, TypeError):
+        return {}
+    return data
+
+
+def cmd_wait(args: argparse.Namespace) -> int:
+    root = Path(_norm_slash(args.project_root)).resolve()
+    deadline = time.monotonic() + args.timeout
+    while True:
+        _, state = _load_state(root)
+        b = state["buildings"].get(args.building, {})
+        if b.get("status") != "AGY_RUNNING" or b.get("proc_id") != args.proc_id:
+            print("STALE_BINDING: inspect status. Do not relaunch.", file=sys.stderr)
+            return 2
+        result = _read_result(root, args, args.building, b)
+        remaining = deadline - time.monotonic()
+        if result or remaining <= 0:
+            print(json.dumps(dict(status="RESULT_READY" if result else "WAIT_TIMEOUT",
+                                  building=args.building, proc_id=args.proc_id, run_id=b.get("run_id"),
+                                  exit_code=result.get("exit_code")), ensure_ascii=False))
+            return 0 if result else 3
+        time.sleep(min(remaining, 0.5))
 
 
 def _protected_plan(snapshot: dict[str, Any], next_draft: bool) -> str:
@@ -335,10 +426,9 @@ def _review_digest(root: Path, b: dict[str, Any], snapshot: dict[str, Any], prop
     return _digest([snapshot, proposal, stamps, b["instruction_digest"]])
 
 
-def _review(root: Path, snapshot: dict[str, Any] | None, b: dict[str, Any], results: Path) -> dict[str, Any] | None:
+def _review(root: Path, snapshot: dict[str, Any] | None, b: dict[str, Any], output: str) -> dict[str, Any] | None:
     if not snapshot or b.get("status") != "PLAN_REVIEW":
         return None
-    output = _read_result(results, b["last_proc_id"]).get("output") or ""
     proposal = _proposal(snapshot, b, output)
     if proposal and _review_digest(root, b, snapshot, proposal) == b.get("review_digest"):
         return proposal
@@ -409,11 +499,10 @@ def _checkpoint_review(
     root: Path,
     snapshot: dict[str, Any] | None,
     b: dict[str, Any],
-    results: Path,
+    output: str,
 ) -> dict[str, Any] | None:
     if not snapshot or b.get("status") != "CHECKPOINT_REVIEW":
         return None
-    output = _read_result(results, b.get("last_proc_id")).get("output") or ""
     cp = _checkpoint_payload(snapshot, b, output)
     if cp and _checkpoint_digest(root, b, snapshot, cp) == b.get("checkpoint_digest"):
         return cp
@@ -766,7 +855,7 @@ def _build_thin_prompt(
             "- 완료 회고 인터뷰, 후속 플랜 재작성, 범위 밖 추가 설계 변경, 백그라운드 워처(`wait_for_reply`) 등록을 하지 마라. 완료 확정 직후 응답 전에 반드시 `connect_05-close_session` tool로 해당 Rhino 창을 닫는다.",
         ]
         if instruction.strip():
-            lines.extend(["", "[사용자 추가 지시 원문]", instruction.strip()])
+            lines.extend(["", "[사용자 추가 지시 원문]", instruction])
         lines.extend(
             [
                 "",
@@ -895,9 +984,6 @@ def cmd_status(args: argparse.Namespace) -> int:
     state_path, state = _load_state(project_root)
     scene_db = _resolve_scene_db(project_root, state)
     agy_home = Path(_norm_slash(args.agy_home)) if args.agy_home else _default_agy_cli_home()
-    hermes_home = Path(_norm_slash(args.hermes_home)) if args.hermes_home else _default_hermes_profile_home()
-    proc_results_dir = hermes_home / "logs" / "process-results"
-
     live_procs = _list_live_processes()
     buildings_cfg: dict[str, Any] = state.get("buildings") or {}
     target_slugs = [args.building] if args.building else list(buildings_cfg.keys())
@@ -936,7 +1022,9 @@ def cmd_status(args: argparse.Namespace) -> int:
             )
 
             proc_id = b.get("proc_id")
-            proc_result_exists = bool(proc_id and (proc_results_dir / f"{proc_id}.json").is_file())
+            result = (_read_result(project_root, args, slug, b)
+                      if b.get("status") in {"AGY_RUNNING", "PLAN_REVIEW", "CHECKPOINT_REVIEW"} else {})
+            proc_result_exists = bool(proc_id and result)
 
             state_pdf = _norm_slash(b["last_pdf_path"]) if b.get("last_pdf_path") else None
             disk_pdf = disk_info.get("latest_pdf_on_disk")
@@ -947,6 +1035,12 @@ def cmd_status(args: argparse.Namespace) -> int:
                 warnings.append(f"newer PDF found on disk ({Path(disk_pdf).name}) != state.last_pdf_path ({Path(state_pdf).name})")
             if b.get("status") == "AGY_RUNNING" and proc_result_exists:
                 warnings.append(f"proc_id {proc_id} already has completed result JSON; run 'verify' now")
+            receipt = {}
+            if b.get("result_source") == "project" and proc_id and re.fullmatch(r"orch_[a-f0-9]{32}", proc_id):
+                directory = project_root / ".orchestrate" / "runs" / proc_id
+                receipt = _read_object(directory / "started.json")
+                if not result and (not receipt or (directory / "result.json").exists()):
+                    warnings.append("RUN_UNCONFIRMED: check launcher and result files. Keep binding, do not redispatch.")
 
             title = db_info.get("title") or b.get("plan_title") or ""
             report_buildings[slug] = {
@@ -959,6 +1053,9 @@ def cmd_status(args: argparse.Namespace) -> int:
                 "db_version_no": db_info.get("latest_version_no") or b.get("version_no"),
                 "db_status": db_info.get("latest_status"),
                 "proc_id": proc_id,
+                "run_id": b.get("run_id"),
+                "result_source": b.get("result_source", "hermes"),
+                "process": receipt,
                 "proc_completed_file_ready": proc_result_exists,
                 "agy_session": agy_info,
                 "last_pdf_path": state_pdf,
@@ -970,7 +1067,7 @@ def cmd_status(args: argparse.Namespace) -> int:
             }
             if b.get("status") == "PLAN_REVIEW":
                 snapshot = _plan_snapshot(db_conn, plan_id, rhino_file) if db_conn else None
-                proposal = _review(project_root, snapshot, b, proc_results_dir)
+                proposal = _review(project_root, snapshot, b, result.get("output", ""))
                 if proposal:
                     report_buildings[slug]["review_run"] = b["run_id"]
                     if args.building:
@@ -979,7 +1076,7 @@ def cmd_status(args: argparse.Namespace) -> int:
                     warnings.append("PLAN_REVIEW_STALE")
             elif b.get("status") == "CHECKPOINT_REVIEW":
                 snapshot = _plan_snapshot(db_conn, plan_id, rhino_file) if db_conn else None
-                cp = _checkpoint_review(project_root, snapshot, b, proc_results_dir)
+                cp = _checkpoint_review(project_root, snapshot, b, result.get("output", ""))
                 if cp:
                     report_buildings[slug]["review_run"] = b["run_id"]
                     if args.building:
@@ -993,6 +1090,7 @@ def cmd_status(args: argparse.Namespace) -> int:
     payload = {
         "timestamp": _iso_now(),
         "project_slug": state.get("project_slug"),
+        "owner": _owner(state),
         "project_root": _norm_slash(project_root),
         "state_file": _norm_slash(state_path),
         "live_processes": {
@@ -1006,7 +1104,7 @@ def cmd_status(args: argparse.Namespace) -> int:
 
     if args.format == "table":
         print(
-            f"[{payload['timestamp']}] project={payload['project_slug']} "
+            f"[{payload['timestamp']}] project={payload['project_slug']} owner={payload['owner']} "
             f"RhinoGUI={len(live_procs['rhino_pids'])} agyCLI={len(live_procs['agy_pids'])}"
         )
         for slug, info in report_buildings.items():
@@ -1030,6 +1128,32 @@ def cmd_status(args: argparse.Namespace) -> int:
     return 0
 
 
+def _agy_command() -> list[str]:
+    # Windows command lookup can implicitly prefer the working directory.
+    for directory in os.get_exec_path():
+        exe = Path(directory) / ("agy.exe" if os.name == "nt" else "agy")
+        if exe.is_absolute() and exe.is_file() and os.access(exe, os.X_OK):
+            return [str(exe)]
+    raise FileNotFoundError("Install agy or add its directory to PATH.")
+
+
+def _start_runner(root: Path, slug: str, b: dict, model: str, command: list[str], agy_home: Path) -> None:
+    runner = Path(__file__).resolve().with_name("orch_runner.py")
+    if not runner.is_file():
+        raise FileNotFoundError(runner)
+    argv = [sys.executable, "-I", "-B", str(runner), slug, b["proc_id"], model,
+            b.get("agy_conversation_id") or "", *command]
+    options = (dict(creationflags=subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP)
+               if os.name == "nt" else dict(start_new_session=True))
+    env = os.environ.copy()
+    env.pop("PYTHONPATH", None)
+    env["AGY_CLI_HOME"] = str(agy_home.resolve())
+    # Only the prompt and run-local diagnostics survive the calling terminal.
+    log = root / ".orchestrate" / "runs" / b["proc_id"] / "runner.log"
+    with Path(b["temp_prompt_file"]).open("rb") as prompt, log.open("xb") as err:
+        subprocess.Popen(argv, cwd=root, env=env, stdin=prompt, stdout=subprocess.DEVNULL, stderr=err, **options)
+
+
 def cmd_dispatch(args: argparse.Namespace) -> int:
     project_root = Path(_norm_slash(args.project_root)).resolve()
     state_path, state = _load_state(project_root)
@@ -1042,16 +1166,16 @@ def cmd_dispatch(args: argparse.Namespace) -> int:
     b = buildings_cfg[slug]
     instruction = ""
     if args.instruction_file:
-        instruction = Path(_norm_slash(args.instruction_file)).read_text(encoding="utf-8").strip()
+        instruction = Path(_norm_slash(args.instruction_file)).read_text(encoding="utf-8")
     elif args.instruction is not None:
-        instruction = args.instruction.strip()
+        instruction = args.instruction
     elif args.action != "complete":
-        instruction = sys.stdin.read().strip()
+        instruction = sys.stdin.read()
 
     if args.review_note and args.action not in ("plan", "execute"):
         print("Error: --review-note is for planning and execution only.", file=sys.stderr)
         return 2
-    if args.action != "complete" and not instruction:
+    if args.action != "complete" and not instruction.strip():
         print("Error: non-empty --instruction or --instruction-file is required.", file=sys.stderr)
         return 2
     if args.reviewed_run and args.action != "execute":
@@ -1060,8 +1184,6 @@ def cmd_dispatch(args: argparse.Namespace) -> int:
 
     scene_db = _resolve_scene_db(project_root, state)
     agy_home = Path(_norm_slash(args.agy_home)) if args.agy_home else _default_agy_cli_home()
-    hermes_home = Path(_norm_slash(args.hermes_home)) if args.hermes_home else _default_hermes_profile_home()
-    proc_results_dir = hermes_home / "logs" / "process-results"
 
     prev_plan_id = b.get("plan_id")
     plan_id = (args.plan_id or prev_plan_id or "").strip()
@@ -1085,11 +1207,15 @@ def cmd_dispatch(args: argparse.Namespace) -> int:
         return 2
 
     is_checkpoint_resume = (not plan_changed and b.get("status") == "CHECKPOINT_REVIEW" and args.action == "execute")
-    proposal = None if (plan_changed or is_checkpoint_resume) else _review(project_root, snapshot, b, proc_results_dir)
-    checkpoint = _checkpoint_review(project_root, snapshot, b, proc_results_dir) if is_checkpoint_resume else None
+    previous = _read_result(project_root, args, slug, b) if b.get("status") in {"PLAN_REVIEW", "CHECKPOINT_REVIEW"} else {}
+    output = previous.get("output", "")
+    proposal = None if (plan_changed or is_checkpoint_resume) else _review(project_root, snapshot, b, output)
+    checkpoint = _checkpoint_review(project_root, snapshot, b, output) if is_checkpoint_resume else None
     if checkpoint and b.get("approved_proposal_plan"):
         checkpoint = {**checkpoint, "approved_plan": b["approved_proposal_plan"]}
     if args.action == "execute":
+        if b.get("result_source", "hermes") == "hermes":
+            instruction = instruction.strip()  # Legacy digests excluded outer whitespace.
         if not args.reviewed_run or args.reviewed_run != b.get("run_id") or not args.review_note.strip():
             print("PLAN_REVIEW_REQUIRED: supply --reviewed-run and explicit --review-note.", file=sys.stderr)
             return 2
@@ -1112,32 +1238,35 @@ def cmd_dispatch(args: argparse.Namespace) -> int:
     existing_agy_id = args.adopt_agy_id or (None if plan_changed else b.get("agy_conversation_id"))
     agy_info = _inspect_agy_session(agy_home, existing_agy_id, step_rollover_limit=args.step_rollover_limit)
 
-    if not args.force:
-        if b.get("status") in {"DISPATCHING", "AGY_RUNNING"}:
-            print(f"ERR_CONCURRENT_BUILDING_RUN: {slug} ({existing_proc}), verify before redispatch.", file=sys.stderr)
+    if b.get("status") in {"DISPATCHING", "AGY_RUNNING"}:
+        print(f"ERR_CONCURRENT_BUILDING_RUN: {slug} ({existing_proc}), verify before redispatch.", file=sys.stderr)
+        return 2
+    if existing_agy_id:
+        colliding_pids = [
+            item["pid"]
+            for item in live_procs["agy_cmdlines"]
+            if existing_agy_id.lower() in item["cmdline"].lower()
+        ]
+        if any(other.get("status") in {"DISPATCHING", "AGY_RUNNING"}
+               and other.get("agy_conversation_id") == existing_agy_id for other in buildings_cfg.values()):
+            print("ERR_CONCURRENT_CONVERSATION_LOCK: already bound to a building.", file=sys.stderr)
             return 2
-        if existing_agy_id:
-            colliding_pids = [
-                item["pid"]
-                for item in live_procs["agy_cmdlines"]
-                if existing_agy_id.lower() in item["cmdline"].lower()
-            ]
-            if colliding_pids or (agy_info["wal_active_recently"] and live_procs["agy_pids"]):
-                print(
-                    json.dumps(
-                        {
-                            "error": "ERR_CONCURRENT_CONVERSATION_LOCK",
-                            "building": slug,
-                            "agy_conversation_id": existing_agy_id,
-                            "colliding_pids": colliding_pids,
-                            "wal_active_recently": agy_info["wal_active_recently"],
-                            "message": f"agy conversation {existing_agy_id} is active. Wait before dispatching.",
-                        },
-                        ensure_ascii=False,
-                    ),
-                    file=sys.stderr,
-                )
-                return 2
+        if colliding_pids or (agy_info["wal_active_recently"] and live_procs["agy_pids"]):
+            print(
+                json.dumps(
+                    {
+                        "error": "ERR_CONCURRENT_CONVERSATION_LOCK",
+                        "building": slug,
+                        "agy_conversation_id": existing_agy_id,
+                        "colliding_pids": colliding_pids,
+                        "wal_active_recently": agy_info["wal_active_recently"],
+                        "message": f"agy conversation {existing_agy_id} is active. Wait before dispatching.",
+                    },
+                    ensure_ascii=False,
+                ),
+                file=sys.stderr,
+            )
+            return 2
 
     # 2. Session continuity and automatic rollover
     resume_agy_id: str | None = existing_agy_id
@@ -1216,22 +1345,16 @@ def cmd_dispatch(args: argparse.Namespace) -> int:
         proposal=proposal,
         checkpoint=checkpoint,
     )
-    prompt_path.write_text(prompt_text, encoding="utf-8", newline="\n")
+    command = _agy_command()
+    proc_id = f"orch_{run_id}"
+    run_dir = project_root / ".orchestrate" / "runs" / proc_id
+    run_dir.mkdir(parents=True, exist_ok=False)
+    with prompt_path.open("x", encoding="utf-8", newline="\n") as prompt:
+        prompt.write(prompt_text)
     norm_prompt_path = _norm_slash(prompt_path)
-    norm_project_root = _norm_slash(project_root)
 
-    conv_flag = f"--conversation {shlex.quote(resume_agy_id)} " if resume_agy_id else ""
-    launch_command = (
-        f'PROMPT_FILE={shlex.quote(norm_prompt_path)}; '
-        f'cd {shlex.quote(norm_project_root)} && '
-        f'env -u PYTHONPATH agy {conv_flag}-p "$(cat "$PROMPT_FILE")" '
-        f"--model {shlex.quote(args.model or DEFAULT_MODEL)} --dangerously-skip-permissions"
-    )
-
-    # 5. Immediate atomic `state.json` update (`DISPATCHING` + `progress`)
+    # Reserve the binding before launch. A lost caller cannot cause a second launch.
     now_iso = _iso_now()
-    if args.coordinator_session:
-        state["active_coordinator_session"] = args.coordinator_session
     state["updated_at"] = now_iso
 
     if plan_changed:
@@ -1259,12 +1382,14 @@ def cmd_dispatch(args: argparse.Namespace) -> int:
         b["version_no"] = version_no
     b["dispatch_mode"] = "thin"
     b["expected_action"] = args.action
-    b["status"] = "DISPATCHING"
+    b["status"] = "AGY_RUNNING"
     b["subagent_id"] = None
     if rollover_triggered and existing_agy_id:
         b["previous_agy_conversation_id"] = existing_agy_id
     b["agy_conversation_id"] = resume_agy_id
-    b["proc_id"] = None
+    b["proc_id"] = proc_id
+    b["result_source"] = "project"
+    b["prompt_digest"] = hashlib.sha256(prompt_text.encode()).hexdigest()
     b["temp_prompt_file"] = norm_prompt_path
     b["dispatched_at"] = now_iso
     b["dispatched_epoch"] = _now_kst().timestamp()
@@ -1290,10 +1415,18 @@ def cmd_dispatch(args: argparse.Namespace) -> int:
     progress.append({"wrapper": wrapper_entry, "cli": []})
     b["progress"] = progress
 
+    _, prior = _load_state(project_root)
     _atomic_write_json(state_path, state)
+    try:
+        _start_runner(project_root, slug, b, args.model or DEFAULT_MODEL, command, agy_home)
+    except OSError:
+        # Popen failed before a worker existed. Preserve the last review for retry.
+        _atomic_write_json(state_path, prior)
+        prompt_path.unlink(missing_ok=True)
+        raise
 
     out = {
-        "status": "DISPATCH_PREPARED",
+        "status": "AGY_RUNNING",
         "building": slug,
         "plan_label": f"{plan_id}({plan_title})" if plan_title else plan_id,
         "action": args.action,
@@ -1304,12 +1437,11 @@ def cmd_dispatch(args: argparse.Namespace) -> int:
         "prior_step_count": agy_info["step_count"],
         "prompt_file": norm_prompt_path,
         "prompt_chars": len(prompt_text),
-        "workdir": norm_project_root,
-        "launch_command": launch_command,
-        "next_step": (
-            f"Run launch_command via Hermes terminal(workdir='{norm_project_root}', background=true, notify=true), "
-            f"then immediately run: orch_ctl.py --project-root \"{norm_project_root}\" bind --bind {slug}=<proc_id>"
-        ),
+        "proc_id": proc_id,
+        "result_dir": _norm_slash(run_dir),
+        "wait_args": ["wait", "--building", slug, "--proc-id", proc_id],
+        "verify_args": ["verify", "--building", slug, "--proc-id", proc_id],
+        "next_step": "Use terminal completion notification for wait if available, then verify the same proc_id.",
     }
     print(json.dumps(out, indent=2, ensure_ascii=False))
     return 0
@@ -1341,7 +1473,8 @@ def cmd_bind(args: argparse.Namespace) -> int:
             print(f"Error: unknown building slug {slug!r}", file=sys.stderr)
             return 2
         b = buildings_cfg[slug]
-        if (b.get("status") != "DISPATCHING" or not re.fullmatch(r"[\w-]+", proc_id)
+        if (b.get("status") != "DISPATCHING" or b.get("result_source", "hermes") != "hermes"
+                or not re.fullmatch(r"[\w-]+", proc_id)
                 or any(proc_id in (item.get("proc_id"), item.get("last_proc_id")) for item in buildings_cfg.values())):
             print(f"Invalid or duplicate binding: {slug}={proc_id}", file=sys.stderr)
             return 2
@@ -1366,8 +1499,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
 
     b = buildings_cfg[slug]
     proc_id = b.get("proc_id")
-    if b.get("status") != "AGY_RUNNING" or not proc_id or (args.proc_id and args.proc_id != proc_id):
-        print("No matching active binding. Check status and bind the correct proc_id.", file=sys.stderr)
+    if b.get("status") != "AGY_RUNNING" or not proc_id or args.proc_id != proc_id:
+        print("No matching active binding. Check status before verifying.", file=sys.stderr)
         return 2
     expected_action = b.get("expected_action") or "work"
     plan_id = b.get("plan_id") or ""
@@ -1375,18 +1508,18 @@ def cmd_verify(args: argparse.Namespace) -> int:
     run_id = b.get("run_id")
     planning = expected_action == "plan"
     agy_home = Path(_norm_slash(args.agy_home)) if args.agy_home else _default_agy_cli_home()
-    hermes_home = Path(_norm_slash(args.hermes_home)) if args.hermes_home else _default_hermes_profile_home()
-    proc_data = _read_result(hermes_home / "logs" / "process-results", proc_id)
+    proc_data = _read_result(project_root, args, slug, b)
+    if not proc_data:
+        print(f"PROCESS_RESULT_NOT_READY_OR_STALE: {proc_id}. Keep binding and inspect status.", file=sys.stderr)
+        return 2
     exit_code = proc_data.get("exit_code")
     output_text = str(proc_data.get("output") or "")
     dispatched = float(b.get("dispatched_epoch") or 0)
     started_at = float(proc_data.get("started_at") or dispatched)
-    command = str(proc_data.get("command") or "")
-    unrelated = run_id and "agy_prompt_" in command and f"agy_prompt_{run_id}.txt" not in command
-    if exit_code is None or started_at + 1 < dispatched or unrelated:
-        print(f"PROCESS_RESULT_NOT_READY_OR_STALE: {proc_id}. Keep the binding and check Hermes.", file=sys.stderr)
-        return 2
 
+    if args.agy_id and b.get("agy_conversation_id") not in (None, "", args.agy_id):
+        print("AGY_ID_MISMATCH: inspect the active binding.", file=sys.stderr)
+        return 2
     agy_id = args.agy_id or b.get("agy_conversation_id")
     if not agy_id:
         needles = [run_id] if run_id else [plan_id, Path(_norm_slash(rhino_file)).name]
@@ -1402,7 +1535,9 @@ def cmd_verify(args: argparse.Namespace) -> int:
     temp_deleted = False
     if b.get("temp_prompt_file"):
         tp = Path(_norm_slash(b["temp_prompt_file"])).resolve()
-        if tp.parent == Path(tempfile.gettempdir()).resolve() and tp.match("agy_prompt_*.txt") and tp.is_file():
+        if (tp.parent == Path(tempfile.gettempdir()).resolve() and tp.name == f"agy_prompt_{run_id}.txt"
+                and tp.is_file() and (not b.get("prompt_digest")
+                                      or hashlib.sha256(tp.read_bytes()).hexdigest() == b["prompt_digest"])):
             tp.unlink(missing_ok=True)
             temp_deleted = True
 
@@ -1530,11 +1665,11 @@ def cmd_verify(args: argparse.Namespace) -> int:
                         )
 
     rhino_alive = bool(live_procs["rhino_pids"])
-    if blocked:
-        final_status = explicit_status
-    elif exit_code != 0:
+    if exit_code != 0:
         final_status = "FAILED"
         discrepancies.append(f"NON_ZERO_EXIT_CODE: {exit_code}")
+    elif blocked:
+        final_status = explicit_status
     elif planning:
         if not proposal or m_pdf or m_sheets or m_save:
             final_status = "FAILED"
@@ -1704,13 +1839,19 @@ def cmd_steer(args: argparse.Namespace) -> int:
 
     b = buildings_cfg[slug]
     agy_home = Path(_norm_slash(args.agy_home)) if args.agy_home else _default_agy_cli_home()
+    if args.agy_id and b.get("agy_conversation_id") not in (None, "", args.agy_id):
+        print("AGY_ID_MISMATCH: inspect the active binding.", file=sys.stderr)
+        return 2
+    if not args.list and not args.clear and (
+            b.get("status") != "AGY_RUNNING" or _read_result(project_root, args, slug, b)):
+        print("NO_RUNNING_WORKER: check status before steering.", file=sys.stderr)
+        return 2
     agy_id = (args.agy_id or b.get("agy_conversation_id") or "").strip()
     if not agy_id and b.get("status") in {"DISPATCHING", "AGY_RUNNING"}:
         since_epoch = float(b.get("dispatched_epoch") or 0)
-        needles = [str(x) for x in (b.get("run_id"), b.get("plan_id")) if x]
-        discovered = _find_matching_new_agy_session(agy_home, since_epoch=since_epoch, needles=needles)
-        if discovered:
-            agy_id = discovered
+        needles = [str(b.get("run_id") or b.get("plan_id") or "")]
+        agy_id = _find_matching_new_agy_session(agy_home, since_epoch=since_epoch, needles=needles)
+        if agy_id and not args.list:
             b["agy_conversation_id"] = agy_id
             state["updated_at"] = _iso_now()
             _atomic_write_json(state_path, state)
@@ -1803,7 +1944,8 @@ def cmd_steer(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(description="Deterministic 1-hop controller for orchestrate-architecture.")
+    p = argparse.ArgumentParser(description="Shared agy controller for Hermes, Antigravity and Codex.")
+    p.add_argument("--owner", help="Current coordinator session@generation from claim or handoff")
     p.add_argument("--project-root", required=True, help="Project root directory containing .orchestrate/state.json")
     p.add_argument("--agy-home", default=None, help="Override ~/.gemini/antigravity-cli path")
     p.add_argument("--hermes-home", default=None, help="Override Hermes architect profile path")
@@ -1815,11 +1957,22 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub = p.add_subparsers(dest="subcommand", required=True)
 
+    claim = sub.add_parser("claim", help="Claim an unowned project or explicitly recover a lost coordinator")
+    claim.add_argument("--session", required=True, help="hermes:<id>, antigravity:<id> or codex:<id>")
+    claim.add_argument("--take-over", metavar="PREVIOUS_OWNER", help="Recovery only. Exact owner including generation")
+    handoff = sub.add_parser("handoff", help="Transfer ownership without changing workers or pending reviews")
+    handoff.add_argument("--to", dest="session", required=True)
+
+    wait = sub.add_parser("wait", help="Read-only wait for one binding. Exit 3 on timeout, 2 on stale binding")
+    wait.add_argument("--building", required=True)
+    wait.add_argument("--proc-id", required=True)
+    wait.add_argument("--timeout", type=int, default=300, help="Maximum wait in seconds (0 for one check)")
+
     sp_st = sub.add_parser("status", help="Read-only multi-building snapshot (state.json + scene.sqlite3 + agy steps)")
     sp_st.add_argument("--building", default=None, help="Filter to a single building slug")
     sp_st.add_argument("--format", choices=("json", "table"), default="json")
 
-    sp_dp = sub.add_parser("dispatch", help="Validate locks/rollover, write OS temp thin prompt, and update state.json")
+    sp_dp = sub.add_parser("dispatch", help="Validate, bind and start one detached agy worker")
     sp_dp.add_argument("--building", required=True, help="Target building slug in state.json")
     sp_dp.add_argument("--action", choices=("plan", "execute", "chores", "complete"), default="plan",
                        help="Plan only (default), reviewed execution, independent chores or approved cleanup")
@@ -1836,17 +1989,16 @@ def build_parser() -> argparse.ArgumentParser:
     sp_dp.add_argument("--force-new-session", action="store_true", help="Force starting a fresh agy session")
     sp_dp.add_argument("--no-rollover", action="store_true", help="Keep existing agy session even above step limit")
     sp_dp.add_argument("--model", default=DEFAULT_MODEL, help=f"agy model name (default: {DEFAULT_MODEL!r})")
-    sp_dp.add_argument("--coordinator-session", default=None, help="Update active_coordinator_session in state.json")
-    sp_dp.add_argument("--force", action="store_true", help="Bypass concurrent lock guard")
+    sp_dp.add_argument("--force", action="store_true", help=argparse.SUPPRESS)  # Accepted but never bypasses guards.
 
-    sp_bd = sub.add_parser("bind", help="Atomically bind one or more <building>=<proc_id> background handles")
+    sp_bd = sub.add_parser("bind", help="Attach a pre-upgrade Hermes DISPATCHING run only")
     sp_bd.add_argument("--bind", action="append", default=[], help="Pair '<building>=<proc_id>' (repeatable)")
     sp_bd.add_argument("--building", default=None, help="Single building slug")
     sp_bd.add_argument("--proc-id", default=None, help="Single Hermes background proc_id")
 
     sp_vf = sub.add_parser("verify", help="Verify finished proc_id, clean temp prompt, write verify log, update state.json")
     sp_vf.add_argument("--building", required=True, help="Target building slug")
-    sp_vf.add_argument("--proc-id", default=None, help="Finished Hermes proc_id (defaults to state.json proc_id)")
+    sp_vf.add_argument("--proc-id", required=True, help="Exact project or legacy Hermes process ID")
     sp_vf.add_argument("--agy-id", default=None, help="Explicit agy conversation UUID override")
 
     sp_sr = sub.add_parser("steer", help="Queue a live mid-turn steering message into the active agy PreInvocation inbox")
@@ -1855,8 +2007,9 @@ def build_parser() -> argparse.ArgumentParser:
     sp_sr.add_argument("--message-file", default=None, help="UTF-8 file containing steering instruction")
     sp_sr.add_argument("--sender", default="coordinator", help="Sender tag recorded in steer payload")
     sp_sr.add_argument("--agy-id", default=None, help="Explicit agy conversation UUID override")
-    sp_sr.add_argument("--list", action="store_true", help="List pending unconsumed steering messages")
-    sp_sr.add_argument("--clear", action="store_true", help="Clear pending unconsumed steering messages")
+    queue = sp_sr.add_mutually_exclusive_group()
+    queue.add_argument("--list", action="store_true", help="List pending unconsumed steering messages")
+    queue.add_argument("--clear", action="store_true", help="Clear pending unconsumed steering messages")
 
     return p
 
@@ -1868,17 +2021,31 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
 
-    if args.subcommand == "status":
-        return cmd_status(args)
-    if args.subcommand == "dispatch":
-        return cmd_dispatch(args)
-    if args.subcommand == "bind":
-        return cmd_bind(args)
-    if args.subcommand == "verify":
-        return cmd_verify(args)
-    if args.subcommand == "steer":
-        return cmd_steer(args)
-    return 2
+    try:
+        if args.subcommand == "status":
+            return cmd_status(args)
+        if args.subcommand == "wait":
+            return cmd_wait(args)
+        if args.subcommand == "steer" and args.list:
+            return cmd_steer(args)
+        # Don't hold the project lock while waiting for input from a terminal.
+        if args.subcommand == "dispatch" and args.action != "complete" and args.instruction is None and not args.instruction_file:
+            args.instruction = sys.stdin.read()
+        if args.subcommand == "steer" and not args.clear and args.message is None and not args.message_file:
+            args.message = sys.stdin.read()
+        root = Path(_norm_slash(args.project_root)).resolve()
+        with _writer_lock(root):
+            path, state = _load_state(root)
+            if args.subcommand != "claim" and (not args.owner or args.owner != _owner(state)):
+                print("NOT_COORDINATOR: claim or obtain handoff before writing. Check status.", file=sys.stderr)
+                return 2
+            if args.subcommand in {"claim", "handoff"}:
+                return _change_owner(args, path, state)
+            return {"dispatch": cmd_dispatch, "bind": cmd_bind,
+                    "verify": cmd_verify, "steer": cmd_steer}[args.subcommand](args)
+    except (OSError, json.JSONDecodeError) as exc:
+        print(f"Controller I/O failed: {exc}. Inspect status before retrying.", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":
