@@ -6,7 +6,7 @@ import json
 from datetime import datetime
 
 STATUSES = ('pending', 'running', 'completed', 'failed', 'blocked', 'paused')
-TASK_SCOPES = ('spatial_development', 'plan_editing', 'construction_detail', 'model_revision', 'inspection')
+TASK_SCOPES = ('spatial_development', 'plan_editing', 'construction_detail', 'model_revision', 'inspection', 'semantic_exploration')
 SCOPES = ('house', 'interior', 'structure', 'drawing', 'component', *TASK_SCOPES)
 
 
@@ -23,6 +23,15 @@ def same_kind_ids(values, kind: str) -> list[str]:
         raise ValueError(f"depends_on must contain only {kind}_ IDs.")
     # These describe relationships; existence, cycles and execution are not gates.
     return list(values)
+
+
+def previous_reference(value: str | None, kind: str) -> str | None:
+    """Record one same-kind predecessor without turning it into an execution gate."""
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str) or not value.startswith(kind + '_') or not value[len(kind) + 1:].strip():
+        raise ValueError(f"previous_id must be a {kind}_ ID or an empty string to clear it.")
+    return value
 
 
 def initialize_planning_details(store, connection):
@@ -122,7 +131,8 @@ def initialize_workflow(connection):
         # Preserve custom scopes, including a pre-existing mapping with a new built-in name.
         connection.executemany('INSERT OR IGNORE INTO planning_scopes VALUES(?,?)', [(s,s) for s in TASK_SCOPES])
     for table in ('generation_plans', 'generation_plan_steps'):
-        _add_reference(connection, table, 'status', 'workflow_statuses', 'status')
+        if 'status' in {row['name'] for row in connection.execute(f'PRAGMA table_info({table})')}:
+            _add_reference(connection, table, 'status', 'workflow_statuses', 'status')
     _add_reference(connection, 'generation_plans', 'scope', 'planning_scopes', 'scope')
     columns = {r['name'] for r in connection.execute('PRAGMA table_info(generation_phases)')}
     if 'status' not in columns:

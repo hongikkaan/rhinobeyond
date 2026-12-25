@@ -1,4 +1,46 @@
 {
+  "add_scene_objects": {
+    "annotations": null,
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "expected_model_path": {
+          "default": "",
+          "description": "Usually omitted; the managed session supplies the bound saved document. An explicit path must match it.",
+          "type": "string"
+        },
+        "object_ids": {
+          "description": "Array of object GUIDs, including ordinary geometry or clipping planes, up to 4096 entries.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "scene_id": {
+          "description": "Existing Scene ID from list_design_scenes(include_ids=true).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "scene_id",
+        "object_ids"
+      ],
+      "type": "object"
+    },
+    "name": "add_scene_objects",
+    "outputSchema": {
+      "properties": {
+        "result": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "type": "object",
+      "x-fastmcp-wrap-result": true
+    }
+  },
   "analyze_block_reculviely": {
     "annotations": {
       "destructiveHint": false,
@@ -488,6 +530,18 @@
           "description": "Nonempty organizational Phase name.",
           "type": "string"
         },
+        "previous_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "One preceding Phase ID (phase_ prefix), separate from depends_on relationships. Omitted/null preserves it on update; empty string clears it. This records continuity without gating execution or requiring completion."
+        },
         "project_file_id": {
           "anyOf": [
             {
@@ -530,6 +584,21 @@
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
+        "child_plan": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional child Plan ID array."
+        },
         "depends_on": {
           "anyOf": [
             {
@@ -564,10 +633,37 @@
           "default": null,
           "description": "Optional explicit registered Holon targets for this Plan. Steps have no separate Holon assignment."
         },
+        "parent_plan": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional parent Plan ID array."
+        },
         "phase_id": {
           "default": "",
           "description": "Optional existing Phase ID; empty leaves the Plan without Phase organization.",
           "type": "string"
+        },
+        "previous_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "One preceding Plan ID (plan_ prefix), separate from depends_on relationships. Omitted/null preserves it on update; empty string clears it. This records continuity without gating execution or requiring completion."
         },
         "scene_id": {
           "default": "",
@@ -591,7 +687,7 @@
         },
         "scope": {
           "default": "house",
-          "description": "Registered Step template key; default house. Built-in keys: house, interior, structure, drawing, component, spatial_development, plan_editing, construction_detail, model_revision, inspection. Custom registered scopes map to a built-in template. Select by task purpose; creation does not execute Steps.",
+          "description": "Registered Step template key; default house. Built-in keys: spatial_development, semantic_exploration, plan_editing, model_revision, inspection, structure, construction_detail, drawing, component, house, interior. Custom registered scopes map to a built-in template. Select by task purpose; creation does not execute Steps.",
           "type": "string"
         },
         "title": {
@@ -714,6 +810,42 @@
       ],
       "type": "object",
       "x-fastmcp-wrap-result": true
+    }
+  },
+  "execute_looping": {
+    "annotations": null,
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "artifact_name": {
+          "default": "",
+          "description": "Optional initial Plan folder label, not a path. Executed Loops write under its 01, 02 and later subfolders.",
+          "type": "string"
+        },
+        "feedback": {
+          "default": "",
+          "description": "Optional feedback for this pass. Empty preserves existing feedback on resume; new passes default to no feedback.",
+          "type": "string"
+        },
+        "plan_id": {
+          "description": "Existing Plan ID whose next Loop should begin or current Loop should resume.",
+          "type": "string"
+        },
+        "resume": {
+          "default": false,
+          "description": "False starts the next Loop; true preserves the latest Loop number and records. There is no older Loop resume.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "plan_id"
+      ],
+      "type": "object"
+    },
+    "name": "execute_looping",
+    "outputSchema": {
+      "additionalProperties": true,
+      "type": "object"
     }
   },
   "execute_project_python": {
@@ -1276,7 +1408,7 @@
         },
         "display_mode": {
           "default": "",
-          "description": "Installed mode name/ID for Named Views; empty uses Shaded. Layouts reject overrides.",
+          "description": "Named View only: omitted/empty selects Shaded, or supply another installed raster mode name/ID. For section review, consider AGENT_Section_Glass after confirming it in display_modes. Layout: omit to preserve each Detail's existing mode; overrides are rejected.",
           "type": "string"
         },
         "expected_model_path": {
@@ -1316,7 +1448,7 @@
           "type": "string"
         },
         "target_kind": {
-          "description": "named_view or layout.",
+          "description": "named_view uses the saved camera and defaults to Shaded unless display_mode is supplied; layout preserves each Detail's existing mode and takes no display_mode override.",
           "type": "string"
         },
         "width": {
@@ -1573,6 +1705,30 @@
       "type": "object"
     },
     "name": "get_logic_by_id",
+    "outputSchema": {
+      "properties": {
+        "result": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "type": "object",
+      "x-fastmcp-wrap-result": true
+    }
+  },
+  "get_looping_policy": {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "name": "get_looping_policy",
     "outputSchema": {
       "properties": {
         "result": {
@@ -1905,6 +2061,18 @@
           "description": "Include Plan holon_ids; valid only for a Plan query, not Phase or Step.",
           "type": "boolean"
         },
+        "loop_no": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional nonnegative Loop number for Plan/Step queries; omitted selects the latest Loop. 0 reads pre-execution records. Not valid for a Phase."
+        },
         "phase_id": {
           "default": "",
           "description": "Select a Phase; mutually exclusive with plan_id.",
@@ -1925,7 +2093,7 @@
             }
           ],
           "default": null,
-          "description": "Optional saved Plan revision for Plan/Step queries; omitted reads current state. Not valid for a Phase."
+          "description": "Optional saved revision within the selected Loop. Omitted reads the selected Loop latest state. Not valid for a Phase."
         },
         "step_id": {
           "default": "",
@@ -1936,6 +2104,48 @@
       "type": "object"
     },
     "name": "get_phase_plan_step",
+    "outputSchema": {
+      "properties": {
+        "result": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "type": "object",
+      "x-fastmcp-wrap-result": true
+    }
+  },
+  "get_plan_section_result": {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "expected_model_path": {
+          "default": "",
+          "description": "Bound saved-document path; explicit value must agree with the runtime binding.",
+          "type": "string"
+        },
+        "offset": {
+          "default": 0,
+          "description": "Start at zero; subsequently copy next_offset from the preceding page.",
+          "type": "integer"
+        },
+        "result_id": {
+          "description": "Opaque 32-character receipt ID from plan_section.result.result_id.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "result_id"
+      ],
+      "type": "object"
+    },
+    "name": "get_plan_section_result",
     "outputSchema": {
       "properties": {
         "result": {
@@ -2890,15 +3100,32 @@
             }
           ],
           "default": null,
-          "description": "Optional audit or all to include stored timestamps; omitted/empty returns revision and operation."
+          "description": "Optional audit or all to include stored timestamps; omitted/empty returns loop_no, revision, operation and step_id."
         },
         "limit": {
           "default": 50,
           "description": "Maximum revision records, 1..500.",
           "type": "integer"
         },
+        "loop_no": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional nonnegative Loop filter; omitted includes all Loops, 0 selects pre-execution history."
+        },
         "plan_id": {
           "description": "Existing Plan ID from list_plans.plans[].plan_id or get_phase_plan_step.id.",
+          "type": "string"
+        },
+        "step_id": {
+          "default": "",
+          "description": "Optional UUID Step filter for direct Step changes; empty includes Plan-wide records too.",
           "type": "string"
         }
       },
@@ -3061,6 +3288,140 @@
       "type": "object"
     },
     "name": "place_drawing_asset",
+    "outputSchema": {
+      "properties": {
+        "result": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "type": "object",
+      "x-fastmcp-wrap-result": true
+    }
+  },
+  "plan_section": {
+    "annotations": null,
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "clipping_ids": {
+          "description": "Nonempty list of observed clipping-plane GUIDs. Duplicate identities are processed once.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "elevation": {
+          "default": true,
+          "description": "Include visible elevation curves behind the clipping plane.",
+          "type": "boolean"
+        },
+        "expected_model_path": {
+          "default": "",
+          "description": "Bound saved-document path supplied by the runtime; an explicit value must match that binding.",
+          "type": "string"
+        },
+        "far_dark": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "integer"
+            }
+          ],
+          "default": 45.0,
+          "description": "Farthest elevation object print darkness percentage, 0..100 and at most near_dark. Preserved in final output."
+        },
+        "far_width": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "integer"
+            }
+          ],
+          "default": 0.04,
+          "description": "Farthest elevation object print width in mm; positive and at most near_width. Preserved in final output."
+        },
+        "hatch": {
+          "default": true,
+          "description": "Generate section hatches from existing source section styles.",
+          "type": "boolean"
+        },
+        "near_dark": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "integer"
+            }
+          ],
+          "default": 80.0,
+          "description": "Nearest elevation object print darkness percentage, 0..100 and at least far_dark. Preserved in final output."
+        },
+        "near_width": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "integer"
+            }
+          ],
+          "default": 0.09,
+          "description": "Nearest elevation object print width in mm; positive and at least far_width. Preserved in final output."
+        },
+        "operation": {
+          "description": "Create or Update.",
+          "enum": [
+            "Create",
+            "Update"
+          ],
+          "type": "string"
+        },
+        "points": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "integer"
+                    }
+                  ]
+                },
+                "type": "array"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional Create-only mapping of requested clipping GUIDs to [x,y] or [x,y,z] absolute drawing origins in document units. Omit for Update."
+        },
+        "small_details": {
+          "default": true,
+          "description": "Retain the existing small-detail protection mode when true.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "operation",
+        "clipping_ids"
+      ],
+      "type": "object"
+    },
+    "name": "plan_section",
     "outputSchema": {
       "properties": {
         "result": {
@@ -3425,6 +3786,48 @@
       "type": "object"
     },
     "name": "remove_ontological_holon",
+    "outputSchema": {
+      "properties": {
+        "result": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "type": "object",
+      "x-fastmcp-wrap-result": true
+    }
+  },
+  "remove_scene_objects": {
+    "annotations": null,
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "expected_model_path": {
+          "default": "",
+          "description": "Usually omitted; the managed session supplies the bound saved document. An explicit path must match it.",
+          "type": "string"
+        },
+        "object_ids": {
+          "description": "Array of object GUIDs, including ordinary geometry or clipping planes, up to 4096 entries.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "scene_id": {
+          "description": "Existing Scene ID from list_design_scenes(include_ids=true).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "scene_id",
+        "object_ids"
+      ],
+      "type": "object"
+    },
+    "name": "remove_scene_objects",
     "outputSchema": {
       "properties": {
         "result": {
@@ -3900,8 +4303,20 @@
       "properties": {
         "artifact_name": {
           "default": "",
-          "description": "Initial artifact folder label only; omitted uses the Plan goal. Existing folders are reused; use rename_artifact_folder to rename one.",
+          "description": "Initial folder name only, never an absolute or relative path; omitted uses the Plan goal. Files go under .almond/produced/YYMMDD_name. Existing folders are reused.",
           "type": "string"
+        },
+        "loop_no": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional current Loop number guard; older or unknown Loops cannot be selected for writing."
         },
         "plan_id": {
           "description": "Existing Plan ID from list_plans.plans[].plan_id or get_phase_plan_step.id.",
@@ -4138,6 +4553,18 @@
           "description": "Existing Phase ID from list_phases.phases[].phase_id or get_phase_plan_step.id.",
           "type": "string"
         },
+        "previous_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "One preceding Phase ID (phase_ prefix), separate from depends_on relationships. Omitted/null preserves it on update; empty string clears it. This records continuity without gating execution or requiring completion."
+        },
         "project_file_id": {
           "anyOf": [
             {
@@ -4202,6 +4629,21 @@
           "default": null,
           "description": "Optional replacement artifact-reference string array; [] clears, omission/null preserves."
         },
+        "child_plan": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional replacement child Plan ID array; omission/null preserves, [] clears."
+        },
         "depends_on": {
           "anyOf": [
             {
@@ -4242,7 +4684,7 @@
             }
           ],
           "default": null,
-          "description": "Optional current Plan revision from get_phase_plan_step. A mismatch rejects the entire request before changes; omission leaves this check unset."
+          "description": "Optional stale-state check, not a new revision number. Use the observed current revision and loop_no together after execution starts; mismatch rejects changes. Normally omit; the server allocates revisions."
         },
         "goal": {
           "anyOf": [
@@ -4271,6 +4713,33 @@
           "default": null,
           "description": "Optional replacement Plan Holon target array; [] clears, omission/null preserves."
         },
+        "loop_no": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional current Loop number guard; any older or unknown Loop is rejected. Required with expected_revision when the Plan has executed a Loop."
+        },
+        "parent_plan": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional replacement parent Plan ID array; omission/null preserves, [] clears."
+        },
         "phase_id": {
           "anyOf": [
             {
@@ -4286,6 +4755,18 @@
         "plan_id": {
           "description": "Existing Plan ID from list_plans.plans[].plan_id or get_phase_plan_step.id.",
           "type": "string"
+        },
+        "previous_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "One preceding Plan ID (plan_ prefix), separate from depends_on relationships. Omitted/null preserves it on update; empty string clears it. This records continuity without gating execution or requiring completion."
         },
         "scene_ids": {
           "anyOf": [
@@ -4361,7 +4842,7 @@
             }
           ],
           "default": null,
-          "description": "Optional current Plan revision from get_phase_plan_step. A mismatch rejects the entire request before changes; omission leaves this check unset."
+          "description": "Optional stale-state check, not a new revision number. Use the observed current revision and loop_no together after execution starts; mismatch rejects changes. Normally omit; the server allocates revisions."
         },
         "input_refs": {
           "anyOf": [
@@ -4392,6 +4873,18 @@
           ],
           "default": null,
           "description": "Optional {add: string[], remove: string[]} patch of input evidence strings. Omission/null/{} leaves it unchanged; invalid string items are skipped and reported."
+        },
+        "loop_no": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional current Loop number guard; any older or unknown Loop is rejected. Required with expected_revision when the Plan has executed a Loop."
         },
         "output_refs": {
           "anyOf": [
@@ -4437,7 +4930,7 @@
             }
           ],
           "default": null,
-          "description": "Optional pending, running, paused, completed, failed or blocked; omission/null preserves. A real status change recalculates Plan status."
+          "description": "Optional pending, running, paused, completed, failed or blocked; omission/null preserves. This never changes Plan status."
         },
         "step_id": {
           "description": "Step ID from the selected Plan detail, used together with that Plan ID.",
