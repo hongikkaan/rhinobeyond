@@ -7,7 +7,7 @@
 이 Dashboard 체크아웃의 루트에서 PowerShell로 실행합니다.
 
 ```powershell
-& '.\src\mcp\runtime\Almond DB Dashboard.cmd'
+& '.\src\runtime\Almond DB Dashboard.cmd'
 ```
 
 DB를 선택하면 브라우저가 열립니다. 확장자 없는 파일은 파일 선택 창의 **All files**에서 선택합니다. 종료는 실행 창에서 **Ctrl+C**입니다. 브라우저 탭만 닫으면 서버는 유지됩니다.
@@ -15,15 +15,15 @@ DB를 선택하면 브라우저가 열립니다. 확장자 없는 파일은 파�
 독립 실행기는 Git으로 원본 저장소를 찾아 그곳의 기존 Python을 선택하고, 실행한 워크트리의 Dashboard 소스를 읽습니다. Python 환경을 새로 만들거나 복사하지 않습니다. 원본 `.venv`, `venv`, `data/development/.venv`, `src/engine/.venv` 순서로 선택하며 `-Development`는 원본 개발 환경을 명시합니다. Rhino 패널은 로드된 Bridge가 속한 체크아웃의 `src/engine/.venv`와 Dashboard 소스를 사용하며, 다른 체크아웃을 탐색하지 않습니다.
 
 ```powershell
-./src/mcp/runtime/dashboard.ps1 -Database 'C:\프로젝트\.almond\scene.sqlite3'
-./src/mcp/runtime/dashboard.ps1 -NoBrowser
+./src/runtime/dashboard.ps1 -Database 'C:\프로젝트\.almond\scene.sqlite3'
+./src/runtime/dashboard.ps1 -NoBrowser
 ```
 
 새 RHP가 배포된 환경에서는 **AlmondDashboard** 명령으로 같은 화면을 Rhino 패널 안에서 엽니다. Rhino의 기본 명령 탐색을 사용하고, 패널은 명령을 처음 실행할 때 등록됩니다. Almond 홈에는 Dashboard 버튼을 추가하지 않습니다. 패널은 Rhino 표준 도킹·분리 동작을 사용합니다. 같은 명령은 기존 패널을 다시 열며, DB를 재선택할 때 기존 소유 서버를 정리해 중복 없이 교체합니다. 마지막 Dashboard 패널을 닫으면 해당 패널이 시작한 조회 프로세스만 정리합니다. Rhino나 모델링 MCP 연결을 시작하는 기능은 아닙니다.
 
 Rhino 진입은 현재 저장된 문서의 기존 프로젝트 DB를 자동 선택합니다. 문서 활성화·저장·닫기에서 맥락을 갱신하며, 미저장 문서·DB 없음·읽기 실패는 상태로 알리고 이전 문서 화면을 숨깁니다. DB를 새로 만들지 않습니다. 정상 로드 후에는 Rhino 패널의 상태 영역이 접히고 웹 화면이 패널 전체를 사용합니다. 실제 선택 DB 이름·경로는 웹 화면에서 확인합니다. 수동으로 다른 DB를 열었더라도 `AlmondDashboard`를 다시 실행하면 현재 문서 DB로 돌아갑니다. 오류 화면에서는 **현재 문서 DB 다시 열기**를 사용할 수 있습니다. 일반 패널 숨김·표시는 현재 조회 상태를 유지합니다.
 
-RHP 소스 수정·빌드·등록·실제 로드는 별개입니다. 개발 워크트리를 Rhino에 등록하지 않으며, 배포 절차는 [저장소 지침](../../../../AGENTS.md)을 따릅니다.
+RHP 소스 수정·빌드·등록·실제 로드는 별개입니다. 개발 워크트리를 Rhino에 등록하지 않으며, 배포 절차는 [저장소 지침](../../../AGENTS.md)을 따릅니다.
 
 ## 저장된 맥락 읽기
 
@@ -70,26 +70,23 @@ standalone 웹과 Rhino 패널은 같은 읽기 전용 화면을 사용합니다
 
 조회는 약 2초, 목록은 20개 단위, 한 부모의 하위 기록은 200개, 관계 탐색은 2,000개로 제한하며 생략을 알립니다. 긴 값은 셀당 8,192자까지 표시합니다. 각 요청은 짧은 읽기 트랜잭션으로, 전체 화면이 하나의 고정 스냅샷은 아닙니다. 잠금 오류가 나면 잠시 후 새로고침합니다. 다른 연결의 잠금을 해제하지 않습니다.
 
+Task가 직접 기록한 관계는 해당 Task에서 읽습니다. 다른 Task가 현재 페이지의 Task를 가리키는 관계는 Plan ID 순으로 처음 2,000개 기록에서 찾습니다. 두 방향의 결과를 합쳐 Task마다 관계 유형과 ID 순으로 최대 200개를 표시합니다.
+
 서버는 `127.0.0.1`에서 실행하며 실행별 토큰과 Host/Origin 검사를 사용합니다. 자료를 외부 서버에 올리거나 임의 SQL을 실행하는 UI는 없습니다.
 
 ## 개발 검사
 
-[Dashboard 작업 지침](AGENTS.md)과 [개발 검사 안내](../../../../tests/README.md)를 따릅니다. 개발 검사는 일회용 DB와 host 대역을 사용하며 Rhino·RhinoCore를 실행하거나 연결하지 않습니다.
+[Dashboard 작업 지침](AGENTS.md)과 [개발 검사 안내](../../../tests/README.md)를 따릅니다. 일회용 DB와 로컬 서버에서 접근 제어, 파일 선택, Loop 기록 조회, WAL 읽기와 DB 보존을 확인합니다.
 
 ```powershell
 ./src/mcp/run_tests.ps1 -Development -TestArgs @('-q', '-k', 'dashboard')
-dotnet run --project src/rhp/Asset_Panel/tests/DashboardHostContracts -c Release
-node --check src/mcp/runtime/dashboard/web/app.js
-node --check src/mcp/runtime/dashboard/web/domain.js
 ```
 
-브라우저 검사는 개발용 Playwright가 필요합니다. 런타임 의존성에는 추가하지 않습니다. 개발용 위치에 Playwright를 준비하고 해당 디렉터리를 지정한 뒤 실행합니다.
+브라우저 검사는 설치된 Chrome과 별도로 준비한 개발용 Playwright를 사용합니다. 좁은 창에서 필터·Task 선택 복원과 과거 Loop의 Step 상세를 확인합니다.
 
 ```powershell
 $env:PLAYWRIGHT_MODULE = '<개발용 node_modules>\playwright'
-node src/mcp/tests/runtime/dashboard_browser.cjs
-node src/mcp/tests/runtime/dashboard_browser.cjs --plan-outline
-node src/mcp/tests/runtime/dashboard_browser.cjs --loop-history
+node src/runtime/tests/dashboard_journey.cjs
 ```
 
-브라우저 검사는 임시 DB·자체 서버로 여섯 조회, 원시 UI 미노출, 현재 Step 판단, 필터·펼침 복원과 팝업 닫기를 확인합니다. RHP의 경로·중복 실행·주소 검증·실패·종료 계약은 [Dashboard host fixture](../../../rhp/Asset_Panel/tests/DashboardHostContracts/README.md)를 따릅니다. 이 fixture의 SDK 컴파일은 실제 Rhino 패널 로드 검증과 다릅니다.
+기본 Python 경로는 `data/development/.venv/Scripts/python.exe`입니다. 다른 개발 환경은 `DASHBOARD_TEST_PYTHON`으로 지정합니다. Rhino에서의 패널 로드와 문서 전환은 [실제 Rhino 통합 검수](../../../tests/README.md#실제-rhino-통합-검수) 범위입니다.
