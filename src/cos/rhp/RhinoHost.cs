@@ -5,9 +5,9 @@ using AlmondEngine;
 using Rhino;
 using EApplication = Eto.Forms.Application;
 
-namespace AlmondCOS;
+namespace AlmondRhino;
 
-internal sealed class CosHost : IDisposable
+internal sealed class RhinoHost : IDisposable
 {
     const string Slots = "ABCDEFGHIJ";
     readonly string root, engine, commonData, discoveryPath;
@@ -27,23 +27,23 @@ internal sealed class CosHost : IDisposable
     string problem = "";
     bool busy, invalid, disposed, notifyDisconnect;
 
-    internal CosHost()
+    internal RhinoHost()
     {
-        root = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(typeof(CosHost).Assembly.Location)!, ".."));
+        root = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(typeof(RhinoHost).Assembly.Location)!, ".."));
         engine = Path.GetFullPath(Path.Combine(root, "..", "..", "mcp", "runtime"));
         commonData = Path.Combine(engine, "data");
         if (!File.Exists(Path.Combine(engine, "mcp_server.py")))
             throw new InvalidOperationException("공용 Engine을 찾을 수 없습니다. Rhino 플러그인 위치를 확인하세요.");
         using var current = Process.GetCurrentProcess();
         startTicks = current.StartTime.ToUniversalTime().Ticks.ToString();
-        pipeName = "AlmondCOS-" + pid + "-" + hostId;
+        pipeName = "AlmondRhino-" + pid + "-" + hostId;
         var discovery = Path.GetFullPath(Path.Combine(root, "..", "..", "cos", "data", "hosts"));
         Directory.CreateDirectory(discovery);
         discoveryPath = Path.Combine(discovery, hostId + ".json");
         control = new ControlPipe(pipeName, accessToken, Dispatch, OwnerDisconnected);
         try
         {
-            Save(discoveryPath, new { schema = "almond-cos-host", protocol = 1, host_id = hostId,
+            Save(discoveryPath, new { schema = "almond-rhino-host", protocol = 1, host_id = hostId,
                 pid, process_start_ticks = startTicks, pipe = pipeName, access_token = accessToken });
             RhinoDoc.ActiveDocumentChanged += DocumentChanged;
             RhinoDoc.EndSaveDocument += AfterSave;
@@ -130,7 +130,7 @@ internal sealed class CosHost : IDisposable
 
     object Handle(JsonElement request)
     {
-        if (disposed) throw new ObjectDisposedException(nameof(CosHost));
+        if (disposed) throw new ObjectDisposedException(nameof(RhinoHost));
         switch (Text(request, "action"))
         {
             case "describe": return Describe();
@@ -180,7 +180,7 @@ internal sealed class CosHost : IDisposable
             case "fail":
                 Own(request); Invalidate("요청 결과 확인 필요: " + Text(request, "reason"));
                 return new { state = State, retained = true };
-            default: throw new InvalidOperationException("지원하지 않는 AlmondCOS 제어 요청입니다.");
+            default: throw new InvalidOperationException("지원하지 않는 AlmondRhino 제어 요청입니다.");
         }
     }
 
