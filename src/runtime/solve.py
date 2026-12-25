@@ -16,9 +16,9 @@ def check_source(root: Path) -> None:
     root = root.resolve()
     source = root / "src" / "mcp"
     distributions = [dist for dist in importlib.metadata.distributions()
-                     if re.sub(r"[-_.]+", "-", dist.metadata.get("Name", "")).lower() == "almond-mcp"]
+                     if re.sub(r"[-_.]+", "-", dist.metadata.get("Name", "")).lower() == "rhinobeyond"]
     if len(distributions) != 1:
-        raise RuntimeError("The solver needs exactly one editable almond-mcp installation.")
+        raise RuntimeError("The solver needs exactly one editable rhinobeyond installation.")
     direct = json.loads(distributions[0].read_text("direct_url.json") or "{}")
     url = urlsplit(direct.get("url", ""))
     if (direct.get("dir_info", {}).get("editable") is not True

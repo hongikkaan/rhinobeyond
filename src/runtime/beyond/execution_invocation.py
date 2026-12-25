@@ -10,12 +10,16 @@ import asyncio
 from contextlib import suppress
 from dataclasses import dataclass
 import json
+from pathlib import Path
 from uuid import uuid4
 
 import mcp_types as types
 from almond_mcp.plan.workspace import CLEANUP_UNKNOWN, TEMP_CLEANUP_FAILED
 from almond_mcp.tool_declarations import public_result
 from almond_mcp.tool_response import error_payload
+from project import STORAGE_PROTOCOL, read_json
+from shared_store import READ_ONLY_RECONCILIATION_TOOLS, _NATIVE_DRAINED_READ_ONLY_MESSAGE
+from storage_cleanup import rhinocode_settled
 
 
 SCRIPT_TOOLS = frozenset({"script_01-run_project_python", "script_02-run_rhino"})
@@ -38,7 +42,13 @@ def result_dict(result: types.CallToolResult) -> dict:
         raise RuntimeError("Almond worker state is unavailable.")
     value = result.structured_content
     if value is None:
-        value = json.loads(next(c.text for c in result.content if c.type == "text"))
+        raw_text = next((c.text for c in result.content if c.type == "text"), None)
+        if not raw_text or not raw_text.strip():
+            raise RuntimeError("Almond worker returned an empty response.")
+        try:
+            value = json.loads(raw_text)
+        except json.JSONDecodeError as exc:
+            raise RuntimeError(f"Almond worker returned invalid JSON response: {exc}") from exc
     if not isinstance(value, dict):
         raise RuntimeError("Invalid Almond worker state.")
     return value
@@ -47,6 +57,25 @@ def result_dict(result: types.CallToolResult) -> dict:
 def _identity(value):
     return (isinstance(value, str) and len(value) == 32
             and all(char in "0123456789abcdef" for char in value))
+
+
+def _native_drained_for_binding(binding: dict, token: str) -> bool:
+    session_dir = binding.get("session_dir") if isinstance(binding, dict) else None
+    if not session_dir:
+        return False
+    try:
+        native = read_json(Path(session_dir) / "native.json")
+    except (OSError, ValueError, TypeError):
+        return False
+    return (
+        isinstance(native, dict)
+        and native.get("schema") == "almond-native"
+        and native.get("storage_protocol") == STORAGE_PROTOCOL
+        and native.get("token") == token
+        and type(native.get("pending")) is int
+        and native["pending"] == 0
+        and native.get("phase") == "listening"
+    )
 
 
 @dataclass
@@ -196,6 +225,52 @@ class ExecutionInvocations:
             value["requires_reconnect"] = True
         return json_result(value, GET_EXECUTION)
 
+    async def _can_reconcile_unconfirmed(self, conn) -> bool:
+        if conn.closing or conn.state != "unconfirmed":
+            return False
+        if conn.retained_call is not None and not conn.retained_call.done():
+            return False
+        if not _native_drained_for_binding(conn.binding, conn.token):
+            return False
+        session_dir = conn.binding.get("session_dir") if isinstance(conn.binding, dict) else None
+        if session_dir and not rhinocode_settled(Path(session_dir)):
+            return False
+        try:
+            status = await asyncio.wait_for(
+                conn.control.request("status", session_token=conn.token), RECOVERY_TIMEOUT
+            )
+        except Exception:
+            return False
+        if (not isinstance(status, dict)
+                or status.get("state") != "connected"
+                or status.get("reason")
+                or status.get("pending", 0) != 0):
+            return False
+        if conn.worker is not None:
+            try:
+                worker_state = await asyncio.wait_for(conn.worker.state(), RECOVERY_TIMEOUT)
+            except Exception:
+                return False
+            if (not isinstance(worker_state, dict)
+                    or worker_state.get("operation_active")
+                    or worker_state.get("native_pending")
+                    or worker_state.get("external_pending")
+                    or worker_state.get("external_uncertain")):
+                return False
+        return True
+
+    async def try_reconcile_unconfirmed(self, conn) -> bool:
+        if not await self._can_reconcile_unconfirmed(conn):
+            return False
+        if not conn.closing and conn.state == "unconfirmed":
+            conn.state, conn.reason = "ready", ""
+            conn.in_flight = False
+            conn.recovery_request_id = ""
+            conn.recovery_execution_id = ""
+            conn.retained_call = None
+            return True
+        return False
+
     async def invoke(self, conn, name, arguments, invocation):
         return await self._invoke_queued(conn, name, arguments, invocation)
 
@@ -219,7 +294,15 @@ class ExecutionInvocations:
         if invocation.abandoned:
             raise RuntimeError("Caller stopped while this request was queued. No Rhino request was sent.")
         if conn.closing or conn.state != "ready":
-            raise RuntimeError(f"Connection is {conn.state}: {conn.reason}. Inspect Rhino before reconnecting.")
+            if not conn.closing and conn.state == "unconfirmed":
+                from almond_mcp.public_names import internal_tool_name
+
+                if internal_tool_name(name) in READ_ONLY_RECONCILIATION_TOOLS:
+                    await self.try_reconcile_unconfirmed(conn)
+                elif await self._can_reconcile_unconfirmed(conn):
+                    raise RuntimeError(_NATIVE_DRAINED_READ_ONLY_MESSAGE)
+            if conn.closing or conn.state != "ready":
+                raise RuntimeError(f"Connection is {conn.state}: {conn.reason}. Inspect Rhino before reconnecting.")
         scripted = name in SCRIPT_TOOLS
         if scripted and deadline is None:
             deadline = asyncio.get_running_loop().time() + self.call_timeout

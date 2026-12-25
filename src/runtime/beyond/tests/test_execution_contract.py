@@ -3,9 +3,9 @@ import asyncio
 import pytest
 
 from offline_rhino import (
-    ATTACH, EXECUTE, OBSERVE, RECOVER, OfflineRhino, broker_for, rejected, value,
+    ATTACH, DETACH, EXECUTE, OBSERVE, RECOVER, OfflineRhino, broker_for, rejected, value,
 )
-from project import read_json, write_json
+from project import STORAGE_PROTOCOL, read_json, write_json
 
 
 FIRST_REPLY_SECONDS = 0.25
@@ -150,5 +150,49 @@ def test_cancel_after_dispatch_preserves_execution_and_blocks_replay(execution_r
             )
             assert retained["completed"] and retained["result"] == {"changes": 1}
             assert (await value(broker, OBSERVE, connection_id=connection_id))["model"] == "drawing.3dm"
+
+    asyncio.run(asyncio.wait_for(scenario(), 10))
+
+
+def test_unconfirmed_connection_reconciles_once_native_drains(execution_root):
+    async def scenario():
+        target = OfflineRhino(execution_root / "model", "drawing", pid=2999916)
+        async with broker_for(execution_root / "host", [target]) as broker:
+            connection_id = (await value(broker, ATTACH, **target.attach_args))["connection_id"]
+            conn = broker.connections[connection_id]
+            session = execution_root / "host"
+            assert session.exists()
+            session_dir = conn.binding["session_dir"]
+            conn.state = "unconfirmed"
+            conn.reason = "Previous native call timed out."
+
+            # Undrained native.json keeps blocking read-only and mutation tools.
+            write_json(f"{session_dir}/native.json", {
+                "schema": "almond-native", "storage_protocol": STORAGE_PROTOCOL,
+                "token": conn.token, "phase": "running", "pending": 1, "sequence": 1,
+            })
+            await rejected(broker, OBSERVE, connection_id=connection_id)
+            await rejected(broker, EXECUTE, connection_id=connection_id, code="result = 1")
+
+            # Drained native.json + connected Rhino status still rejects mutation first, then reconciles on read-only.
+            write_json(f"{session_dir}/native.json", {
+                "schema": "almond-native", "storage_protocol": STORAGE_PROTOCOL,
+                "token": conn.token, "phase": "listening", "pending": 0, "sequence": 2,
+            })
+            mutation_error = await rejected(broker, EXECUTE, connection_id=connection_id, code="result = 1")
+            assert "Run a read-only inspect/context tool first" in mutation_error
+            assert conn.state == "unconfirmed"
+
+            observed = await value(broker, OBSERVE, connection_id=connection_id)
+            assert observed["model"] == "drawing.3dm"
+            assert conn.state == "ready"
+            assert target.worker.calls == [{}]
+
+            # connect_02-session also reconciles an unconfirmed connection once drained.
+            conn.state = "unconfirmed"
+            conn.reason = "Previous native call timed out."
+            reconnected = await value(broker, ATTACH, **target.attach_args)
+            assert reconnected == {"connection_id": connection_id, "state": "ready"}
+            assert await value(broker, DETACH, connection_id=connection_id) == {"released": True}
 
     asyncio.run(asyncio.wait_for(scenario(), 10))

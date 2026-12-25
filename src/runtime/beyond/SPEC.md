@@ -9,7 +9,7 @@ beyond는 외부 Codex와 로컬 stdio MCP 클라이언트의 직접 연결을 �
 등록·initialize·tools/list는 catalog만 제공하며 broker·worker· Rhino·모델 DB 연결이나 소유권 잠금을 준비하지 않는다. stdio 통신을 위한 클라이언트별 최소 Python 프로세스는 필요하다. 모델링 준비는 명시적 connect_02-session tool/connect_03-start_session tool 호출에서 한다.
 사용 방법과 동시 연결 제한은 [외부 클라이언트 안내](#codex와-외부-mcp-클라이언트-사용)에 둔다.
 
-Rhino 연결 명령은 `almondconnect`·`almonddisconnect`다. AlmondRhino의 플러그인 GUID는 `39eb74f6-8283-4e43-bf26-f0106d891b75`다.
+AlmondRhino(`39eb74f6-8283-4e43-bf26-f0106d891b75`)는 `AtStartup`(`LoadMode=1`)으로 Rhino 시작 시 자동 로드되어 호스트를 광고하며, 수동 해제 명령으로 `almonddisconnect`를 제공한다(`almondconnect`는 제거됨).
 connect_02-session tool는 discovery host를 재사용하고 connect_04-disconnect tool는 기존 native drain·worker 종료 확인을 거쳐 연결만 해제한다. Rhino 문서는 유지한다.
 `connect_05-close_session` tool은 연결된 문서의 변경 여부를 조회하고 공식 RhinoCode `_Save`로 기존 파일명에 저장한다. 저장 완료·동일 문서의 저장 상태를 확인한 뒤 `_-Exit`로 정상 종료한다. 요청 ID별 OS 잠금·보관 결과·대상별 진행 기록으로 재호출과 호스트 재시작의 중복 저장·종료를 막는다. 종료 직전 guard와 실제 프로세스 종료·worker 종료·lease 해제를 구분해 입증한다. 상세 절차는 [연결 계약](../CONNECTION-SPEC.md)에 둔다.
 
@@ -28,7 +28,7 @@ connect_02-session tool는 discovery host를 재사용하고 connect_04-disconne
 | `host_runtime.py`, `build_catalog.py` | 시작 시 MCP에서 읽은 공통 schema의 lockfile 버전·source fingerprint·worker schema 검사 |
 | `src/beyond/data/tool_catalog.json` | `build_catalog.py`로 만드는 Git 추적 제외 개발용 export. 런타임은 현재 소스에서 schema를 생성함 |
 | `binding_watch.py`, `winpipe.py` | 연결 변경 감시와 Windows 제어 채널 |
-| `src/bridge/AlmondRhino/` | Rhino 내부 almondconnect·almonddisconnect 명령·host 탐색·문서 binding |
+| `src/bridge/AlmondRhino/` | Rhino 시작 시 자동 호스트 탐색·`almonddisconnect` 명령·문서 binding |
 | `tests/`, `run_tests.ps1` | 연결 수명과 실행 결과 복구, Python 클라이언트와 C# 제어 파이프 사이의 통신을 검사한다. 실제 AlmondRhino 호스트는 Rhino 통합 검수에서 확인한다. |
 
 ## 의존·연결 계약
@@ -56,7 +56,7 @@ connection ID와 token·프로세스 identity·저장 문서를 함께 확인한
 같은 위치에서 singleton host가 독점 중이면 새 연결을 거절한다. 어떤 잠금 파일도 삭제하지 않는다.
 adapter lease 해제는 RHP의 native/slot/token 소유권 해제가 아니다. 미확인 native 작업의 기존 RHP binding은 계속 새 attach를 거절한다.
 
-`connect_03-start_session` tool은 저장된 절대 `.3dm` 경로와 request ID를 받는다. 기존 runtime의 모델 경로 검증을 재사용하고 새 Rhino에 `_almondconnect` 명령을 전달한다. 정확히 그 PID·시작 시각의 광고만 기존 connect_02-session tool 경로에 연결한다. A–J 슬롯·DB·native 준비는 기존 RHP Attach와 worker 계약을 사용하며 시작 로직에 복제하지 않는다. 모델을 저장하거나 Rhino를 강제 종료하지 않는다. launch/advertise 실패 후 새 프로세스를 자동 실행하지 않는다.
+`connect_03-start_session` tool은 저장된 절대 `.3dm` 경로와 request ID를 받는다. 기존 runtime의 모델 경로 검증을 재사용해 새 Rhino를 열고, `AtStartup`으로 자동 로드되는 `AlmondRhino`의 광고 중 정확히 그 PID·시작 시각의 광고만 기존 connect_02-session tool 경로에 연결한다. A–J 슬롯·DB·native 준비는 기존 RHP Attach와 worker 계약을 사용하며 시작 로직에 복제하지 않는다. 모델을 저장하거나 Rhino를 강제 종료하지 않는다. launch/advertise 실패 후 새 프로세스를 자동 실행하지 않는다.
 새 프로세스는 `CREATE_BREAKAWAY_FROM_JOB`으로 생성하고 실행 전 `IsProcessInJob`으로 중첩 Job까지 벗어났는지 확인한다. 분리 불가 시 아직 한 줄도 실행하지 않은 suspended 프로세스만 폐기하고 시작을 거절한다. Terminal의 자식 종료 규칙은 완화하지 않으며 이미 열린 Rhino는 건드리지 않는다. 해당 환경에서는 Rhino를 직접 열고 connect_02-session tool한다.
 
 request ID는 한 adapter 수명 안에서 시작 시도 하나를 가리킨다. startup timeout 뒤 같은 ID로 호출하면 이미 시작한 프로세스만 재조회한다. connect_02-session tool가 실패하면 같은 ID로 attach를 반복하지 않는다. caller 취소 뒤에도 결과를 보존하고, adapter 종료 때는 시작 대기를 취소하고 기존 연결 정리를 수행한다. 열린 Rhino는 남는다. adapter를 재시작한 뒤에는 연결 목록으로 남은 Rhino를 확인해야 한다.
@@ -118,7 +118,7 @@ Codex 앱이나 다음 실행에서도 사용할 등록은 Codex의 MCP 설정�
 
 `script_01-run_project_python` tool과 `script_02-run_rhino` tool은 외부 연결에서 첫 완료 대기를 최대 60초로 제한한다. 더 짧은 `timeout_seconds`는 그대로 사용한다. 실행이 계속되면 `pending`과 `request_id`를 받아 `script_03-get_execution` tool로 같은 ID를 조회한다. 완료 근거가 없으면 결과 미확인 오류를 반환한다.
 
-[Codex 공식 MCP 명령 안내](https://learn.chatgpt.com/docs/developer-commands#codex-mcp). RhinoTerminal과 전용 시작기가 띄우는 Codex CLI는 해당 실행에 `rhino_session`을 설정한다.
+[Codex 공식 MCP 명령 안내](https://learn.chatgpt.com/docs/developer-commands#codex-mcp). RhinoTerminal과 전용 시작기가 띄우는 Codex CLI도 `codex_host.py` 기반의 `rhinobeyond`를 설정한다.
 
 #### Windows Codex Desktop에서 새 Rhino 시작
 
@@ -143,7 +143,7 @@ Codex 앱이나 다음 실행에서도 사용할 등록은 Codex의 MCP 설정�
 
 1. 일반 Codex 대화에서 "`C:\작업\모델.3dm`을 Almond의 새 세션으로 열어 줘"라고 요청한다.
 2. Codex가 `connect_03-start_session` tool에 절대 `model_path`와 새 `request_id`를 전달한다.
-   새 Rhino를 열고 `_almondconnect`를 자동 실행한 뒤 해당 프로세스에만 연결한다. 원본 모델을 저장하거나 기존 Rhino를 종료하지 않는다.
+   새 Rhino를 열면 `AlmondRhino`가 자동 로드되어 광고를 발행하고 해당 프로세스에만 연결한다. 원본 모델을 저장하거나 기존 Rhino를 종료하지 않는다.
 3. 시작 결과의 `connection_id`를 이 대화에 보관한다. 프로젝트·문서 정보가 필요하면 `context_04-get_project_info` tool에 그 ID와 필요한 `option`을 전달한다. project/document는 한 번의 live 확인을 공유하고, project에 파일 목록·문서 이름·경로·is_bound_document가 나온다. `current_working_plan`의 `database`에서 DB 경로를, `produced_location`에서 산출물 경로를 확인한다. 자료는 `plan_03-set_working` tool의 `artifact_dir`에 작성한다.
 4. 작업 문서를 저장하고 Rhino까지 종료하려면 `connect_05-close_session` tool에 `connection_id`와 새 `request_id`를 전달한다. 저장 완료를 확인한 뒤 정상 종료한다. 연결만 해제하고 창을 유지하려면 `connect_04-disconnect` tool에 `connection_id`를 전달한다.
 
@@ -152,7 +152,7 @@ Codex 앱이나 다음 실행에서도 사용할 등록은 Codex의 MCP 설정�
 
 이미 열린 일반 Rhino에 연결하려면:
 
-1. 해당 Rhino 8에서 `.3dm`을 열고 저장한 뒤 `almondconnect`를 실행한다.
+1. 해당 Rhino 8에서 `.3dm`을 열고 저장한다(`AlmondRhino`가 시작 시 자동 로드되어 별도 연결 명령이 필요 없다).
 2. 등록된 Codex 앱이나 외부 Codex CLI에서 "Almond 연결 목록을 확인하고 이 문서에 연결해 줘"라고 요청한다. 클라이언트가 `connect_01-list_up` tool를 호출한다.
 3. 목록의 정확한 `host_id`와 `model_path`로 `connect_02-session` tool를 호출한다.
    연결·시작 성공 응답의 `model_path`와 `connection_id`를 현재 대화에 함께 저장한다. `store/load`가 있는 Codex에서는 연결마다 변수를 두고 후속 호출에 작업할 연결의 ID를 전달한다. 같은 경로의 파일을 여러 Rhino 창에서 열었다면 응답의 `host_id`로 창을 구분한다.
@@ -164,7 +164,7 @@ Codex 앱이나 다음 실행에서도 사용할 등록은 Codex의 MCP 설정�
 Rhino에서 직접 해제하려면 `almonddisconnect`를 사용한다. 처리 중인 작업이나 worker의 종료가 아직 확인되지 않으면 완료 안내를 기다린다. Rhino와 모델은 저장·종료하지 않는다.
 Bridge의 `AlmondMCPStart`·`AlmondMCPStop`·`AlmondMCPStatus`는 퇴역 명령이다.
 
-`almondconnect`는 Rhino를 발견 가능하게 만드는 명령이다. Codex 프로그램을 자동 실행하거나 새 채팅에 자동 연결하지는 않는다. 새 시작 도구는 이 명령을 새 Rhino에 자동 전달한다.
+`AlmondRhino`는 Rhino 시작 시 자동으로 발견 가능 상태가 되며, Codex 프로그램을 자동 실행하거나 새 채팅에 자동 연결하지는 않는다.
 Rhino가 없으면 MCP 초기화와 도구 목록은 정상이고 연결 가능한 문서 목록만 비어 있다. 기존 `Almond 시작.cmd`·`RhinoTerminal → almond`로 관리되는 Rhino는 기존 전용 CLI를 사용하거나, 연결을 정상 종료한 뒤 일반 Rhino로 연다.
 
 ### 공통 도구를 수정했을 때
@@ -182,7 +182,7 @@ C#/RHP/DLL 수정은 빌드된 실행 파일을 반영한 뒤 Rhino를 정상 �
 
 ### 동시 연결과 시작 지연
 
-- 클라이언트의 Windows 실행 환경이 독립 프로세스를 허용하지 않으면 새 Rhino 시작을 모델을 열기 전에 거절한다. [Windows Codex Desktop 설정](#windows-codex-desktop에서-새-rhino-시작)을 적용할 수 있다. 중계를 사용할 수 없으면 Rhino를 평소처럼 직접 열고 `almondconnect` → `connect_01-list_up` tool → `connect_02-session` tool로 연결한다. Terminal의 Off가 별도 Rhino를 닫지 않도록 실행 전에 확인하는 제한이다.
+- 클라이언트의 Windows 실행 환경이 독립 프로세스를 허용하지 않으면 새 Rhino 시작을 모델을 열기 전에 거절한다. [Windows Codex Desktop 설정](#windows-codex-desktop에서-새-rhino-시작)을 적용할 수 있다. 중계를 사용할 수 없으면 Rhino를 평소처럼 직접 열고 `connect_01-list_up` tool → `connect_02-session` tool로 연결한다. Terminal의 Off가 별도 Rhino를 닫지 않도록 실행 전에 확인하는 제한이다.
 
 - 여러 beyond stdio adapter가 같은 설치를 사용할 수 있다. 각 Rhino는 한 연결의 소유권을 유지한다. Codex는 각 호출에 지정한 연결 ID로 문서를 찾는다.
   다른 클라이언트가 사용하는 Rhino는 `in_use`로 표시한다. 그 연결을 유지하면서 `connect_03-start_session` tool으로 별도 Rhino를 열 수 있다.
@@ -201,7 +201,7 @@ C#/RHP/DLL 수정은 빌드된 실행 파일을 반영한 뒤 Rhino를 정상 �
 3. 전환 커밋을 받을 일상 브랜치에서 `git pull --ff-only`를 실행해 `src/runtime/beyond/codex_host.py`가 생겼는지 확인한다. 목적지는 각각 `src/beyond/data/execution-locators`와 `src/beyond/data/session-closes`다. 이전 기본 위치에 기록이 있는 종류만 옮긴다. 원본과 목적지의 절대 경로가 일상 폴더 안에 있는지 확인하고, 양쪽에 기록이 있으면 먼저 요청별 내용을 대조해 충돌을 해결한다. 이동 전후에 상대경로별 파일 수와 해시를 확인한다. 호스트 광고·잠금 등 다른 데이터는 기존 위치에 두고, 별도로 지정한 데이터 위치는 그대로 사용한다.
 4. 기존 Codex 설정을 백업한 뒤 `rhino` 등록의 host 인수를 일상 폴더의 `src/runtime/beyond/codex_host.py` 절대 경로로 맞춘다. 이전 `almond_cos` 항목을 전환할 경우 양쪽 설정을 비교해 필요한 사용자 설정과 환경 변수를 보존하고, 퇴역 등록만 제거한다. `codex mcp get rhino --json`으로 경로와 옵션을 확인한다. 등록을 저장할 필요가 없는 CLI는 [실행별 설정](#한-번-설정하기)을 사용할 수 있다.
 5. Rhino를 시작하기 전에 `./src/rhp/tools/install_runtime.ps1 -VerifyOnly`로 RHP 경로, 현행 명령값, AlmondRhino의 폐기 명령 캐시 두 항목의 잔존 여부를 검사한다. 갱신 또는 제거가 필요하면 Rhino를 닫은 상태에서 `./src/rhp/tools/install_runtime.ps1`을 실행하고 다시 확인한다. 설치 명령은 레지스트리를 백업한 뒤 지정된 폐기 값만 제거하며 다른 명령값을 보존한다.
-6. 일상 클라이언트를 다시 로드한다. `execution-locators`에는 실행 기록을 찾는 정보만 있다. 프로젝트에 원본 실행 기록이 남아 있으면 원래의 `connection_id`와 `request_id`로 `script_03-get_execution` tool에서 결과를 다시 조회할 수 있다. 같은 프로젝트에서 새 연결을 시작하면 이전 실행 기록이 정리될 수 있다. 재조회에 실패하면 3단계의 이동 결과를 확인하고, 원본 실행 기록이 이미 정리됐다면 2단계에서 저장한 파일을 연다. 종료 요청은 옮긴 `session-closes` 아래의 `request.json`에서 원래의 요청 ID·연결 ID와 종료 상태를 확인한다. Rhino에서 `almondconnect`로 문서를 표시하고, 실제 사용할 대화의 `connect_01-list_up` tool에서 그 문서가 보이는지 확인한다. [실행 결과 복구 검사](tests/test_execution_contract.py)와 [연결 종료 검사](tests/test_session_contract.py)는 일회용 데이터로 원래 요청의 결과 조회와 연결 종료를 확인한다. 실제로 옮긴 기록은 이 단계의 원래 ID로 확인한다.
+6. 일상 클라이언트를 다시 로드한다. `execution-locators`에는 실행 기록을 찾는 정보만 있다. 프로젝트에 원본 실행 기록이 남아 있으면 원래의 `connection_id`와 `request_id`로 `script_03-get_execution` tool에서 결과를 다시 조회할 수 있다. 같은 프로젝트에서 새 연결을 시작하면 이전 실행 기록이 정리될 수 있다. 재조회에 실패하면 3단계의 이동 결과를 확인하고, 원본 실행 기록이 이미 정리됐다면 2단계에서 저장한 파일을 연다. 종료 요청은 옮긴 `session-closes` 아래의 `request.json`에서 원래의 요청 ID·연결 ID와 종료 상태를 확인한다. Rhino에서 문서를 열고, 실제 사용할 대화의 `connect_01-list_up` tool에서 그 문서가 자동으로 보이는지 확인한다. [실행 결과 복구 검사](tests/test_execution_contract.py)와 [연결 종료 검사](tests/test_session_contract.py)는 일회용 데이터로 원래 요청의 결과 조회와 연결 종료를 확인한다. 실제로 옮긴 기록은 이 단계의 원래 ID로 확인한다.
 
 ### 일반 업데이트
 

@@ -27,9 +27,7 @@ public sealed class OpenTerminalCommand : Command
         {
             if (mode == RunMode.Interactive && TerminalRuntime.Instance.Running)
             {
-                var prompt = TerminalRuntime.Instance.HasActiveBinding
-                    ? "현재 Rhino 문서에 Almond AI 연결이 활성 상태입니다. 터미널과 실행 중인 AI 세션을 종료할까요? 미완료 작업이 중단될 수 있습니다. Rhino 모델은 저장하거나 닫지 않습니다."
-                    : "터미널과 이 터미널이 실행한 프로그램을 종료합니다. 미완료 작업은 중단됩니다. Rhino 모델은 저장하거나 닫지 않습니다.";
+                var prompt = "터미널과 이 터미널이 실행한 프로그램을 종료합니다. 미완료 작업은 중단됩니다. Rhino 모델은 저장하거나 닫지 않습니다.";
                 if (MessageBox.Show(prompt, "RhinoTerminal Off", MessageBoxButtons.YesNo, MessageBoxType.Warning) != DialogResult.Yes)
                     return Result.Cancel;
             }

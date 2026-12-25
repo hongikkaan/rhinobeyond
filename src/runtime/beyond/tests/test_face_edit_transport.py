@@ -30,7 +30,7 @@ def test_face_edit_worker_loss(tmp_path, monkeypatch, object_id, expected_target
             assert result.is_error
             assert result.content == []
             body = result.structured_content
-            assert body["excuted"] == []
+            assert body["executed"] == []
             assert body["error_code"] == "face_edit_unconfirmed"
             assert body["status"] == "error" and body["mutation_state"] == "unknown"
             assert body["requires_reconciliation"]

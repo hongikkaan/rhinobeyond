@@ -113,10 +113,10 @@ def test_cleanup_identifies_document_codex_by_its_server():
     server = RUNTIME / "mcp_server.py"
     foreign = SRC / "unrelated"
     cases = [
-        (python, server, "rhino_session"),
+        (python, server, "rhinobeyond"),
         (python, SRC / "mcp" / "runtime" / "mcp_server.py", "almond_parallel_cli"),
-        (foreign / "python.exe", server, "rhino_session"),
-        (python, foreign / "mcp_server.py", "rhino_session"),
+        (foreign / "python.exe", server, "rhinobeyond"),
+        (python, foreign / "mcp_server.py", "rhinobeyond"),
         (python, server, "other_server"),
     ]
     processes = []
@@ -129,8 +129,8 @@ def test_cleanup_identifies_document_codex_by_its_server():
     # A running document's MCP child must stay out of the default cleanup list.
     processes.append(Process(6, 1, 6, "python.exe", str(python),
                              [str(python), "-B", *_worker_args(server, "5502")]))
-    for pid, override in ((7, "mcp_servers.rhino_session.enabled=false"),
-                          (8, f"mcp_servers.rhino_session.args=['-cpass','{server}']")):
+    for pid, override in ((7, "mcp_servers.rhinobeyond.enabled=false"),
+                          (8, f"mcp_servers.rhinobeyond.args=['-cpass','{server}']")):
         processes.append(Process(pid, 0, pid, "codex.exe", "codex.exe", [*processes[0].argv, "-c", override]))
     targets = classify(processes)
     assert [(t.process.pid, t.kind, t.slot) for t in targets] == [

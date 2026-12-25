@@ -52,7 +52,6 @@ def main():
         [str(rhino), "/nosplash", str(model)],
         cwd=str(model.parent),
         env=dict(os.environ),
-        startup_script="_almondconnect",
     )
     try:
         try:

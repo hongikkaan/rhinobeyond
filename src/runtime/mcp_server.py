@@ -29,7 +29,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="Must match the selected model's .almond database")
     parser.add_argument("--session", type=Path, required=True)
     parser.add_argument("--token", required=True)
-    parser.add_argument("--expected-version", help="Require this exact installed almond-mcp version")
+    parser.add_argument("--expected-version", help="Require this exact installed rhinobeyond version")
     parser.add_argument("--response-mode", choices=(RESPONSE_STRUCTURED_ONLY, RESPONSE_INCLUDE_TEXT),
                         default=RESPONSE_STRUCTURED_ONLY,
                         help="How MCP tool responses populate content blocks alongside structuredContent")
@@ -42,7 +42,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def main(argv: list[str] | None = None, *, validate_binding=None, configure=None) -> int:
     args = parse_args(argv)
     if args.expected_version is not None:
-        installed = version("almond-mcp")
+        installed = version("rhinobeyond")
         if installed != args.expected_version:
             raise RuntimeError(f"Package version mismatch: expected {args.expected_version}, got {installed}.")
     return run_document_session(

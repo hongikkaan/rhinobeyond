@@ -85,7 +85,7 @@ def test_start_retry_attaches_only_to_launched_process(tmp_path):
         stale = {**target.advertisement, "host_id": "stale", "process_start_ticks": "2"}
         advertisements = [stale]
 
-        def launch(arguments, *, startup_script, **_):
+        def launch(arguments, *, startup_script=None, **_):
             launched.append((arguments[-1], startup_script))
             return SimpleNamespace(pid=target.advertisement["pid"], poll=lambda: None)
 
@@ -106,7 +106,7 @@ def test_start_retry_attaches_only_to_launched_process(tmp_path):
             connected = await value(broker, START, **arguments)
             assert set(connected) == {"connection_id", "state"} and connected["state"] == "ready"
             assert await value(broker, START, **arguments) == connected
-            assert launched == [(str(target.model), "_almondconnect")]
+            assert launched == [(str(target.model), None)]
             assert target.model.read_bytes() == b"saved model"
 
     asyncio.run(asyncio.wait_for(scenario(), 10))
@@ -208,8 +208,8 @@ def test_material_inputs_validate_before_dispatch(monkeypatch, tmp_path):
                 "connection_id": connection["connection_id"], "guids": [str(UUID(int=1))],
                 "material_id": "wood-oak", "floor": ["2F", "3F"],
             }
-            for fields in ({}, {"structural_role": "joist"}, {"structural_role": "bespoke-member"},
-                           {"structural_role": "column", "floor": ["2F", 3]}):
+            for fields in ({"structural_role": ""}, {"structural_role": "joist"},
+                           {"structural_role": "bespoke-member"}, {"structural_role": "column", "floor": ["2F", 3]}):
                 reply = await adapter.call(name, arguments | fields)
                 assert not target.begin_received.is_set()
                 assert reply.is_error
@@ -220,8 +220,12 @@ def test_material_inputs_validate_before_dispatch(monkeypatch, tmp_path):
                 return forwarded
 
             adapter.broker = SimpleNamespace(call=echo)
-            valid = arguments | {"structural_role": "column"}
-            assert await adapter.call(name, valid) == valid
+            for valid in (
+                arguments,
+                arguments | {"structural_role": "column"},
+                {"connection_id": connection["connection_id"], "guids": [str(UUID(int=1))], "material_id": "wood-oak"},
+            ):
+                assert await adapter.call(name, valid) == valid
 
     asyncio.run(asyncio.wait_for(scenario(), 10))
 
@@ -330,15 +334,15 @@ def test_host_wrappers_expose_expected_response_modes_over_stdio(tmp_path):
                 else:
                     assert basic.content == []
 
-                guide = await client.call_tool("context_01-get_policy", {"fundamental": "space-and-assembly"})
-                assert not guide.is_error
-                assert guide.structured_content["selected_guide"] == {"fundamental": "space-and-assembly"}
+                about = await client.call_tool("context_01-get_policy", {"policy": "about-rhino"})
+                assert not about.is_error
+                assert about.structured_content["selected_policy"] == "about-rhino"
                 if include_text:
-                    assert guide.content[0].type == "text"
-                    assert json.loads(guide.content[0].text) == guide.structured_content
-                    assert [item.type for item in guide.content[1:]] == ["image", "image"]
+                    assert len(about.content) == 1
+                    assert about.content[0].type == "text"
+                    assert json.loads(about.content[0].text) == about.structured_content
                 else:
-                    assert [item.type for item in guide.content] == ["image", "image"]
+                    assert about.content == []
 
     async def scenario():
         for wrapper, include_text in (
@@ -349,3 +353,52 @@ def test_host_wrappers_expose_expected_response_modes_over_stdio(tmp_path):
             await inspect_wrapper(wrapper, include_text=include_text)
 
     asyncio.run(asyncio.wait_for(scenario(), 60))
+
+
+def test_in_use_metadata_idle_takeover_and_busy_refusal(tmp_path):
+    async def scenario():
+        target = OfflineRhino(tmp_path / "model", "shared", pid=2999981)
+        data = tmp_path / "host"
+        async with broker_for(data, [target]) as owner, broker_for(data, [target]) as newcomer:
+            conn_a = await value(owner, ATTACH, **target.attach_args)
+            a_id = conn_a["connection_id"]
+            listed = await value(newcomer, LIST)
+            row = listed["targets"][0]
+            assert row["state"] == "in_use"
+            assert row["model_path"] == str(target.model)
+            assert row["owner_pid"] == os.getpid()
+            assert row["owner_busy"] is False
+            assert row["takeover_eligible"] is True
+
+            # Busy connection must refuse takeover.
+            key = beyond_host._host_lock_key(target.advertisement)
+            owner._write_conn_meta(owner.connections[a_id], busy=True)
+            busy_err = await rejected(newcomer, ATTACH, **target.attach_args, takeover=True)
+            assert "busy" in busy_err.lower()
+
+            # Idle connection cleanly yields on takeover=True.
+            owner._write_conn_meta(owner.connections[a_id], busy=False)
+            conn_b = await value(newcomer, ATTACH, **target.attach_args, takeover=True)
+            assert conn_b["state"] == "ready" and conn_b["connection_id"] != a_id
+            assert a_id not in owner.connections
+
+    asyncio.run(asyncio.wait_for(scenario(), 10))
+
+
+def test_detached_process_uses_wmi_fallback_when_job_breakaway_denied(monkeypatch, tmp_path):
+    import detached_process
+
+    monkeypatch.setattr(detached_process.kernel, "CreateProcessW", lambda *_: 0)
+    monkeypatch.setattr(detached_process.ctypes, "get_last_error", lambda: 5)
+    monkeypatch.setattr(detached_process.subprocess, "run", lambda *_, **__: SimpleNamespace(
+        returncode=0, stdout="43210\n", stderr="",
+    ))
+    monkeypatch.setattr(detached_process.kernel, "OpenProcess", lambda *_args: 999)
+    monkeypatch.setattr(detached_process, "in_job", lambda _handle: False)
+    closed = []
+    monkeypatch.setattr(detached_process.kernel, "CloseHandle", lambda h: closed.append(h) or True)
+
+    proc = detached_process.launch_detached(["C:/Rhino.exe", "model.3dm"], cwd=str(tmp_path), env={})
+    assert proc.pid == 43210
+    proc.close()
+    assert closed == [999]

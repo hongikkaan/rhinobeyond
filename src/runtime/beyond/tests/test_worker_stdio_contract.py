@@ -28,6 +28,11 @@ def test_edited_declaration_blocks_connection(monkeypatch, tmp_path):
         host_runtime.check_contract(stale_catalog)
     assert "Do not bypass via ad-hoc subprocess or shell scripts; start a new client session before connecting." in str(inventory_exc.value)
 
+    sources = catalog["sources"]
+    assert "package/context/about-rhino.md" in sources
+    assert "package/script/RHINOCODE-INSTRUCTIONS.md" in sources
+    assert not any("context/guides/" in key or "rhino3d-scripts/" in key for key in sources)
+
 
 def test_worker_verifies_contract_and_forwards_call_identity(monkeypatch):
     async def scenario():

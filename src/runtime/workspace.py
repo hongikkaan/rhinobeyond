@@ -90,6 +90,7 @@ class Workspace:
         takeaways: str | None = None,
         design_rationale: str | None = None,
         output_refs: list[str] | None = None,
+        completed_summary: str | None = None,
     ) -> dict:
         plan = self.artifacts.set_working(
             plan_id,
@@ -100,6 +101,7 @@ class Workspace:
             takeaways=takeaways,
             design_rationale=design_rationale,
             output_refs=output_refs,
+            completed_summary=completed_summary,
         )
         self._publish(plan)
         return plan

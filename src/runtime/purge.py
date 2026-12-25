@@ -184,7 +184,7 @@ def direct_target(p, engine):
                     servers = tomllib.loads(args[i+1]).get('mcp_servers', {})
                     # Recognize already-running old clients without publishing
                     # a legacy MCP name. Never combine two servers' fields.
-                    for key in ('rhino_session', 'almond_parallel_cli'):
+                    for key in ('rhinobeyond', 'almond_parallel_cli'):
                         item = servers.get(key, {})
                         if isinstance(item, dict):
                             overrides.setdefault(key, {}).update(item)

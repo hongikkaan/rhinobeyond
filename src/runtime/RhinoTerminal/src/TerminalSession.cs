@@ -46,6 +46,8 @@ internal sealed class TerminalSession
             foreach (var name in new[] { "PYTHONHOME", "PYTHONPATH", "PYTHONEXECUTABLE" }) env.Remove(name);
             env["TERM"] = "xterm-256color";
             env["COLORTERM"] = "truecolor";
+            if (!env.ContainsKey("AGY_CLI_GRAPHICS"))
+                env["AGY_CLI_GRAPHICS"] = "iterm2";
             env["RHINO_TERMINAL_HOST_PID"] = Environment.ProcessId.ToString();
             var args = new[] { "-NoLogo", "-NoProfile", "-NoExit", "-EncodedCommand",
                 Convert.ToBase64String(Encoding.Unicode.GetBytes(script)) };

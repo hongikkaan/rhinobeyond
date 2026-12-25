@@ -44,7 +44,7 @@ class RhinoStart:
         # ending a Terminal/client job must never terminate this separate Rhino.
         self.process = process_factory(
             [str(executable), "/nosplash", project["model_path"]],
-            cwd=project["project_dir"], env=environment, startup_script="_almondconnect",
+            cwd=project["project_dir"], env=environment,
         )
         try:
             self.identity = identity_reader(self.process.pid)
@@ -68,5 +68,5 @@ class RhinoStart:
             if matches:
                 return matches[0]
             if loop.time() >= deadline:
-                raise TimeoutError("Check the new Rhino window for startup dialogs and the almondconnect command registration. Rhino remains open.")
+                raise TimeoutError("Check the new Rhino window for startup dialogs and AlmondRhino AtStartup registration (install_runtime.ps1 -VerifyOnly). Rhino remains open.")
             await asyncio.sleep(self.poll_interval)

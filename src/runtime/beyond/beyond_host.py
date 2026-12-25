@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import sys
+import time
 from uuid import uuid4
 
 sys.dont_write_bytecode = True
@@ -137,6 +138,56 @@ class HostInUse(RuntimeError):
     pass
 
 
+class HostOwnedByClient(HostInUse):
+    def __init__(self, message: str, *, key: str, meta: dict | None = None):
+        super().__init__(message)
+        self.key = key
+        self.meta = meta or {}
+
+
+def _host_lock_key(record: dict) -> str:
+    identity = f"{record['pid']}:{record['process_start_ticks']}"
+    return hashlib.sha256(identity.encode("utf-8")).hexdigest()
+
+
+def _lease_meta_path(data: Path, key: str) -> Path:
+    return data / "clients" / f"{key}.meta.json"
+
+
+def _takeover_path(data: Path, key: str) -> Path:
+    return data / "clients" / f"{key}.takeover.json"
+
+
+def _read_lease_meta(data: Path, key: str) -> dict:
+    path = _lease_meta_path(data, key)
+    if not path.is_file():
+        return {}
+    try:
+        meta = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError, TypeError):
+        return {}
+    if not isinstance(meta, dict):
+        return {}
+    owner_busy = bool(meta.get("busy"))
+    last_active = meta.get("last_active_at")
+    idle_seconds = None
+    if isinstance(last_active, (int, float)):
+        idle_seconds = round(max(0.0, time.time() - float(last_active)), 1)
+    result = {
+        "owner_busy": owner_busy,
+        "takeover_eligible": not owner_busy,
+    }
+    if isinstance(meta.get("model_path"), str) and meta["model_path"]:
+        result["model_path"] = meta["model_path"]
+    if isinstance(meta.get("owner_client"), str) and meta["owner_client"]:
+        result["owner_client"] = meta["owner_client"]
+    if isinstance(meta.get("owner_pid"), int):
+        result["owner_pid"] = meta["owner_pid"]
+    if idle_seconds is not None:
+        result["owner_idle_seconds"] = idle_seconds
+    return result
+
+
 def host_lease(data: Path, record: dict):
     """Share the legacy barrier, exclusively own one Rhino control connection.
 
@@ -155,14 +206,18 @@ def host_lease(data: Path, record: dict):
             if exc.errno not in (32, 33):
                 raise
             raise HostInUse("A legacy/previous Almond stdio host is active. Finish its work and restart that MCP client to load the updated adapter.") from exc
-        identity = f"{record['pid']}:{record['process_start_ticks']}"
-        key = hashlib.sha256(identity.encode("utf-8")).hexdigest()
+        key = _host_lock_key(record)
         try:
             leases.enter_context(ExclusiveFile(directory / (key + ".lock")))
         except OSError as exc:
             if exc.errno not in (32, 33):
                 raise
-            raise HostInUse("This Rhino is owned by another Almond client. Keep that connection, or explicitly start a separate Rhino with connect_03-start_session tool.") from exc
+            raise HostOwnedByClient(
+                "This Rhino is owned by another RhinoBeyond client. Keep that connection, "
+                "or pass takeover=true to connect_02-session tool when idle, or start a separate Rhino with connect_03-start_session tool.",
+                key=key,
+                meta=_read_lease_meta(data, key),
+            ) from exc
         return leases
     except BaseException:
         leases.close()
@@ -280,6 +335,10 @@ class Connection:
     recovery_request_id: str = ""
     recovery_execution_id: str = ""
     retained_call: asyncio.Task | None = None
+    lease_key: str = ""
+    lease_record: dict = field(default_factory=dict)
+    takeover_task: asyncio.Task | None = None
+    connected_at: float = 0.0
 
     def session(self):
         reply = {"connection_id": self.connection_id, "state": self.state}
@@ -307,7 +366,7 @@ class StartAttempt:
 class Broker:
     def __init__(self, catalog: dict, data: Path = DATA, *,
                  control_factory=PipeControl, worker_factory=Worker, host_reader=read_hosts,
-                 contract_check=check_contract, call_timeout: float = 300,
+                 contract_check=check_contract, call_timeout: float = 420,
                  watcher_factory=BindingWatcher, lease_factory=host_lease,
                  starter_factory=start_rhino, queue_timeout: float = 10.0,
                  recovery_store_factory=ExecutionRecoveryStore, read_execution=read_bound_execution):
@@ -418,6 +477,13 @@ class Broker:
                 targets.append(dict(host_id=host_id, **{
                     key: target[key] for key in ("model_path", "state", "reason") if target.get(key)
                 }))
+            except HostOwnedByClient as exc:
+                entry = {"host_id": host_id, "state": "in_use", "reason": str(exc)}
+                for field_name in ("model_path", "owner_client", "owner_pid", "owner_busy",
+                                   "owner_idle_seconds", "takeover_eligible"):
+                    if field_name in exc.meta:
+                        entry[field_name] = exc.meta[field_name]
+                targets.append(entry)
             except HostInUse as exc:
                 targets.append({"host_id": host_id, "state": "in_use", "reason": str(exc)})
             except Exception as exc:
@@ -479,7 +545,84 @@ class Broker:
                 attempt.state, attempt.reason = "failed", str(exc)
             raise
 
-    async def connect(self, host_id: str, model_path: str):
+    def _write_conn_meta(self, conn: Connection, *, busy: bool) -> None:
+        if not conn.lease_key:
+            return
+        from project import write_json
+        now = time.time()
+        if not conn.connected_at:
+            conn.connected_at = now
+        client_label = os.environ.get("ALMOND_CLIENT_NAME") or Path(sys.argv[0]).stem or "beyond"
+        payload = {
+            "host_id": conn.host_id,
+            "model_path": conn.binding.get("model_path", ""),
+            "owner_pid": os.getpid(),
+            "owner_client": client_label,
+            "busy": busy,
+            "connected_at": conn.connected_at,
+            "last_active_at": now,
+        }
+        with suppress(OSError):
+            write_json(_lease_meta_path(self.data, conn.lease_key), payload)
+
+    def _clear_conn_meta(self, conn: Connection) -> None:
+        if not conn.lease_key:
+            return
+        with suppress(OSError):
+            _lease_meta_path(self.data, conn.lease_key).unlink(missing_ok=True)
+        with suppress(OSError):
+            _takeover_path(self.data, conn.lease_key).unlink(missing_ok=True)
+
+    async def _watch_takeover(self, conn: Connection, key: str):
+        marker = _takeover_path(self.data, key)
+        while not conn.closing and not self.closing and conn.connection_id in self.connections:
+            await asyncio.sleep(0.15)
+            if conn.closing or self.closing:
+                return
+            if marker.is_file():
+                busy = conn.in_flight or conn.lock.locked() or conn.state != "ready"
+                self._write_conn_meta(conn, busy=busy)
+                if not busy:
+                    with suppress(OSError):
+                        marker.unlink(missing_ok=True)
+                    conn.reason = "Released on idle takeover request."
+                    await self._dispose(conn)
+                    return
+
+    async def _acquire_lease(self, record: dict, *, takeover: bool):
+        key = _host_lock_key(record)
+        marker = _takeover_path(self.data, key)
+        try:
+            return self.lease_factory(self.data, record)
+        except HostOwnedByClient as first_exc:
+            if not takeover:
+                raise
+            meta = _read_lease_meta(self.data, key)
+            if meta.get("owner_busy") is True:
+                raise RuntimeError(
+                    "This Rhino connection is currently busy running a tool; wait for it to become idle before takeover."
+                ) from first_exc
+            from project import write_json
+            with suppress(OSError):
+                write_json(marker, {"requested_at": time.time(), "requester_pid": os.getpid()})
+            deadline = time.monotonic() + 5.0
+            try:
+                while time.monotonic() < deadline:
+                    await asyncio.sleep(0.1)
+                    try:
+                        return self.lease_factory(self.data, record)
+                    except HostOwnedByClient:
+                        latest = _read_lease_meta(self.data, key)
+                        if latest.get("owner_busy") is True:
+                            raise RuntimeError(
+                                "This Rhino connection became busy before takeover; retry when idle."
+                            ) from first_exc
+                raise first_exc
+            finally:
+                with suppress(OSError):
+                    marker.unlink(missing_ok=True)
+
+    async def connect(self, host_id: str, model_path: str, takeover: bool = False):
         if self.closing:
             raise RuntimeError("Almond external host is closing.")
         self.contract_check(self.catalog)
@@ -487,6 +630,10 @@ class Broker:
             conn = self.connections[self.host_connections[host_id]]
             if os.path.normcase(conn.binding.get("model_path", "")) != os.path.normcase(model_path):
                 raise RuntimeError("This connection belongs to a different model. Refresh connect_01-list_up tool.")
+            if conn.state == "unconfirmed" and not conn.closing and not conn.lock.locked():
+                async with conn.lock:
+                    if conn.state == "unconfirmed" and not conn.closing:
+                        await self.invocations.try_reconcile_unconfirmed(conn)
             # Selection permits recovery reads; invoke still gates ordinary
             # calls on ready and never clears an uncertain native operation.
             if conn.closing or conn.state not in {"ready", "recovering", "unconfirmed"}:
@@ -494,12 +641,14 @@ class Broker:
             return conn.session()
         record = next((r for r in self.host_reader(self.data) if r["host_id"] == host_id), None)
         if record is None:
-            raise RuntimeError("Rhino advertisement is stale. Run almondconnect in the intended saved document.")
+            raise RuntimeError("Rhino advertisement is stale. Refresh connect_01-list_up tool or reopen the saved document in Rhino.")
         self.session_closer.reject_pending(record)
         connection_id = uuid4().hex
-        lease = self.lease_factory(self.data, record)
+        lease_key = _host_lock_key(record)
+        lease = await self._acquire_lease(record, takeover=takeover)
         try:
-            conn = Connection(connection_id, host_id, self.control_factory(record), uuid4().hex, lease=lease)
+            conn = Connection(connection_id, host_id, self.control_factory(record), uuid4().hex,
+                              lease=lease, lease_key=lease_key, lease_record=dict(record))
         except BaseException:
             lease.close()
             raise
@@ -513,11 +662,22 @@ class Broker:
             try:
                 description = await conn.control.request("describe")
                 ensure_open()
+                for _ in range(6):
+                    if description.get("state") != "cleanup_pending":
+                        break
+                    await asyncio.sleep(0.5)
+                    ensure_open()
+                    description = await conn.control.request("describe")
+                    ensure_open()
                 current_model = description.get("model_path")
                 if not isinstance(current_model, str) or not current_model.strip():
                     raise RuntimeError(UNSAVED_DOCUMENT)
                 if os.path.normcase(current_model) != os.path.normcase(model_path):
                     raise RuntimeError("Rhino's saved model changed. Refresh the connection list.")
+                if description.get("state") in {"unconfirmed_or_running", "cleanup_pending"}:
+                    raise RuntimeError(
+                        f"Rhino is currently {description.get('state')}: {description.get('reason') or 'waiting for previous session cleanup.'}"
+                    )
                 conn.binding = await conn.control.request(
                     "attach", model_path=model_path, document_serial=description["document_serial"],
                     pid=record["pid"], process_start_ticks=record["process_start_ticks"], session_token=conn.token)
@@ -545,6 +705,10 @@ class Broker:
                                            process_start_ticks=state["process_start_ticks"])
                 ensure_open()
                 conn.state = "ready"
+                with suppress(OSError):
+                    _takeover_path(self.data, conn.lease_key).unlink(missing_ok=True)
+                self._write_conn_meta(conn, busy=False)
+                conn.takeover_task = self.spawn(self._watch_takeover(conn, conn.lease_key))
                 return conn.session()
             except BaseException:
                 await self._dispose_locked(conn)
@@ -552,7 +716,11 @@ class Broker:
 
     async def invoke(self, conn: Connection, name: str, arguments: dict, invocation: Invocation):
         # The shared runtime remains the admission gate implementation.
-        return await self.invocations.invoke(conn, name, arguments, invocation)
+        self._write_conn_meta(conn, busy=True)
+        try:
+            return await self.invocations.invoke(conn, name, arguments, invocation)
+        finally:
+            self._write_conn_meta(conn, busy=conn.in_flight)
 
     async def _dispose(self, conn: Connection):
         conn.closing = True
@@ -570,9 +738,12 @@ class Broker:
         conn.closing, conn.state = True, "closing"
         if self.watcher is not None:
             self.watcher.remove(conn.connection_id)
+        if conn.takeover_task is not None and not conn.takeover_task.done():
+            conn.takeover_task.cancel()
         if conn.worker is not None:
             await conn.worker.close()
         await conn.control.close()
+        self._clear_conn_meta(conn)
         if conn.lease is not None:
             conn.lease.close()
             conn.lease = None
@@ -588,6 +759,8 @@ class Broker:
             return conn.cleanup
         conn.closing = True
         conn.state = "closing"
+        if conn.takeover_task is not None and not conn.takeover_task.done():
+            conn.takeover_task.cancel()
         if self.watcher is not None:
             self.watcher.remove(conn.connection_id)
         worker_closed = conn.worker is None
@@ -614,6 +787,7 @@ class Broker:
                 self.connections.pop(conn.connection_id, None)
                 if self.host_connections.get(conn.host_id) == conn.connection_id:
                     self.host_connections.pop(conn.host_id, None)
+                self._clear_conn_meta(conn)
                 if conn.lease is not None:
                     conn.lease.close()
                     conn.lease = None
@@ -754,6 +928,25 @@ class SessionAdapter:
         }
         self.broker = None
 
+    def _augment_basic_policy(self, entry: dict) -> dict:
+        if not isinstance(entry, dict) or "tools" not in entry or "tools_summary" not in entry:
+            return entry
+        management_summaries = {
+            tool.name: next(
+                (line.strip() for line in (tool.description or "").splitlines() if line.strip()),
+                "",
+            )
+            for tool in self.tools
+            if tool.name in MANAGEMENT_TOOLS
+        }
+        tools = sorted({*entry["tools"], *management_summaries})
+        tools_summary = {**entry["tools_summary"], **management_summaries}
+        return {
+            **entry,
+            "tools": tools,
+            "tools_summary": {name: tools_summary[name] for name in tools},
+        }
+
     def list_tools(self):
         projects = set()
         if self.broker is not None:
@@ -784,8 +977,19 @@ class SessionAdapter:
         if name == POLICY_TOOL:
             try:
                 result = policy_result(**arguments)
-                return types.CallToolResult(content=result.content, structured_content=result.structured_content,
-                                            is_error=result.is_error)
+                structured = result.structured_content
+                if not result.is_error and isinstance(structured, dict):
+                    if structured.get("selected_policy") == "basic":
+                        structured = self._augment_basic_policy(structured)
+                    elif isinstance(structured.get("policies"), dict) and "basic" in structured["policies"]:
+                        policies_map = dict(structured["policies"])
+                        policies_map["basic"] = self._augment_basic_policy(policies_map["basic"])
+                        structured = {**structured, "policies": policies_map}
+                return types.CallToolResult(
+                    content=result.content,
+                    structured_content=structured,
+                    is_error=result.is_error,
+                )
             except (OSError, TypeError, ValueError, RuntimeError) as exc:
                 return error_result(str(exc))
         if self.broker is None:

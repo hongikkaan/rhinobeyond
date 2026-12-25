@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ctypes
 from ctypes import wintypes as w
+import os
 import subprocess
 
 
@@ -38,6 +39,8 @@ kernel.TerminateProcess.argtypes = [w.HANDLE, w.UINT]
 kernel.TerminateProcess.restype = w.BOOL
 kernel.WaitForSingleObject.argtypes = [w.HANDLE, w.DWORD]
 kernel.WaitForSingleObject.restype = w.DWORD
+kernel.OpenProcess.argtypes = [w.DWORD, w.BOOL, w.DWORD]
+kernel.OpenProcess.restype = w.HANDLE
 kernel.GetExitCodeProcess.argtypes = [w.HANDLE, ctypes.POINTER(w.DWORD)]
 kernel.GetExitCodeProcess.restype = w.BOOL
 kernel.CloseHandle.argtypes = [w.HANDLE]
@@ -95,8 +98,55 @@ def rhino_command_line(args: list[str], startup_script: str | None = None) -> st
             + subprocess.list2cmdline(args[1:]))
 
 
+def _launch_via_wmi(args: list[str], *, cwd: str, startup_script: str | None = None) -> IndependentProcess:
+    """Launch outside non-breakaway Windows Job Objects via CIM Win32_Process.Create."""
+    cmdline = rhino_command_line(args, startup_script)
+    ps_script = (
+        "$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create "
+        "-Arguments @{ CommandLine = $env:RB_WMI_CMD; CurrentDirectory = $env:RB_WMI_CWD }; "
+        "if ($r.ReturnValue -ne 0 -or -not $r.ProcessId) { exit ([Math]::Max(1, [int]$r.ReturnValue)) }; "
+        "Write-Output $r.ProcessId"
+    )
+    sub_env = dict(os.environ, RB_WMI_CMD=cmdline, RB_WMI_CWD=cwd)
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    completed = subprocess.run(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps_script],
+        env=sub_env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=15,
+        creationflags=flags,
+    )
+    if completed.returncode != 0:
+        detail = (completed.stderr or completed.stdout or "").strip()
+        raise RuntimeError(
+            f"Independent Rhino launch failed both CreateProcessW breakaway and Win32_Process.Create ({completed.returncode}): {detail}. "
+            "Open Rhino normally and use connect_01-list_up tool and connect_02-session tool instead."
+        )
+    lines = [line.strip() for line in (completed.stdout or "").splitlines() if line.strip()]
+    if not lines or not lines[-1].isdigit():
+        raise RuntimeError(f"Win32_Process.Create returned unexpected output: {completed.stdout!r}")
+    pid = int(lines[-1])
+    handle = kernel.OpenProcess(0x00101000, False, pid)
+    if not handle:
+        error = ctypes.get_last_error()
+        raise RuntimeError(f"Launched Rhino PID {pid} via Win32_Process.Create, but OpenProcess failed ({error}).")
+    if in_job(handle):
+        kernel.CloseHandle(handle)
+        raise RuntimeError(
+            "Independent Rhino launch remains inside a parent job even via Win32_Process.Create. "
+            "Open Rhino normally and use connect_01-list_up tool and connect_02-session tool instead."
+        )
+    return IndependentProcess(handle, pid)
+
+
 def launch_detached(args: list[str], *, cwd: str, env: dict,
                     startup_script: str | None = None) -> IndependentProcess:
+    # Prefer CIM Win32_Process.Create first so Rhino is parented to WmiPrvSE.exe
+    # (outside both Job Objects and client/MCP parent-PID process trees that
+    # tear down descendants on exit even when in_job is False).
+    wmi_error: Exception | None = None
+    try:
+        return _launch_via_wmi(args, cwd=cwd, startup_script=startup_script)
+    except Exception as exc:
+        wmi_error = exc
     command = ctypes.create_unicode_buffer(rhino_command_line(args, startup_script))
     environment = ctypes.create_unicode_buffer("\0".join(f"{k}={v}" for k, v in sorted(env.items())) + "\0\0")
     startup, process = StartupInfo(), ProcessInfo()
@@ -107,13 +157,17 @@ def launch_detached(args: list[str], *, cwd: str, env: dict,
     if not kernel.CreateProcessW(args[0], command, None, None, False, flags,
                                  environment, cwd, ctypes.byref(startup), ctypes.byref(process)):
         error = ctypes.get_last_error()
-        raise RuntimeError(f"Independent Rhino launch was refused by Windows ({error}); no Rhino was started. "
-                           "Open Rhino normally and use connect_01-list_up tool and connect_02-session tool instead.")
+        raise RuntimeError(
+            f"Independent Rhino launch failed both Win32_Process.Create ({wmi_error}) and CreateProcessW ({error}); no Rhino was started. "
+            "Open Rhino normally and use connect_01-list_up tool and connect_02-session tool instead."
+        )
     resumed = False
     try:
         if in_job(process.process):
-            raise RuntimeError("Independent Rhino launch remains inside a parent job. No model was opened; "
-                               "open Rhino normally and use connect_01-list_up tool and connect_02-session tool instead.")
+            raise RuntimeError(
+                f"Independent Rhino launch failed Win32_Process.Create ({wmi_error}) and CreateProcessW remained inside a parent job. "
+                "Open Rhino normally and use connect_01-list_up tool and connect_02-session tool instead."
+            )
         if kernel.ResumeThread(process.thread) == 0xFFFFFFFF:
             raise ctypes.WinError(ctypes.get_last_error())
         resumed = True

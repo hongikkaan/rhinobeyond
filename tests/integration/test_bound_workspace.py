@@ -25,8 +25,8 @@ PLAN_HANDOFF = {
 }
 
 
-async def call(client, name, **arguments):
-    result = await client.call_tool(name, arguments)
+async def call(client, tool_name, /, **arguments):
+    result = await client.call_tool(tool_name, arguments)
     assert not result.is_error, result.content
     value = payload(result)
     assert value.get("status") != "error", value
@@ -39,9 +39,8 @@ def payload(result):
 
 
 async def start_plan(client, model, folder):
-    created = await call(client, "plan_02-create", request={
-        "target": "plan", "title": model, "grounding": PLAN_GROUNDING, "goal": PLAN_GOAL,
-    })
+    created = await call(client, "plan_02-create", target="plan", title=model,
+                         grounding=PLAN_GROUNDING, goal=PLAN_GOAL)
     plan_id = created["plan"]["plan_id"]
     return plan_id, await call(client, "plan_03-set_working", plan_id=plan_id, artifact_name=folder)
 
@@ -90,14 +89,13 @@ async def save_capture(client, model, directory, plan_id, root):
     usage = result.structured_content["usage"]
     assert result.structured_content == {"status": "executed", "image_file": saved, "usage": usage}
     assert usage["width"] == usage["height"] == CAPTURE_SIZE
-    await call(client, "plan_12-update", request={
-        "target": "plan", "plan_id": plan_id, "output_refs": [f"file: {path}", "named view: Entrance"],
-    })
+    await call(client, "plan_12-update", target="plan", plan_id=plan_id,
+               output_refs=[f"file: {path}", "named view: Entrance"])
     return path
 
 
 async def plan_refs(client, plan_id):
-    result = await call(client, "plan_05-get", request={"target": "plan", "plan_id": plan_id, "include_details": True})
+    result = await call(client, "plan_05-get", target="plan", plan_id=plan_id, include_details=True)
     return result["plan"]["output_refs"]
 
 
@@ -109,8 +107,12 @@ async def current_work(client, *, include_ids=False):
 
 
 async def assert_project_page(client, models, working, folder):
+    file_ids = {}
     for model in models:
         result = await call(client, "context_05-upsert_project_file", file_name=model)
+        fid = result.pop("file_id")
+        assert isinstance(fid, str) and fid
+        file_ids[model] = fid
         assert result == {
             "status": "executed",
             "file_name": model,
@@ -129,6 +131,7 @@ async def assert_project_page(client, models, working, folder):
     for offset, (page, model) in enumerate(zip((first, second), sorted(models), strict=True)):
         assert page["project"]["files"] == [{
             "file_name": model,
+            "file_id": file_ids[model],
             "description": None,
             "required_attachments": [],
             "notes": None,
@@ -145,7 +148,7 @@ async def assert_project_page(client, models, working, folder):
         "version_no": working["version_no"],
         "read_only": False,
         "plan": plan,
-        "produced_location": {"plan_artifact_dir": directory, "artifact_dir": f"{directory}/Version_01"},
+        "produced_location": {"plan_artifact_dir": directory, "artifact_dir": f"{directory}/01"},
     }
     assert first["current_working_plan"] == expected
     assert second["current_working_plan"] == {
@@ -161,10 +164,11 @@ async def assert_worksession(client, root, model_name, registered_names):
     result = await call(client, "context_04-get_project_info", option=["project"])
     project = result["project"]
     assert project["is_bound_document"] is True
-    assert project["files"] == [
+    assert [{k: v for k, v in item.items() if k != "file_id"} for item in project["files"]] == [
         {"file_name": name, "description": None, "required_attachments": [], "notes": None}
         for name in sorted(registered_names)
     ]
+    assert all(isinstance(item.get("file_id"), str) and item["file_id"] for item in project["files"])
     assert project["worksession_files"] == [{"file_path": path} for path in paths]
     assert project["missing_required_attachments"] == []
 
@@ -228,14 +232,14 @@ def test_bound_workspace_isolation(tmp_path):
             await assert_document_catalogs(entrance)
             await assert_project_page(entrance, models, v1, folders[0])
             await assert_worksession(courtyard, tmp_path, models[1], models)
-            await assert_scripts(entrance, tmp_path / models[0], f".almond/produced/{folders[0]}/Version_01")
+            await assert_scripts(entrance, tmp_path / models[0], f".almond/produced/{folders[0]}/01")
             invalid = await entrance.call_tool("analysis_04-export_structural_report", {
                 "path": "rejected/report.md", "unknown_field": True,
             })
             assert invalid.is_error
-            assert not (tmp_path / ".almond" / "produced" / folders[0] / "Version_01" / "rejected").exists()
-            first = await save_capture(entrance, models[0], f"{folders[0]}/Version_01", entrance_plan, tmp_path)
-            second = await save_capture(courtyard, models[1], f"{folders[1]}/Version_01", courtyard_plan, tmp_path)
+            assert not (tmp_path / ".almond" / "produced" / folders[0] / "01" / "rejected").exists()
+            first = await save_capture(entrance, models[0], f"{folders[0]}/01", entrance_plan, tmp_path)
+            second = await save_capture(courtyard, models[1], f"{folders[1]}/01", courtyard_plan, tmp_path)
             assert await plan_refs(courtyard, entrance_plan) == [f"file: {first}", "named view: Entrance"]
             assert await plan_refs(entrance, courtyard_plan) == [f"file: {second}", "named view: Entrance"]
 
@@ -284,13 +288,11 @@ def test_plan_version_workflow(tmp_path, route):
                 connection = await call(client, "connect_02-session", host_id="disposable",
                                         model_path=str(tmp_path / "model" / "disposable.3dm"))
                 routing = {"connection_id": connection["connection_id"]}
-            phase = await call(client, "plan_02-create", **routing, request={
-                "target": "phase", "name": "Review", "previous_id": "phase_future",
-            })
-            created = await call(client, "plan_02-create", **routing, request={
-                "target": "plan", "title": "Entrance", "grounding": PLAN_GROUNDING, "goal": PLAN_GOAL,
-                "phase_id": phase["phase"]["phase_id"], "previous_id": "plan_future", "depends_on": ["plan_future"],
-            })
+            phase = await call(client, "plan_02-create", **routing, target="phase", name="Review",
+                               previous_id="phase_future")
+            created = await call(client, "plan_02-create", **routing, target="plan", title="Entrance",
+                                 grounding=PLAN_GROUNDING, goal=PLAN_GOAL, phase_id=phase["phase"]["phase_id"],
+                                 previous_id="plan_future", depends_on=["plan_future"])
             plan_id = created["plan"]["plan_id"]
             v1 = await call(client, "plan_03-set_working", **routing, plan_id=plan_id)
             assert v1["working"] is True and v1["version_no"] == 1
@@ -298,16 +300,20 @@ def test_plan_version_workflow(tmp_path, route):
             cleanup_log = root / "fixture-temp-cleanup.txt"
             assert not cleanup_log.exists()
 
-            queried = await call(client, "plan_05-get", **routing, request={
-                "target": "plan", "plan_id": plan_id, "include_details": True,
-            })
+            queried = await call(client, "plan_05-get", **routing, target="plan",
+                                 plan_id=plan_id, include_details=True)
             assert queried["version_no"] == 1
             assert queried["plan"]["grounding"] == PLAN_GROUNDING and queried["plan"]["goal"] == PLAN_GOAL
 
-            updated = await call(client, "plan_12-update", **routing, request={
-                "target": "plan", "plan_id": plan_id, **PLAN_HANDOFF, "status": "completed",
+            blocked_complete = await client.call_tool("plan_12-update", {
+                **routing,
+                "target": "plan", "plan_id": plan_id, "status": "completed",
             })
-            assert updated["changed"] and updated["plan"]["status"] == "completed"
+            assert blocked_complete.structured_content["error_code"] == "use_set_working_complete"
+
+            updated = await call(client, "plan_12-update", **routing, target="plan",
+                                 plan_id=plan_id, **PLAN_HANDOFF)
+            assert updated["changed"]
 
             artifact = v1["artifact_dir"]
             report = root / artifact / "drawing.txt"
@@ -328,10 +334,20 @@ def test_plan_version_workflow(tmp_path, route):
             assert hist["plan"]["takeaways"] == PLAN_HANDOFF["takeaways"]
             assert hist["plan"]["feedback"] == "Refine west jamb"
 
-            versions = await call(client, "plan_08-list", **routing, request={
-                "target": "version", "plan_id": plan_id,
-            })
+            versions = await call(client, "plan_08-list", **routing, target="version", plan_id=plan_id)
             assert [item["version_no"] for item in versions["versions"]] == [1, 2]
+
+            done = await call(
+                client,
+                "plan_03-set_working",
+                **routing,
+                plan_id=plan_id,
+                mode="complete",
+                completed_summary="Integration review completed",
+                cleanup_confirmed=True,
+                cleanup_note="Integration test cleanup verified",
+            )
+            assert done["plan_status"] == "completed" and done["working"] is False
 
     asyncio.run(run())
 
@@ -399,9 +415,8 @@ def test_script_output_and_version_fencing(tmp_path, route, case):
             assert directory.exists()
 
             if case == "completed_writable":
-                await call(client, "plan_12-update", **routing, request={
-                    "target": "plan", "plan_id": plan_id, "status": "completed",
-                })
+                await call(client, "plan_03-set_working", **routing, plan_id=plan_id,
+                           mode="complete", completed_summary="Completed", cleanup_confirmed=True)
                 await probe(client, routing, directory, "after-complete", allowed=True)
                 return
 

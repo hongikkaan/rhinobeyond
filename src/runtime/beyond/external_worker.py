@@ -52,7 +52,7 @@ def main() -> int:
     import mcp_server as entry
 
     return entry.main(["--session", args.session, "--token", token, "--port", str(args.port),
-                       "--expected-version", catalog["packages"]["almond-mcp"]],
+                       "--expected-version", catalog["packages"]["rhinobeyond"]],
                       validate_binding=validate_external_binding,
                       configure=partial(configure_external_worker, catalog=catalog))
 

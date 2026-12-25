@@ -51,17 +51,16 @@ $roster
 '@ | Set-Content -LiteralPath $wrapper -Encoding UTF8
 
     $parameters = @{
-        Port=5501; AlmondVersion='0.7.0rc2'; RhinoPid=12345; WorkDir=$probeDirectory
-        SessionPath=(Join-Path $probeDirectory 'ready.json'); SessionToken='fixture-token'; CodexPath=$wrapper
+        WorkDir=$probeDirectory; CodexPath=$wrapper
     }
     foreach ($terminal in @($true, $false)) {
         $roster = (& $launcher @parameters -RhinoTerminal:$terminal -CheckOnly 6>$null) -join "`n" |
             ConvertFrom-Json
         $enabled = @($roster | Where-Object enabled)
         $inherited = @($roster | Where-Object name -eq $probeMcp)
-        if ($enabled.Count -ne 1 -or $enabled[0].name -ne 'rhino_session' -or
+        if ($enabled.Count -ne 1 -or $enabled[0].name -ne 'rhinobeyond' -or
             $inherited.Count -ne 1 -or $inherited[0].enabled) {
-            throw 'The resolved roster did not enable only rhino_session and disable the inherited fixture.'
+            throw 'The resolved roster did not enable only rhinobeyond and disable the inherited fixture.'
         }
         $features = Get-Content -LiteralPath $probeFeatures -Encoding UTF8
         $state = if ($terminal) { 'false' } else { 'true' }

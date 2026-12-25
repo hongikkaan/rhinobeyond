@@ -37,7 +37,8 @@ public sealed class TerminalPanel : Panel
         var html = Resource("terminal.html")
             .Replace("/* XTERM_CSS */", Resource("xterm.css"))
             .Replace("/* XTERM_JS */", Resource("xterm.js"))
-            .Replace("/* FIT_JS */", Resource("addon-fit.js"));
+            .Replace("/* FIT_JS */", Resource("addon-fit.js"))
+            .Replace("/* IMAGE_JS */", Resource("addon-image.js"));
         web.LoadHtml(html);
         timer.Start();
     }

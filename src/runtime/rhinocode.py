@@ -309,18 +309,31 @@ def find_binary(explicit=None) -> Path:
 def discover_instances(binary=None) -> list[dict]:
     executable = find_binary(binary)
     flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
-    result = subprocess.run([str(executable), "list", "--json"], shell=False,
-                            stdin=subprocess.DEVNULL, capture_output=True, timeout=10,
-                            creationflags=flags)
-    if result.returncode:
-        raise RuntimeError("RhinoCode discovery failed: " +
-                           _decode_text(result.stderr)[:2000])
-    if len(result.stdout) > 1024 * 1024:
-        raise ValueError("RhinoCode discovery exceeded its output limit.")
-    instances = json.loads(_decode_text(result.stdout))
-    if not isinstance(instances, list) or any(not isinstance(item, dict) for item in instances):
-        raise ValueError("RhinoCode returned an invalid instance list.")
-    return instances
+    last_error: Exception | None = None
+    for attempt in range(3):
+        result = subprocess.run([str(executable), "list", "--json"], shell=False,
+                                stdin=subprocess.DEVNULL, capture_output=True, timeout=10,
+                                creationflags=flags)
+        if result.returncode:
+            raise RuntimeError("RhinoCode discovery failed: " +
+                               _decode_text(result.stderr)[:2000])
+        if len(result.stdout) > 1024 * 1024:
+            raise ValueError("RhinoCode discovery exceeded its output limit.")
+        raw_stdout = _decode_text(result.stdout).strip()
+        if not raw_stdout:
+            last_error = RuntimeError("RhinoCode discovery returned empty output instead of JSON.")
+        else:
+            try:
+                instances = json.loads(raw_stdout)
+            except json.JSONDecodeError as exc:
+                last_error = RuntimeError(f"RhinoCode discovery returned invalid JSON: {exc}")
+            else:
+                if not isinstance(instances, list) or any(not isinstance(item, dict) for item in instances):
+                    raise ValueError("RhinoCode returned an invalid instance list.")
+                return instances
+        if attempt < 2:
+            time.sleep(0.4 * (attempt + 1))
+    raise last_error or RuntimeError("RhinoCode discovery failed after retries.")
 
 
 def select_instance(binding: dict, instances: list[dict]) -> dict:

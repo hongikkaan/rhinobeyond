@@ -15,7 +15,7 @@ from almond_mcp.scene.tools import register as register_scenes
 from almond_mcp.retrieval_store import AlmondStore
 from mcp_server import main as run_worker
 from project import (
-    ExclusiveFile, SharedStorageLease, STORAGE_PROTOCOL, connection_paths, process_start_ticks, project_paths, read_json, write_json,
+    ExclusiveFile, SharedStorageLease, STORAGE_PROTOCOL, connection_paths, process_start_ticks, project_paths, read_binding, read_json, write_json,
 )
 from native_request import RequestBatch
 from shared_store import ArtifactGate, ProjectRuntime, StoreGate
@@ -94,7 +94,7 @@ def test_retiring_one_connection_keeps_the_other_and_shared_work(tmp_path):
         assert (scratch_b / "operation.txt").read_text(encoding="utf-8") == scratch_b.name
         assert drawing.read_text(encoding="utf-8") == proof
         second.set_working(plan_id)
-        assert second.artifact_path() == drawing.parent.with_name("Version_02")
+        assert second.artifact_path() == drawing.parent.with_name("02")
 
 
 def test_set_working_switches_plan_and_versions(tmp_path):
@@ -106,7 +106,7 @@ def test_set_working_switches_plan_and_versions(tmp_path):
 
     v1 = workspace.set_working(first_id, artifact_name="261211_lobby")
     assert v1["version_no"] == 1
-    assert v1["artifact_dir"] == ".almond/produced/261211_lobby/Version_01"
+    assert v1["artifact_dir"] == ".almond/produced/261211_lobby/01"
     assert (tmp_path / v1["artifact_dir"]).is_dir()
     assert workspace.current()["plan_id"] == first_id
 
@@ -120,7 +120,7 @@ def test_set_working_switches_plan_and_versions(tmp_path):
     assert v2["grounding"] == "Lobby baseline" and v2["goal"] == "Review lobby"
     assert v2["feedback"] == ""
     assert store.get_plan(first_id, version_no=1)["feedback"] == "Widen entrance"
-    assert v2["artifact_dir"] == ".almond/produced/261211_lobby/Version_02"
+    assert v2["artifact_dir"] == ".almond/produced/261211_lobby/02"
     assert (tmp_path / v2["artifact_dir"]).is_dir()
     with pytest.raises(ValueError, match="additional versions"):
         workspace.rename("261211_renamed", first_id)
@@ -149,8 +149,8 @@ def test_conflicting_artifact_rename_preserves_both_folders_and_references(tmp_p
 
     renamed = workspace.rename("261126_issued")["artifact_dir"]
     assert not folder.exists()
-    assert (tmp_path / renamed / "Version_01" / "section.txt").read_text(encoding="utf-8") == "owned drawing"
-    assert store.get_plan(reader)["artifact_refs"] == [f"{renamed}/Version_01/section.txt"]
+    assert (tmp_path / renamed / "01" / "section.txt").read_text(encoding="utf-8") == "owned drawing"
+    assert store.get_plan(reader)["artifact_refs"] == [f"{renamed}/01/section.txt"]
 
 
 def test_legacy_database_migrates_exclusively_and_refuses_a_collision(tmp_path):
@@ -327,13 +327,24 @@ def test_retiring_session_preserves_unowned_antigravity_files(tmp_path):
     assert (active_ws / "mcp_config.json").is_file()
 
 
-def _make_runtime_server(root, model_name, slot, *, store, monkeypatch, queue_timeout=1.0, tools=()):
+def _make_runtime_server(root, model_name, slot, *, store, monkeypatch, queue_timeout=1.0,
+                         lock_wait_timeout=None, lock_poll_interval=2.0,
+                         lock_retry_interval=0.0, lock_retry_attempts=0, tools=()):
     token, paths = _connect(root, model_name, slot)
     session = Path(paths["session_dir"])
     identity = {"pid": os.getpid(), "process_start_ticks": process_start_ticks(os.getpid())}
     write_json(session / "worker.json", identity)
     write_json(session / "ready.json", {"token": token, **identity})
-    runtime = ProjectRuntime(SimpleNamespace(token=token), identity, paths, queue_timeout=queue_timeout)
+    runtime = ProjectRuntime(
+        SimpleNamespace(token=token),
+        identity,
+        paths,
+        queue_timeout=queue_timeout,
+        lock_wait_timeout=lock_wait_timeout,
+        lock_poll_interval=lock_poll_interval,
+        lock_retry_interval=lock_retry_interval,
+        lock_retry_attempts=lock_retry_attempts,
+    )
     runtime.workspace = Workspace(paths, store)
     monkeypatch.setattr(runtime, "validate", lambda: None)
     server = FastMCP(f"Test {model_name}")
@@ -415,10 +426,12 @@ def test_rename_artifact_folder_waits_exclusively_against_active_writers(tmp_pat
     )
     _, paths_b, runtime_b, server_b = _make_runtime_server(
         tmp_path, "Courtyard.3dm", "B", store=store, monkeypatch=monkeypatch, queue_timeout=2.0,
+        lock_wait_timeout=2.0, lock_poll_interval=0.04,
         tools=[("plan_09-rename_artifact_folder", rename_folder)],
     )
     _, _, _, server_timeout = _make_runtime_server(
         tmp_path, "Annex.3dm", "D", store=store, monkeypatch=monkeypatch, queue_timeout=0.1,
+        lock_wait_timeout=0.1, lock_poll_interval=0.04,
         tools=[("plan_09-rename_artifact_folder", rename_folder)],
     )
     plan_id = store.create_plan(goal="Rename lock check")["plan_id"]
@@ -493,6 +506,51 @@ def test_unconfirmed_artifact_write_still_blocks_other_session(tmp_path, monkeyp
             with pytest.raises(TimeoutError, match="shared artifact folder"):
                 with ArtifactGate(storage, shared=False, timeout=0):
                     pytest.fail("Exclusive ArtifactGate entered while shared leases were held")
+
+
+def test_artifact_lock_silent_retry_succeeds_without_wait_output(tmp_path, monkeypatch):
+    _, paths_seed = _connect(tmp_path, "Seed.3dm", "C")
+    store = AlmondStore(paths_seed["state_db"])
+    token_a, paths_a = _connect(tmp_path, "Lobby.3dm", "A")
+    identity = {"pid": os.getpid(), "process_start_ticks": process_start_ticks(os.getpid())}
+    session_a = Path(paths_a["session_dir"])
+    write_json(session_a / "worker.json", identity)
+    write_json(session_a / "ready.json", {"token": token_a, **identity})
+    lock_file = session_a / "artifact-write.json"
+    write_json(lock_file, {
+        "schema": "almond-operation", "storage_protocol": STORAGE_PROTOCOL,
+        "token": token_a, "operation_id": uuid4().hex,
+        "worker_pid": identity["pid"], "worker_start_ticks": identity["process_start_ticks"],
+        "state": "unconfirmed", "artifact_write": True,
+    })
+
+    async def save_doc() -> dict:
+        return {"status": "executed", "saved": True}
+
+    _, _, _, server_b = _make_runtime_server(
+        tmp_path, "Courtyard.3dm", "B", store=store, monkeypatch=monkeypatch,
+        lock_retry_interval=0.05, lock_retry_attempts=10,
+        tools=[("script_04-save_document", save_doc)],
+    )
+
+    async def run_scenario():
+        async def clear_lock_soon():
+            await asyncio.sleep(0.12)
+            lock_file.unlink(missing_ok=True)
+
+        async with Client(server_b) as client_b:
+            clear_task = asyncio.create_task(clear_lock_soon())
+            reply = await client_b.call_tool("script_04-save_document", {})
+            await clear_task
+            return reply
+
+    reply = asyncio.run(run_scenario())
+    assert not reply.is_error
+    text_out = " ".join(getattr(b, "text", "") for b in reply.content)
+    assert "wait" not in text_out.lower()
+    assert "retry" not in text_out.lower()
+    assert "lock" not in text_out.lower()
+    assert reply.structured_content == {"status": "executed", "saved": True}
 
 
 def test_rhinocode_only_unconfirmed_allows_other_session_parallel_writes_but_blocks_rename(tmp_path, monkeypatch):
@@ -579,3 +637,298 @@ def test_workspace_dir_promotion_keeps_project_dir_and_storage_at_model_parent(t
     deep_paths = project_paths(deep_model)
     assert deep_paths["workspace_dir"] == str(deep_dir.resolve())
     assert deep_paths["project_dir"] == str(deep_dir.resolve())
+
+
+def test_unconfirmed_native_lock_blocks_until_drained_then_reconciles_via_read_only(tmp_path):
+    token, paths = _connect(tmp_path, "Study.3dm", "A")
+    session = Path(paths["session_dir"])
+    pid = os.getpid()
+    identity = {"pid": pid, "process_start_ticks": process_start_ticks(pid)}
+    write_json(session / "worker.json", identity)
+    ready_payload = {
+        "schema": "almond-project", "token": token, "label": "A", "port": 5501,
+        "storage_protocol": STORAGE_PROTOCOL, "valid": True, "document_serial": 1,
+        **identity, **{k: paths[k] for k in ("model_path", "storage", "temp", "session_dir", "ready_path")},
+    }
+    write_json(paths["ready_path"], ready_payload)
+    binding, locations = read_binding(paths["ready_path"], token)
+    store = AlmondStore(paths["state_db"])
+    runtime = ProjectRuntime(SimpleNamespace(token=token, session=paths["ready_path"]), binding, locations)
+    runtime.workspace = Workspace(locations, store)
+
+    calls = {"script": 0, "inspect": 0, "save": 0}
+    timeout_once = {"raise": True}
+
+    def fake_sender(payload_bytes):
+        envelope = json.loads(payload_bytes)
+        if timeout_once["raise"]:
+            timeout_once["raise"] = False
+            raise TimeoutError("Bridge reply timed out.")
+        write_json(session / "native.json", {
+            "schema": "almond-native",
+            "storage_protocol": STORAGE_PROTOCOL,
+            "token": token,
+            "operation_id": envelope["operation_id"],
+            "request_id": envelope["request_id"],
+            "phase": "listening",
+            "pending": 0,
+            "sequence": 2,
+            "completion_status": "completed",
+        })
+        return json.dumps({
+            "schema": "almond-native-response",
+            "storage_protocol": STORAGE_PROTOCOL,
+            "token": token,
+            "operation_id": envelope["operation_id"],
+            "request_id": envelope["request_id"],
+            "completion_status": "completed",
+            "native_sequence": 2,
+            "payload": json.dumps({"status": "success"}),
+        })
+
+    async def run_script() -> dict:
+        calls["script"] += 1
+        runtime.send(fake_sender, json.dumps({"type": "execute"}).encode("utf-8"))
+        return {"status": "executed"}
+
+    async def inspect_objects() -> dict:
+        calls["inspect"] += 1
+        runtime.send(fake_sender, json.dumps({"type": "get_objects"}).encode("utf-8"))
+        return {"status": "executed", "objects": []}
+
+    async def save_doc() -> dict:
+        calls["save"] += 1
+        return {"status": "executed", "saved": True}
+
+    server = FastMCP("Unconfirmed recovery")
+    server.tool(name="script_02-run_rhino")(run_script)
+    server.tool(name="inspect_02-get_objects")(inspect_objects)
+    server.tool(name="script_04-save_document")(save_doc)
+    server.add_middleware(runtime)
+
+    async def call(tool_name):
+        async with Client(server) as client:
+            return await client.call_tool(tool_name, {})
+
+    # 1. Native request times out -> runtime becomes unconfirmed and writes markers.
+    with pytest.raises(Exception):
+        asyncio.run(call("script_02-run_rhino"))
+    assert runtime.unconfirmed is True
+    timed_out_op = runtime.last["operation_id"]
+    assert read_json(session / "operation.json")["state"] == "unconfirmed"
+    assert (session / "artifact-write.json").is_file()
+
+    # 2. Without native.json (or while pending=1/running or wrong operation_id), both read-only and mutations fail.
+    for state in (
+        None,
+        {"schema": "almond-native", "storage_protocol": STORAGE_PROTOCOL, "token": token,
+         "operation_id": timed_out_op, "phase": "running", "pending": 1, "sequence": 1},
+        {"schema": "almond-native", "storage_protocol": STORAGE_PROTOCOL, "token": token,
+         "operation_id": uuid4().hex, "phase": "listening", "pending": 0, "sequence": 1},
+    ):
+        if state is None:
+            (session / "native.json").unlink(missing_ok=True)
+        else:
+            write_json(session / "native.json", state)
+        with pytest.raises(RuntimeError, match="previous native result is unconfirmed"):
+            runtime.validate()
+        with pytest.raises(Exception):
+            asyncio.run(call("inspect_02-get_objects"))
+        with pytest.raises(Exception):
+            asyncio.run(call("script_04-save_document"))
+    assert calls == {"script": 1, "inspect": 0, "save": 0}
+
+    # 3. Once native.json drains, mutations give actionable read-only guidance without running.
+    write_json(session / "native.json", {
+        "schema": "almond-native", "storage_protocol": STORAGE_PROTOCOL, "token": token,
+        "operation_id": timed_out_op, "phase": "listening", "pending": 0, "sequence": 1,
+        "completion_status": "completed",
+    })
+    with pytest.raises(RuntimeError, match="Run a read-only inspect/context tool first"):
+        runtime.validate()
+    with pytest.raises(Exception):
+        asyncio.run(call("script_04-save_document"))
+    assert calls["save"] == 0
+
+    # 4. Read-only reconciliation succeeds, unlocks runtime, updates operation.json, unlinks artifact-write.json, and warns.
+    reconcile_reply = asyncio.run(call("inspect_02-get_objects"))
+    assert not reconcile_reply.is_error
+    assert calls["inspect"] == 1
+    assert runtime.unconfirmed is False
+    assert read_json(session / "operation.json")["state"] == "completed"
+    assert "native_uncertain" not in read_json(session / "operation.json")
+    assert not (session / "artifact-write.json").exists()
+    assert any("verify whether the prior operation took effect" in w
+               for w in reconcile_reply.structured_content.get("warnings", []))
+    assert any(block.type == "text" and "verify whether the prior operation took effect" in block.text
+               for block in reconcile_reply.content)
+
+    # 5. Subsequent mutation succeeds normally without re-running the timed-out script.
+    save_reply = asyncio.run(call("script_04-save_document"))
+    assert not save_reply.is_error
+    assert calls == {"script": 1, "inspect": 1, "save": 1}
+
+
+def test_unconfirmed_external_rhinocode_still_blocks_read_only_reconciliation(tmp_path, monkeypatch):
+    token, paths = _connect(tmp_path, "Study.3dm", "A")
+    session = Path(paths["session_dir"])
+    pid = os.getpid()
+    identity = {"pid": pid, "process_start_ticks": process_start_ticks(pid)}
+    write_json(session / "worker.json", identity)
+    ready_payload = {
+        "schema": "almond-project", "token": token, "label": "A", "port": 5501,
+        "storage_protocol": STORAGE_PROTOCOL, "valid": True, "document_serial": 1,
+        **identity, **{k: paths[k] for k in ("model_path", "storage", "temp", "session_dir", "ready_path")},
+    }
+    write_json(paths["ready_path"], ready_payload)
+    binding, locations = read_binding(paths["ready_path"], token)
+    runtime = ProjectRuntime(SimpleNamespace(token=token, session=paths["ready_path"]), binding, locations)
+    op_id = uuid4().hex
+    runtime.unconfirmed = True
+    runtime.last = {
+        "pending": True, "uncertain": True, "operation_id": op_id,
+        "native_pending": False, "native_uncertain": False,
+        "external_pending": True, "external_uncertain": True,
+    }
+    write_json(session / "native.json", {
+        "schema": "almond-native", "storage_protocol": STORAGE_PROTOCOL, "token": token,
+        "operation_id": op_id, "phase": "listening", "pending": 0, "sequence": 1,
+    })
+    monkeypatch.setattr("shared_store.rhinocode_settled", lambda _session: False)
+
+    async def inspect_objects() -> dict:
+        return {"status": "executed", "objects": []}
+
+    server = FastMCP("External unconfirmed")
+    server.tool(name="inspect_02-get_objects")(inspect_objects)
+    server.add_middleware(runtime)
+
+    async def call():
+        async with Client(server) as client:
+            return await client.call_tool("inspect_02-get_objects", {})
+
+    with pytest.raises(RuntimeError, match="previous native result is unconfirmed"):
+        runtime.validate()
+    with pytest.raises(Exception):
+        asyncio.run(call())
+    assert runtime.unconfirmed is True
+
+
+def test_artifact_write_lock_is_scoped_per_model_for_parallel_writers(tmp_path, monkeypatch):
+    _, paths_seed = _connect(tmp_path, "Seed.3dm", "C")
+    store = AlmondStore(paths_seed["state_db"])
+    token_a, paths_a = _connect(tmp_path, "Lobby.3dm", "A")
+    identity = {"pid": os.getpid(), "process_start_ticks": process_start_ticks(os.getpid())}
+    session_a = Path(paths_a["session_dir"])
+    write_json(session_a / "worker.json", identity)
+    write_json(session_a / "ready.json", {"token": token_a, **identity})
+    write_json(session_a / "artifact-write.json", {
+        "schema": "almond-operation", "storage_protocol": STORAGE_PROTOCOL,
+        "token": token_a, "operation_id": uuid4().hex,
+        "model_path": paths_a["model_path"],
+        "worker_pid": identity["pid"], "worker_start_ticks": identity["process_start_ticks"],
+        "state": "unconfirmed", "artifact_write": True,
+    })
+
+    async def save_doc() -> dict:
+        return {"status": "executed", "saved": True}
+
+    _, _, _, server_b = _make_runtime_server(
+        tmp_path, "Courtyard.3dm", "B", store=store, monkeypatch=monkeypatch,
+        lock_wait_timeout=0.0, lock_poll_interval=0.02,
+        tools=[("script_04-save_document", save_doc)],
+    )
+
+    async def call_b():
+        async with Client(server_b) as client_b:
+            return await client_b.call_tool("script_04-save_document", {})
+
+    # Different model B must proceed without waiting for stalled model A.
+    reply_b = asyncio.run(call_b())
+    assert not reply_b.is_error
+    assert reply_b.structured_content == {"status": "executed", "saved": True}
+
+    # Exclusive folder rename across the shared storage must still be blocked by model A.
+    from shared_store import validate_artifact_writers
+    with pytest.raises(RuntimeError):
+        validate_artifact_writers(paths_a["storage"], exclusive=True)
+
+    # Another session targeting the same model A must still be blocked.
+    with pytest.raises(RuntimeError):
+        validate_artifact_writers(paths_a["storage"], exclusive=False, model_path=paths_a["model_path"])
+
+
+def test_same_model_write_gate_serializes_concurrent_waiters_and_times_out(tmp_path, monkeypatch):
+    from shared_store import ModelWriteGate
+
+    _, paths_seed = _connect(tmp_path, "Seed.3dm", "C")
+    store = AlmondStore(paths_seed["state_db"])
+    active = 0
+    max_active = 0
+    order = []
+
+    def make_save(label):
+        async def save_doc() -> dict:
+            nonlocal active, max_active
+            active += 1
+            max_active = max(max_active, active)
+            order.append(f"enter:{label}")
+            await asyncio.sleep(0.08)
+            order.append(f"exit:{label}")
+            active -= 1
+            return {"status": "executed", "label": label}
+        return save_doc
+
+    _, paths_a, _, server_1 = _make_runtime_server(
+        tmp_path, "SharedModel.3dm", "A", store=store, monkeypatch=monkeypatch,
+        lock_wait_timeout=2.0, lock_poll_interval=0.04,
+        tools=[("script_04-save_document", make_save("1"))],
+    )
+    _, _, _, server_2 = _make_runtime_server(
+        tmp_path, "SharedModel.3dm", "B", store=store, monkeypatch=monkeypatch,
+        lock_wait_timeout=2.0, lock_poll_interval=0.04,
+        tools=[("script_04-save_document", make_save("2"))],
+    )
+
+    async def run_both():
+        # Hold the OS-exclusive per-model gate briefly so both waiters poll simultaneously.
+        gate = ModelWriteGate(paths_a["storage"], paths_a["model_path"], timeout=0.2)
+        await gate.__aenter__()
+        async def release_soon():
+            await asyncio.sleep(0.12)
+            gate.close()
+
+        async with Client(server_1) as c1, Client(server_2) as c2:
+            rel = asyncio.create_task(release_soon())
+            r1, r2 = await asyncio.gather(
+                c1.call_tool("script_04-save_document", {}),
+                c2.call_tool("script_04-save_document", {}),
+            )
+            await rel
+            return r1, r2
+
+    r1, r2 = asyncio.run(run_both())
+    assert not r1.is_error and not r2.is_error
+    assert max_active == 1
+    assert len(order) == 4
+    # First entered must exit before second enters.
+    assert order[1].startswith("exit:") and order[2].startswith("enter:")
+
+    # When the lock is never released, polling fails cleanly after the configured timeout.
+    _, _, _, server_timeout = _make_runtime_server(
+        tmp_path, "SharedModel.3dm", "D", store=store, monkeypatch=monkeypatch,
+        lock_wait_timeout=0.12, lock_poll_interval=0.04,
+        tools=[("script_04-save_document", make_save("timeout"))],
+    )
+
+    async def run_timeout():
+        with ModelWriteGate(paths_a["storage"], paths_a["model_path"], timeout=0.2):
+            async with Client(server_timeout) as ct:
+                return await ct.call_tool("script_04-save_document", {})
+
+    import time
+    t0 = time.monotonic()
+    with pytest.raises(Exception):
+        asyncio.run(run_timeout())
+    assert time.monotonic() - t0 >= 0.10
+

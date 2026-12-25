@@ -11,9 +11,11 @@ from __future__ import annotations
 import asyncio
 from contextlib import AsyncExitStack
 from contextvars import ContextVar
+import hashlib
 import json
 import os
 from pathlib import Path
+import random
 import tempfile
 import time
 import uuid
@@ -21,7 +23,6 @@ from types import MappingProxyType
 from almond_mcp.plan.output import PLAN_HANDOFF_FIELDS
 from almond_mcp.managed_paths import ASSET_LIBRARY_PATHS, VERBATIM_FIELDS, project_path, relative_output
 from almond_mcp.tool_response import error_payload, transform_response, wrapped_json_error
-from almond_mcp.public_names import internal_tool_name
 from storage_cleanup import (
     DUPLICATE_MARKER, duplicate_removal_settled, plain_descendant, process_identity_alive, remove_owned_tree, rhinocode_settled,
 )
@@ -29,6 +30,7 @@ from storage_cleanup import (
 import anyio
 from fastmcp.server.middleware import Middleware
 from fastmcp.tools import ToolResult
+from mcp.types import TextContent
 
 
 from project import (FileLease, LOCK_WAIT_SECONDS, STORAGE_PROTOCOL, serial_gate, read_binding,
@@ -50,6 +52,49 @@ WORKSPACE_NATIVE_TOOLS = frozenset({"execute_rhino_script",
     "get_defined_viewcapture", "get_current_viewcapture", "capture_rhino_inspection",
     "resolve_object_intersection", "export_layouts_pdf"})
 BINDING_TOOLS = frozenset({"worker_state", "get_rhino_execution"})
+READ_ONLY_RECONCILIATION_TOOLS = frozenset({
+    "analyze_block_reculviely",
+    "get_objects",
+    "get_rhino_context",
+    "project_info",
+    "get_policy",
+    "get_planning",
+    "list_planning",
+    "list_design_scenes",
+    "get_design_scene",
+    "list_ontological_holons",
+    "get_ontological_holon",
+    "get_scene_objects",
+    "get_defined_viewcapture",
+    "get_current_viewcapture",
+    "get_object_intersections",
+    "list_materials",
+    "list_design_codes",
+    "zoom_captured_image",
+    "search_drawing_assets",
+    "get_drawing_asset",
+    "list_diagram_assets",
+    "search_diagram_assets",
+    "get_diagram_asset",
+    "list_drawing_recipes",
+    "get_drawing_recipe",
+    "list_library",
+    "get_logic_by_id",
+    "list_capsules",
+    "get_construction_guidance",
+    "get_typology_narrative",
+    "search_detail_sources",
+    "worker_state",
+    "get_rhino_execution",
+})
+_NATIVE_DRAINED_READ_ONLY_MESSAGE = (
+    "The previous native call timed out but Rhino has finished processing. "
+    "Run a read-only inspect/context tool first to verify the document state before making new edits."
+)
+_RECONCILIATION_WARNING = (
+    "Previous native call timed out and later finished in Rhino; "
+    "verify whether the prior operation took effect before issuing new edits."
+)
 FILE_TOOLS = frozenset({"execute_rhino_script", "save_rhino_document", "execute_project_python", "export_structural_report",
     "rename_artifact_folder", "set_working",
     "capture_rhino_inspection", "export_layouts_pdf"})
@@ -131,7 +176,26 @@ class ArtifactGate(StoreGate):
         )
 
 
-def validate_artifact_writers(storage: str | Path, *, exclusive: bool = False) -> None:
+class ModelWriteGate(StoreGate):
+    """Exclusive OS lease scoped to one .3dm model path.
+
+    When multiple sessions poll simultaneously after a lock releases, the OS
+    kernel atomically grants this exclusive lease to exactly one waiter; the
+    others back off and re-poll until the 5-minute deadline expires.
+    """
+    def __init__(self, storage: str | Path, model_path: str | Path, *, timeout: float = 0.2):
+        digest = hashlib.sha256(_model_key(str(model_path)).encode("utf-8")).hexdigest()[:16]
+        super().__init__(
+            storage,
+            timeout=timeout,
+            shared=False,
+            lock_name=f"model-write-{digest}.lock",
+            timeout_message="Another connection is currently writing artifacts for this model. No operation was started.",
+        )
+
+
+def validate_artifact_writers(storage: str | Path, *, exclusive: bool = False,
+                              model_path: str | Path | None = None) -> None:
     """Call under artifacts.lock; persist exclusion even after a worker exits.
 
     A timed-out transport can deliver a delayed native frame. An idle receipt
@@ -158,6 +222,10 @@ def validate_artifact_writers(storage: str | Path, *, exclusive: bool = False) -
             raise
         if not operation.get("artifact_write") or operation.get("state") == "completed":
             continue
+        if not exclusive and model_path is not None:
+            op_model = operation.get("model_path")
+            if isinstance(op_model, str) and op_model.strip() and _model_key(op_model) != _model_key(str(model_path)):
+                continue
         session = path.parent
 
         def snapshot(name):
@@ -260,7 +328,7 @@ def output_arguments(name: str, arguments: dict, operation_dir: Path, *, relativ
 
 
 def public_result(result, name):
-    if name == "project_info" or not os.environ.get("ALMOND_PROJECT_ROOT"):
+    if name in {"project_info", "attach_worksession_references"} or not os.environ.get("ALMOND_PROJECT_ROOT"):
         return result
 
     verbatim = VERBATIM_FIELDS.get(name, ())
@@ -277,15 +345,54 @@ def public_result(result, name):
                               transform_response(text, convert, text_transform=relative_output))
 
 
+def _attach_reconciliation_warning(result):
+    if not isinstance(result, ToolResult):
+        return result
+    content = [*list(result.content or ()), TextContent(type="text", text=_RECONCILIATION_WARNING)]
+    structured = result.structured_content
+    if isinstance(structured, dict):
+        existing = structured.get("warnings")
+        if isinstance(existing, list):
+            warnings = [*existing, _RECONCILIATION_WARNING]
+        elif existing is None:
+            warnings = [_RECONCILIATION_WARNING]
+        else:
+            warnings = [existing, _RECONCILIATION_WARNING]
+        structured = {**structured, "warnings": warnings}
+    return result.model_copy(update={"content": content, "structured_content": structured})
+
+
 class ProjectRuntime(Middleware):
     """Own one logical operation at a time for this immutable connection generation."""
     def __init__(self, args, binding: dict, locations: dict, *, check_owner=True,
-                 queue_timeout: float = LOCK_WAIT_SECONDS):
+                 queue_timeout: float = LOCK_WAIT_SECONDS,
+                 lock_wait_timeout: float | None = None,
+                 lock_poll_interval: float = 2.0,
+                 lock_retry_interval: float | None = None,
+                 lock_retry_attempts: int | None = None):
         self.args = args
         self.binding = dict(binding)
         self.locations = dict(locations)
         self.check_owner = check_owner
         self.queue_timeout = queue_timeout
+        if lock_wait_timeout is not None:
+            self.lock_wait_timeout = max(0.0, float(lock_wait_timeout))
+            self.lock_poll_interval = max(0.01, float(lock_poll_interval))
+        elif lock_retry_attempts is not None or lock_retry_interval is not None:
+            # Backward-compatible override for explicit caller/unit-test budgets.
+            eff_attempts = 10 if lock_retry_attempts is None else max(0, int(lock_retry_attempts))
+            eff_interval = 30.0 if lock_retry_interval is None else max(0.0, float(lock_retry_interval))
+            self.lock_wait_timeout = eff_attempts * eff_interval
+            self.lock_poll_interval = eff_interval if eff_interval > 0 else 0.01
+        else:
+            # Default: poll every 2s (+jitter) with OS mutual exclusion up to 5 minutes (300s).
+            self.lock_wait_timeout = 300.0
+            self.lock_poll_interval = max(0.01, float(lock_poll_interval))
+        self.lock_retry_interval = self.lock_poll_interval
+        self.lock_retry_attempts = (
+            max(0, int(lock_retry_attempts)) if lock_retry_attempts is not None
+            else int(self.lock_wait_timeout / self.lock_poll_interval)
+        )
         self.batch = None
         self.scope = ContextVar("almond_operation_" + args.token, default=None)
         self.work_scope = ContextVar("almond_workspace_" + args.token, default=None)
@@ -392,13 +499,108 @@ class ProjectRuntime(Middleware):
                 "external_pending", "external_uncertain")}
         return result
 
-    def validate(self):
+    def _check_binding_owner(self):
         current, _ = read_binding(self.args.session, self.args.token)
         if current != self.binding:
             raise RuntimeError('This connection changed. Reconnect before another operation.')
         if self.check_owner:
             verify_process(current)
+
+    def _native_drained(self) -> bool:
+        session_dir = Path(self.locations["session_dir"])
+        try:
+            native = read_json(session_dir / "native.json")
+        except (OSError, ValueError, TypeError):
+            return False
+        if (not isinstance(native, dict)
+                or native.get("schema") != "almond-native"
+                or native.get("storage_protocol") != STORAGE_PROTOCOL
+                or native.get("token") != self.args.token
+                or type(native.get("pending")) is not int
+                or native["pending"] != 0):
+            return False
+        phase = native.get("phase")
+        if phase not in {"listening", "stopped", "faulted"}:
+            return False
+        if phase in {"stopped", "faulted"}:
+            return True
+        last_state = self.last
+        op_id = last_state.get("operation_id")
+        transport = last_state.get("transport") or (self.batch.snapshot() if self.batch is not None else {})
+        requests = transport.get("requests") or ()
+        last_sequence = max(
+            transport.get("native_sequence") or 0,
+            (last_state.get("native") or {}).get("sequence") or 0,
+        )
+        sequence = native.get("sequence")
+        if type(sequence) is not int or sequence < last_sequence:
+            return False
+        if requests and (sequence <= 0 or not op_id or native.get("operation_id") != op_id):
+            return False
+        return True
+
+    def _external_settled(self) -> bool:
+        state = self.completion()
+        if state.get("external_pending"):
+            return False
+        session_dir = Path(self.locations["session_dir"])
+        if state.get("external_uncertain") and not rhinocode_settled(session_dir):
+            return False
+        try:
+            operation = read_json(session_dir / "operation.json")
+        except (OSError, ValueError):
+            operation = None
+        if (isinstance(operation, dict)
+                and operation.get("token") == self.args.token
+                and operation.get("operation_id") == state.get("operation_id")
+                and operation.get("external_uncertain") is True
+                and not rhinocode_settled(session_dir)):
+            return False
+        return True
+
+    def _is_solely_external_unconfirmed(self) -> bool:
+        state = self.completion()
+        return (state.get("native_uncertain") is False
+                and bool(state.get("external_uncertain") or state.get("external_pending")))
+
+    def _try_reconcile_native_drain(self) -> bool:
+        if not self.unconfirmed or self._is_solely_external_unconfirmed():
+            return False
+        if not self._native_drained() or not self._external_settled():
+            return False
+        session_dir = Path(self.locations["session_dir"])
+        operation_path = session_dir / "operation.json"
+        try:
+            operation = read_json(operation_path)
+        except (OSError, ValueError):
+            operation = None
+        op_id = self.last.get("operation_id")
+        if (isinstance(operation, dict)
+                and operation.get("token") == self.args.token
+                and (not op_id or operation.get("operation_id") == op_id)):
+            operation["state"] = "completed"
+            operation.pop("native_uncertain", None)
+            operation.pop("external_uncertain", None)
+            write_json(operation_path, operation)
+            if operation.get("artifact_write"):
+                operation_path.with_name("artifact-write.json").unlink(missing_ok=True)
+        self.unconfirmed = False
+        self.last = {
+            **self.last,
+            "pending": False,
+            "uncertain": False,
+            "native_pending": False,
+            "native_uncertain": False,
+            "external_pending": False,
+            "external_uncertain": False,
+        }
+        return True
+
+    def validate(self):
+        self._check_binding_owner()
         if self.unconfirmed:
+            if not self._is_solely_external_unconfirmed() and self._native_drained() and self._external_settled():
+                raise RuntimeError(_NATIVE_DRAINED_READ_ONLY_MESSAGE)
             raise RuntimeError('The previous native result is unconfirmed. Disconnect and inspect that Rhino before reconnecting.')
 
     def send(self, sender, payload_bytes: bytes, *positional, **keywords) -> str:
@@ -563,15 +765,21 @@ class ProjectRuntime(Middleware):
             write_json(operation_path.with_name("artifact-write.json"), operation)
 
     async def on_call_tool(self, context, call_next):
+        from almond_mcp.public_names import internal_tool_name
+
         name = internal_tool_name(context.message.name)
         if name == "get_rhino_execution":
             async with serial_gate(self.serial, self.queue_timeout):
                 return await call_next(context)
         if name in BINDING_TOOLS:
             return await call_next(context)
+        reconciled = False
         async with AsyncExitStack() as admission:
             try:
                 await admission.enter_async_context(serial_gate(self.serial, self.queue_timeout))
+                if self.unconfirmed and name in READ_ONLY_RECONCILIATION_TOOLS:
+                    self._check_binding_owner()
+                    reconciled = self._try_reconcile_native_drain()
                 self.validate()
                 await anyio.lowlevel.checkpoint()
                 if name == "add_scene_objects":
@@ -597,28 +805,70 @@ class ProjectRuntime(Middleware):
                 name == "rename_artifact_folder"
                 or (Path(self.locations["storage"]) / "workspace-rename.json").exists()
             )
+            use_model_gate = bool(artifact_write and not exclusive_artifacts)
+            gate_acquire_timeout = min(0.2, max(0.02, self.lock_poll_interval))
             artifact_gate = ArtifactGate(
                 self.locations["storage"],
                 shared=not exclusive_artifacts,
-                timeout=self.queue_timeout,
+                timeout=gate_acquire_timeout,
             )
+            model_gate = ModelWriteGate(
+                self.locations["storage"],
+                self.locations["model_path"],
+                timeout=gate_acquire_timeout,
+            ) if use_model_gate else None
             save_error = ""
             try:
                 if artifact_write or exclusive_artifacts:
-                    try:
-                        await artifact_gate.__aenter__()
-                        validate_artifact_writers(self.locations["storage"], exclusive=exclusive_artifacts)
-                    except (OSError, RuntimeError, TimeoutError) as exc:
-                        artifact_gate.close()
-                        if not capture_file_write(name, context.message.arguments or {}):
-                            raise
-                        # File persistence is optional to a successful image observation.
-                        # Leave unsafe artifact ownership untouched and return the PNG.
-                        save_error = str(exc)
-                        artifact_write = False
-                return await self._owned_call(context, call_next, name, artifact_write, save_error)
+                    start_time = time.monotonic()
+                    deadline = start_time + self.lock_wait_timeout
+                    while True:
+                        try:
+                            await artifact_gate.__aenter__()
+                            if model_gate is not None:
+                                await model_gate.__aenter__()
+                            validate_artifact_writers(
+                                self.locations["storage"],
+                                exclusive=exclusive_artifacts,
+                                model_path=self.locations["model_path"],
+                            )
+                            break
+                        except (OSError, RuntimeError, TimeoutError) as exc:
+                            if model_gate is not None:
+                                model_gate.close()
+                            artifact_gate.close()
+                            remaining = deadline - time.monotonic()
+                            if remaining > 0 and self._is_retryable_artifact_lock(exc):
+                                jitter = random.uniform(0.05, 0.25) if self.lock_poll_interval >= 0.5 else 0.0
+                                await asyncio.sleep(min(remaining, self.lock_poll_interval + jitter))
+                                continue
+                            elapsed = time.monotonic() - start_time
+                            if self._is_retryable_artifact_lock(exc) and self.lock_wait_timeout > 0:
+                                exc = type(exc)(f"{exc} (waited {elapsed:.1f}s)")
+                            if not capture_file_write(name, context.message.arguments or {}):
+                                raise
+                            # File persistence is optional to a successful image observation.
+                            # Leave unsafe artifact ownership untouched and return the PNG.
+                            save_error = str(exc)
+                            artifact_write = False
+                            break
+                return await self._owned_call(context, call_next, name, artifact_write, save_error,
+                                              reconciled=reconciled)
             finally:
+                if model_gate is not None:
+                    model_gate.close()
                 artifact_gate.close()
+
+    @staticmethod
+    def _is_retryable_artifact_lock(exc: BaseException) -> bool:
+        if isinstance(exc, TimeoutError):
+            return True
+        if isinstance(exc, OSError) and exc.errno in (13, 32, 33):
+            return True
+        if isinstance(exc, RuntimeError):
+            msg = str(exc)
+            return ("confirmed native drain" in msg) or ("earlier RhinoCode execution" in msg)
+        return False
 
     def _prepare_arguments(self, name, args, operation_dir, capture_save_error, work):
         """Validate paths before an operation, file creation or native dispatch."""
@@ -647,7 +897,7 @@ class ProjectRuntime(Middleware):
                     args[field] = str(project_path(args[field], base=Path(self.locations["project_dir"])))
         return args, work, capture_save_error
 
-    async def _owned_call(self, context, call_next, name, artifact_write, capture_save_error):
+    async def _owned_call(self, context, call_next, name, artifact_write, capture_save_error, *, reconciled=False):
         operation_id = uuid.uuid4().hex
         operation_dir = Path(self.locations["call_root"]) / operation_id
         args = dict(context.message.arguments or {})
@@ -689,6 +939,7 @@ class ProjectRuntime(Middleware):
         operation = {
             "schema": "almond-operation", "storage_protocol": 2,
             "token": self.args.token, "operation_id": operation_id,
+            "model_path": _model_key(self.locations["model_path"]),
             "worker_pid": self.worker["pid"],
             "worker_start_ticks": self.worker["process_start_ticks"],
             "temp": str(operation_dir), "state": "running",
@@ -721,7 +972,8 @@ class ProjectRuntime(Middleware):
                 os.environ["ALMOND_CAPTURE_ROOT"] = str(Path(self.locations["call_root"]) / "captures")
                 os.environ["ALMOND_CAPTURE_SAVE_ERROR"] = capture_save_error
                 tempfile.tempdir = str(operation_dir)
-                return public_result(await self._run_to_completion(context.copy(message=message), call_next), name)
+                result = public_result(await self._run_to_completion(context.copy(message=message), call_next), name)
+                return _attach_reconciliation_warning(result) if reconciled else result
             finally:
                 cleanup_cancellation = None
                 try:

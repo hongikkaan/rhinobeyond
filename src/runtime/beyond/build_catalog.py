@@ -19,8 +19,8 @@ def checked_versions() -> dict[str, str]:
     """Verify the editable package version and its locked protocol dependencies."""
     lock = tomllib.loads((CHECKOUT / "uv.lock").read_text(encoding="utf-8"))
     result = {}
-    for name in ("almond-mcp", "fastmcp", "mcp"):
-        if name == "almond-mcp":
+    for name in ("rhinobeyond", "fastmcp", "mcp"):
+        if name == "rhinobeyond":
             expected, source = {__version__}, "the current checkout"
         else:
             expected = {p["version"] for p in lock["package"] if p["name"] == name}

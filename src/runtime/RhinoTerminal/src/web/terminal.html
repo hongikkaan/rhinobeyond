@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
 /* XTERM_CSS */
@@ -28,17 +28,18 @@ footer{padding:4px 8px;color:#acb4be;border-top:1px solid #33373c;font-size:11px
 <button id="paste" title="클립보드 텍스트 붙여넣기 (Ctrl+V)">붙여넣기</button>
 <span id="rhino-pid" title="이 패널이 열린 Rhino의 프로세스 ID">Rhino PID —</span>
 <span id="almond-actions">
-<button id="codex" disabled title="PowerShell에서 almond codex 입력 후 Enter">codex</button>
-<button id="codex-resume" disabled title="PowerShell에서 almond codex resume 입력 후 Enter">codex resume</button>
-<button id="agy" disabled title="PowerShell에서 almond agy 입력 후 Enter">agy</button>
-<button id="agy-resume" disabled title="PowerShell에서 almond agy resume 입력 후 Enter">agy resume</button>
+<button id="codex" disabled title="PowerShell에서 codex 입력 후 Enter">codex</button>
+<button id="codex-resume" disabled title="PowerShell에서 codex resume 입력 후 Enter">codex resume</button>
+<button id="agy" disabled title="PowerShell에서 agy 입력 후 Enter">agy</button>
+<button id="agy-resume" disabled title="PowerShell에서 agy resume 입력 후 Enter">agy resume</button>
 </span>
 </header>
 <div id="meta"><span id="status">화면 준비 중</span><span id="cwd"></span></div>
 <div id="terminal"></div>
-<footer>Almond 연결: almond codex / almond agy (이어가기: resume) · 연결 종료: /exit · 패널 숨김: 유지 · Rhino 종료: 함께 종료</footer>
+<footer>RhinoBeyond 연결: Rhino 시작 시 자동 준비 · AI 실행: codex / agy (이어가기: resume) · 패널 숨김: 유지 · Rhino 종료: 함께 종료</footer>
 <script>/* XTERM_JS */</script>
 <script>/* FIT_JS */</script>
+<script>/* IMAGE_JS */</script>
 <script>
 (() => {
   'use strict';
@@ -48,11 +49,15 @@ footer{padding:4px 8px;color:#acb4be;border-top:1px solid #33373c;font-size:11px
     else if (window.chrome && window.chrome.webview) window.chrome.webview.postMessage(text);
   };
   const term = new Terminal({fontFamily:'Consolas, "Malgun Gothic", monospace',fontSize:13,
-    cursorBlink:true,scrollback:5000,allowProposedApi:false,
+    cursorBlink:true,scrollback:5000,allowProposedApi:true,
     theme:{background:'#151719',foreground:'#e4e6e8',cursor:'#e4e6e8',selectionBackground:'#465568'},
     windowsPty:{backend:'conpty',buildNumber:22621}});
   const fit = new FitAddon.FitAddon();
+  const image = new ImageAddon.ImageAddon({
+    enableSizeReports:true,sixelSupport:true,iipSupport:true,storageLimit:64,showPlaceholder:true
+  });
   term.loadAddon(fit);
+  term.loadAddon(image);
   const element = document.getElementById('terminal');
   term.open(element);
   let fitting = false, lastWidth = 0, lastHeight = 0;
@@ -93,10 +98,10 @@ footer{padding:4px 8px;color:#acb4be;border-top:1px solid #33373c;font-size:11px
   document.getElementById('copy').onclick=copy;
   document.getElementById('paste').onclick=paste;
   const command = text => { send({type:'input',text:text+'\r'}); term.focus(); };
-  document.getElementById('codex').onclick=()=>command('almond codex');
-  document.getElementById('codex-resume').onclick=()=>command('almond codex resume');
-  document.getElementById('agy').onclick=()=>command('almond agy');
-  document.getElementById('agy-resume').onclick=()=>command('almond agy resume');
+  document.getElementById('codex').onclick=()=>command('codex');
+  document.getElementById('codex-resume').onclick=()=>command('codex resume');
+  document.getElementById('agy').onclick=()=>command('agy');
+  document.getElementById('agy-resume').onclick=()=>command('agy resume');
   const SYNC_START = '\x1b[?2026h', SYNC_END = '\x1b[?2026l';
   let syncActive = false, syncBuf = '', syncTimer = null, pendingEsc = '';
   const commitWrite = chunk => {
@@ -152,7 +157,7 @@ footer{padding:4px 8px;color:#acb4be;border-top:1px solid #33373c;font-size:11px
     reset:()=>{
       if (syncTimer) { clearTimeout(syncTimer); syncTimer = null; }
       syncActive = false; syncBuf = ''; pendingEsc = '';
-      term.reset();refit(true);term.focus();
+      image.reset();term.reset();refit(true);term.focus();
     },
     meta:value=>{
       document.getElementById('status').textContent=value.status;

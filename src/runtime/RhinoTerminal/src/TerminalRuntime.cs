@@ -14,7 +14,7 @@ namespace RhinoTerminal;
 internal sealed class TerminalRuntime
 {
     public static TerminalRuntime Instance { get; } = new();
-    const int HistoryLimit = 131072;
+    const int HistoryLimit = 1048576;
     readonly UITimer timer = new() { Interval = 0.04 };
     readonly StringBuilder output = new();
     TerminalSession? session;
@@ -39,13 +39,9 @@ internal sealed class TerminalRuntime
         AlmondHost.RetryPendingCleanup();
         session?.Stop();
         almond?.Dispose();
+        almond = null;
         var next = new TerminalSession();
         session = next;
-        AlmondHost? ownAlmond = null;
-        ownAlmond = new AlmondHost(text => {
-            if (ReferenceEquals(almond, ownAlmond)) Status = text;
-        });
-        almond = ownAlmond;
         var doc = RhinoDoc.ActiveDoc;
         workingDirectory = !string.IsNullOrWhiteSpace(doc?.Path)
             ? Path.GetDirectoryName(doc!.Path)! : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
@@ -57,21 +53,15 @@ internal sealed class TerminalRuntime
         Status = "PowerShell 시작 중";
         next.Resize(columns, rows);
         next.Status += text => EApplication.Instance?.AsyncInvoke(() => {
-            if (ReferenceEquals(session, next) && ReferenceEquals(almond, ownAlmond)) Status = text;
+            if (ReferenceEquals(session, next)) Status = text;
         });
-        // Register the existing shell-local entry point; AI starts only on input.
+        // Standalone PowerShell terminal; RhinoBeyond host discovery runs automatically via AlmondRhino AtStartup.
         var script = "$u=New-Object System.Text.UTF8Encoding($false); " +
             "[Console]::InputEncoding=$u; [Console]::OutputEncoding=$u; $OutputEncoding=$u; " +
             "Set-Location -LiteralPath " + ShellLiteral(workingDirectory) + "; " +
             "Write-Host 'Rhino Terminal | PowerShell'; " +
-            "function global:almond { & " + ShellLiteral(Path.Combine(ownAlmond.Engine, "terminal_almond.ps1")) +
-            " -PipeName " + ShellLiteral(ownAlmond.PipeName) + " -AccessToken " + ShellLiteral(ownAlmond.AccessToken) + " @args }; " +
-            "Write-Host '현재 Rhino 문서에 연결: almond codex / almond codex resume / almond agy / almond agy resume'; " +
-            "Write-Host '그냥 codex나 agy를 실행하면 이 문서의 Almond 연결은 설정되지 않습니다.'";
+            "Write-Host 'RhinoBeyond 연결은 Rhino 시작 시 자동 준비됩니다. codex 또는 agy를 바로 실행하세요.'";
         next.Start(workingDirectory, script);
-        _ = next.Completion!.ContinueWith(_ => EApplication.Instance?.AsyncInvoke(() => {
-            if (ReferenceEquals(almond, ownAlmond)) ownAlmond.Release();
-        }), TaskScheduler.Default);
         timer.Start();
     }
 

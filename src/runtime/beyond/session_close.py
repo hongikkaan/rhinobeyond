@@ -66,6 +66,25 @@ try:
             or os.path.normcase(os.path.abspath(str(_doc.Path))) != os.path.normcase(os.path.abspath(_target["model_path"]))
             or not os.path.isfile(str(_doc.Path)) or _doc.IsReadOnly or _doc.Modified):
         raise RuntimeError("The document changed or became modified/read-only after Save; Exit was not sent.")
+    _ws = getattr(_doc, "Worksession", None)
+    if _ws is not None:
+        _active_abs = os.path.normcase(os.path.abspath(str(_doc.Path)))
+        _ws_paths = [
+            str(_p) for _p in (getattr(_ws, "ModelPaths", None) or ())
+            if _p and os.path.normcase(os.path.abspath(str(_p))) != _active_abs
+        ]
+        _has_ws = bool(_ws_paths) or int(getattr(_ws, "ModelCount", 0) or 0) > 1 or bool(getattr(_ws, "FileName", None))
+        if _has_ws:
+            for _attached_path in _ws_paths:
+                _escaped_ref = _attached_path.replace('"', '""')
+                Rhino.RhinoApp.RunScript(_doc.RuntimeSerialNumber, '_-Worksession _Detach "' + _escaped_ref + '" _Enter', False)
+            _rws_temp = _close.get("worksession_temp_path")
+            if _rws_temp:
+                _escaped_rws = str(_rws_temp).replace('"', '""')
+                Rhino.RhinoApp.RunScript(_doc.RuntimeSerialNumber, '_-Worksession _SaveAs "' + _escaped_rws + '" _Enter', False)
+            _receipt["worksession_detached"] = True
+            if _doc.Modified:
+                raise RuntimeError("The document became modified while detaching worksession references; Exit was not sent.")
     _worker.Dispose()
     _receipt["state"] = "exit_dispatched"
     _publish_close()
@@ -105,6 +124,7 @@ class RhinoExit:
         payload = {key: record[key] for key in ("request_id", "nonce", "target", "worker_identity")}
         payload.update(ready_path=record["binding"]["ready_path"], token=record["binding"]["token"])
         payload["receipt_path"] = str(directory / "guard.json")
+        payload["worksession_temp_path"] = str(directory / "clean_exit.rws")
         encoded = base64.b64encode(json.dumps(payload, ensure_ascii=True).encode("ascii")).decode("ascii")
         (directory / "guard.py").write_text(_EXIT_GUARD_SOURCE.replace("__PAYLOAD__", encoded), encoding="utf-8")
 
@@ -274,6 +294,12 @@ class SessionCloser:
                         record["reason"] = "The previous host still owns this connection; its cleanup is not confirmed."
             if record["worker_closed"] and record["released"]:
                 record.update(status="completed", stage="completed")
+                temp_rws = self.directory(record["request_id"]) / "clean_exit.rws"
+                if temp_rws.exists():
+                    try:
+                        temp_rws.unlink()
+                    except OSError:
+                        pass
             self.persist(record)
         elif evidence["guard_state"] == "rejected" and evidence["cli_closed"]:
             record.update(status="rejected", stage="guard_rejected", reason=evidence.get("reason", "Exit guard rejected this request."))

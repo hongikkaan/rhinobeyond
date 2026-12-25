@@ -154,43 +154,24 @@ try {
         $psi.FileName=$config.rhino_exe
         $psi.UseShellExecute=$false
         $psi.WorkingDirectory=$project.project_dir
-        $macro='-_RunPythonScript ('+(Join-Path $PSScriptRoot 'rhino_start.py')+')'
-        $psi.Arguments='"'+$project.model_path+'" /nosplash /runscript="'+$macro+'"'
-        $psi.EnvironmentVariables['ALMOND_SESSION_FOLDER']=$folder
-        $psi.EnvironmentVariables['ALMOND_SESSION_TOKEN']=$launch.token
+        $psi.Arguments='"'+$project.model_path+'" /nosplash'
         # Rhino checks its temp path before attaching the document bridge.
         $psi.EnvironmentVariables['TEMP']=$project.temp
         $psi.EnvironmentVariables['TMP']=$project.temp
         foreach($old in @('ALMOND_ISOLATED_RUN','ALMOND_V2_RUN','ALMOND_V3_SESSION')){$psi.EnvironmentVariables.Remove($old)}
-        Write-Host "Rhino $Target 에서 여는 파일: $($project.model_path)"
+        Write-Host "Rhino 에서 여는 파일: $($project.model_path)"
         Write-Host "공유 작업 데이터: $($project.storage)"
         $rhino=[System.Diagnostics.Process]::Start($psi)
-        $launch.pid=$rhino.Id
-        $launch.process_start_ticks=$rhino.StartTime.ToUniversalTime().Ticks.ToString()
-        Save-Json (Join-Path $folder 'launch.json') $launch
-        Save-Json $pointerPath $launch
-        $deadline=[DateTime]::UtcNow.AddMinutes(5)
-        while(-not (Test-Path -LiteralPath $readyPath)){
-            $errorPath=Join-Path $folder 'last-error.txt'
-            if(Test-Path -LiteralPath $errorPath){throw ([IO.File]::ReadAllText($errorPath))}
-            if($rhino.HasExited){throw "Rhino $Target 가 시작 중 종료됐습니다. 자동 재시도하지 않았습니다."}
-            if([DateTime]::UtcNow -ge $deadline){throw '시작 확인 시간이 초과됐습니다. Rhino의 알림창을 확인하세요. 닫고 재실행하기 전에는 새 작업을 열지 마세요.'}
-            Start-Sleep -Milliseconds 250
-        }
-        $ready=Get-Content -LiteralPath $readyPath -Raw -Encoding UTF8 | ConvertFrom-Json
-        if($ready.token -ne $launch.token -or $ready.pid -ne $rhino.Id){throw 'Rhino 시작 정보가 일치하지 않습니다.'}
     }
-    Confirm-Ready $ready
-    Write-Host "Almond $Target 연결 완료. 저장은 Rhino에서 Ctrl+S. 다른 파일로 바꾸려면 두 창을 닫고 다시 시작하세요."
+    Write-Host "RhinoBeyond 연결 준비 완료. Rhino가 열리면 connect_01-list_up / connect_02-session으로 연결하세요."
     if($PrepareOnly){return}
+    $workspaceDir=if($project.PSObject.Properties['workspace_dir'] -and $project.workspace_dir){$project.workspace_dir}else{$project.project_dir}
     if($resolvedClient -eq 'antigravity'){
-        & (Join-Path $PSScriptRoot 'antigravity.ps1') -Port $port -AlmondVersion $config.almond_version `
-            -RhinoPid $ready.pid -RhinoStartTicks $ready.process_start_ticks -AntigravityPath $cliExe `
-            -StateDb $project.state_db -WorkDir $project.project_dir -SessionPath $readyPath -SessionToken $ready.token -TempRoot $project.temp -CheckOnly:$CheckOnly
+        & (Join-Path $PSScriptRoot 'antigravity.ps1') -AntigravityPath $cliExe `
+            -WorkDir $workspaceDir -ProjectRoot $project.project_dir -TempRoot $project.temp -CheckOnly:$CheckOnly
     } else {
-        & (Join-Path $PSScriptRoot 'codex.ps1') -Port $port -AlmondVersion $config.almond_version `
-            -RhinoPid $ready.pid -RhinoStartTicks $ready.process_start_ticks -CodexPath $cliExe `
-            -StateDb $project.state_db -WorkDir $project.project_dir -SessionPath $readyPath -SessionToken $ready.token -CheckOnly:$CheckOnly
+        & (Join-Path $PSScriptRoot 'codex.ps1') -CodexPath $cliExe `
+            -WorkDir $workspaceDir -ProjectRoot $project.project_dir -CheckOnly:$CheckOnly
     }
 } catch {
     Write-Host "`n시작하지 못했습니다: $($_.Exception.Message)" -ForegroundColor Red
