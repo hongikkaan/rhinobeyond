@@ -11,16 +11,18 @@
   <body>
     <aside class="sidebar">
       <nav id="view-tabs" aria-label="조회 대상">
-        <button data-view="files" aria-pressed="false">
-          <span class="tab-number">01</span><span class="tab-label">File 목록</span></button
+        <button data-view="status" aria-pressed="false">
+          <span class="tab-number">01</span><span class="tab-label">Status</span></button
+        ><button data-view="files" aria-pressed="false">
+          <span class="tab-number">02</span><span class="tab-label">File 목록</span></button
         ><button data-view="scenes" aria-pressed="false">
-          <span class="tab-number">02</span><span class="tab-label">Scene 조회</span></button
+          <span class="tab-number">03</span><span class="tab-label">Scene 조회</span></button
         ><button data-view="holons" aria-pressed="false">
-          <span class="tab-number">03</span><span class="tab-label">Holon 조회</span></button
+          <span class="tab-number">04</span><span class="tab-label">Holon 조회</span></button
         ><button data-view="phases" aria-pressed="false">
-          <span class="tab-number">04</span><span class="tab-label">Phase</span></button
+          <span class="tab-number">05</span><span class="tab-label">Phase</span></button
         ><button data-view="tasks" aria-pressed="false">
-          <span class="tab-number">05</span><span class="tab-label">Plan</span>
+          <span class="tab-number">06</span><span class="tab-label">Plan</span>
         </button>
       </nav>
       <div class="sidebar-note">
@@ -45,6 +47,10 @@
             SQLite DB 파일을 선택하면 파일·장면·작업과<br />버전별 현황·목표·판단
             기록을 함께 살펴볼 수 있습니다.
           </p>
+        </section>
+        <section id="project-status" class="project-status" hidden>
+          <div id="status-content"></div>
+          <p class="hint" id="status-source"></p>
         </section>
         <section id="domain-explorer" hidden>
           <div class="page-heading">

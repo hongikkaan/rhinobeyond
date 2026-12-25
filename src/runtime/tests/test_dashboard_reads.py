@@ -5,6 +5,52 @@ import json
 import sqlite3
 from urllib.parse import urlencode
 
+def test_occupied_dashboard_port_opens_a_separate_server():
+    from dashboard.server import DashboardServer, _start_server
+
+    with serve_database(None) as existing:
+        with pytest.raises(OSError):
+            DashboardServer(port=existing.server_port)
+        with _start_server(None, existing.server_port) as fresh:
+            assert fresh.server_port != existing.server_port
+            assert fresh.server_address[0] == "127.0.0.1"
+            assert fresh.origin in fresh.prepare_launch().read_text(encoding="utf-8")
+            assert _request(existing, "/api/schema", headers={"X-Dashboard-Token": fresh.token})[0] == 403
+
+
+def test_tab_sharing_is_scoped_to_one_standalone_run():
+    with serve_database(None) as first, serve_database(None) as second:
+        assert first.tab_channel is None
+        first.prepare_launch()
+        second.prepare_launch()
+        assert first.tab_channel != second.tab_channel
+        assert _request(second, "/api/schema", headers={"X-Dashboard-Token": first.token})[0] == 403
+
+
+def test_standalone_launch_is_single_use_and_keeps_api_authentication():
+    with serve_database(None) as server:
+        page = server.prepare_launch()
+        assert server.token not in page.read_text(encoding="utf-8")
+        headers = {"Origin": "null", "Content-Type": "application/x-www-form-urlencoded"}
+        body = urlencode({"launch": server.launch_code})
+        for key, value in (("Host", "other.example"), ("Origin", "https://other.example")):
+            assert _request(server, "/", headers={**headers, key: value}, body=body)[0] == 403
+        assert _request(server, "/", headers=headers, body=body[::-1])[0] == 403
+        with closing(HTTPConnection("127.0.0.1", server.server_port, timeout=5)) as conn:
+            conn.request("POST", "/", body=body, headers=headers)
+            response = conn.getresponse()
+            assert response.status == 200 and server.token.encode() in response.read()
+        assert not page.exists()
+        with closing(HTTPConnection("127.0.0.1", server.server_port, timeout=5)) as conn:
+            conn.request("GET", "/")
+            public = conn.getresponse().read()
+            assert server.tab_channel.encode() in public
+            assert server.token.encode() not in public
+            assert server.launch_code is None
+        assert _request(server, "/", headers=headers, body=body)[0] == 403
+        assert _request(server, "/api/schema")[0] == 403
+
+
 import pytest
 
 from dashboard.database import CELL_LIMIT, MAX_COLUMNS, Database
@@ -17,6 +63,35 @@ def _request(server, path, *, headers=None, body=None):
         connection.request(method, path, body=body, headers=headers or {})
         response = connection.getresponse()
         return response.status, json.loads(response.read())
+
+
+def test_dashboard_project_status_tracks_the_selected_project(tmp_path):
+    path = tmp_path / "01_Design" / ".almond" / "scene.sqlite3"
+    path.parent.mkdir(parents=True)
+    plan, _, _ = create_sample(path)
+    original = path.read_bytes()
+    status = tmp_path / ".orchestrate" / "status.json"
+    status.parent.mkdir()
+    with serve_database(path) as server:
+        headers = {"X-Dashboard-Token": server.token}
+        query = "?" + urlencode({"database": str(path)})
+        route = "/api/project-status" + query
+        assert _request(server, route)[0] == HTTPStatus.FORBIDDEN
+        assert _request(server, "/api/project-status?database=old", headers=headers)[0] == HTTPStatus.CONFLICT
+        assert str(status.parent) in _request(server, route, headers=headers)[1]["message"]
+        assert not status.exists()
+        for invalid in (b"{", b"null", b" " * 1_048_577):
+            status.write_bytes(invalid)
+            assert "message" in _request(server, route, headers=headers)[1]
+        record = {"files": {"Lobby.3dm": {"last_plan_id": plan}}}
+        status.write_text(json.dumps(record), encoding="utf-8-sig")
+        assert _request(server, route, headers=headers)[1] == {"status": record, "source": "status.json"}
+        state = {"buildings": {"museum": {"rhino_file": "C:/modeling/미술관.3dm", "plan_id": plan}}}
+        status.with_name("state.json").write_text(json.dumps(state), encoding="utf8")
+        assert _request(server, route, headers=headers)[1] == {"status": state, "source": "state.json"}
+        assert not _request(server, "/api/domain-options" + query, headers=headers)[1]["tasks"]
+        assert not _request(server, "/api/domain" + query + "&view=tasks", headers=headers)[1]["groups"]
+    assert path.read_bytes() == original
 
 
 def test_dashboard_serves_only_the_current_file_to_an_authorized_client(tmp_path):
@@ -270,7 +345,7 @@ def test_dashboard_exposes_completed_summary_and_accepts_file_query_route(tmp_pa
 
         status, searched = _request(
             server,
-            "/api/domain?" + urlencode({"database": str(path), "view": "tasks", "search": "1500mm 확정"}),
+            "/api/domain?" + urlencode({"database": str(path), "view": "tasks", "file": "Lobby.3dm", "search": "1500mm 확정"}),
             headers=headers,
         )
         assert status == HTTPStatus.OK

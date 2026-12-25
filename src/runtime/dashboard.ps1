@@ -1,5 +1,13 @@
 [CmdletBinding()]
-param([string]$Database, [switch]$Development, [switch]$NoBrowser, [int]$Port = 0, [switch]$PickFile)
+param([string]$Database, [switch]$Development, [switch]$NoBrowser, [int]$Port = 18765, [switch]$PickFile, [switch]$PauseOnError)
+trap {
+    if ($PauseOnError) {
+        [Console]::Error.WriteLine($_.Exception.Message)
+        [void](Read-Host 'Press Enter to close')
+        exit 1
+    }
+    break
+}
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new()
 $repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))

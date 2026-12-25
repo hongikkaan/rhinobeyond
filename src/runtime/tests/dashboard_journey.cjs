@@ -8,13 +8,86 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 
 const repo = path.resolve(__dirname, "../../..");
 
-async function checkJourney(page, { url, plan, phase }) {
+async function checkJourney(page, { url, plan, phase, launch }) {
   page.setDefaultTimeout(8_000);
-  await page.goto(url);
+  await page.goto(launch || url);
+  if (launch) {
+    await page.locator(".status-row").first().waitFor();
+    assert.equal(page.url(), new URL(url).origin + "/");
+    await page.reload();
+  }
   const tabs = page.getByRole("navigation", { name: "조회 대상" });
   const taskTab = tabs.getByRole("button", { name: /Plan$/ });
+  const statusTab = tabs.locator('[data-view="status"]');
+  const rows = page.locator(".status-row");
+  await rows.first().waitFor();
+  assert.equal(await statusTab.getAttribute("aria-pressed"), "true");
+  assert.equal(await rows.count(), 2);
+  assert.equal(await page.locator(".status-row[open]").count(), 0);
+  await rows.getByText("안뜰 작업", { exact: true }).waitFor();
+  await rows.getByText("입구 설계", { exact: true }).waitFor();
+  await rows.getByText("Lobby.3dm", { exact: true }).click();
+  await page.getByText("로비 메모").waitFor();
+  const rounds = rows.locator(".progress-round");
+  assert.equal(await rounds.count(), 2);
+  assert.equal(await rounds.first().innerText(), "Wrapper\n입구 검토 지시\n도면 전달\nCLI\n폭 확인\n높이 미확인");
+  assert.equal(await rounds.last().innerText(), "Wrapper\n높이 재검토 지시");
+  assert.equal(await rows.locator("dt").getByText("progress").count(), 0);
+  const bounds = await rounds.first().boundingBox();
+  for (const [role, offset] of [["wrapper", 0], ["cli", 0.3]]) {
+    const box = await rounds.first().locator(".progress-" + role).boundingBox();
+    assert.ok(Math.abs(box.width - bounds.width * 0.7) < 1);
+    assert.ok(Math.abs(box.x - bounds.x - bounds.width * offset) < 1);
+  }
+  assert.equal(await page.getByText("안뜰 메모").isVisible(), false);
+  const empty = rows.filter({ hasText: "안뜰 메모" });
+  await empty.locator("summary strong").click();
+  assert.equal(await empty.locator(".status-progress").innerText(), "");
+  for (const body of await rows.locator(".status-body").all()) {
+    const area = await body.boundingBox();
+    const history = await body.locator(".status-progress").boundingBox();
+    assert.ok(history.height > 0);
+    if (page.viewportSize().width > 800) {
+      assert.ok(Math.abs(history.x - area.x - area.width * 0.3) < 1);
+      assert.ok(Math.abs(history.width - area.width * 0.7) < 1);
+    } else {
+      assert.equal(history.width, area.width);
+      assert.ok(history.y > area.y);
+    }
+  }
+  await empty.locator("summary strong").click();
+  await page.getByRole("button", { name: "AGY 작업 중 1" }).click();
+  assert.equal(await page.locator(".status-row:visible").count(), 1);
+  await page.getByRole("button", { name: "전체 2", exact: true }).click();
   await taskTab.click();
 
+  const file = page.locator("#filter-file");
+  await page.getByText("파일을 선택하면 해당 파일의 Plan을 열 수 있습니다.").waitFor();
+  assert.equal(await page.locator(".task-card").count(), 0);
+  await file.selectOption("Courtyard.3dm");
+  await page.locator('[data-task-group="' + plan + '"]').waitFor();
+  assert.equal(await page.locator("#task-select").inputValue(), plan);
+  assert.equal(await page.locator("#task-select option").count(), 2);
+  await statusTab.click();
+  assert.equal(await page.locator("#status-source").textContent(), ".orchestrate/state.json");
+  assert.equal(page.url(), new URL(url).origin + "/");
+  await page.locator(".status-row").filter({ hasText: "Lobby.3dm" }).locator("summary button").click();
+  await page.locator("#project-status").waitFor({ state: "hidden" });
+  assert.equal(await file.inputValue(), "Lobby.3dm");
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.locator(".task-group > .task-card .plan-id").first().click();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), plan);
+  const directory = page.locator(".task-group > .task-card .artifact-link").filter({ hasText: ".almond/produced" }).first();
+  await directory.click();
+  await page.getByRole("status").filter({ hasText: "produced" }).first().waitFor();
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  assert.equal(path.basename(copied), "produced");
+  assert(!copied.includes('"'));
+  if (process.env.DASHBOARD_SCREENSHOTS) {
+    await statusTab.click();
+    await page.screenshot({ path: path.join(repo, "data", page.viewportSize().width + ".png") });
+    await taskTab.click();
+  }
   const phasePicker = page.getByRole("combobox", { name: "Phase", exact: true });
   if (!(await phasePicker.isVisible())) await page.locator("#task-filters > summary").click();
   await phasePicker.selectOption(phase);
@@ -48,15 +121,30 @@ async function checkJourney(page, { url, plan, phase }) {
   assert.equal(await comparison.getByRole("link", { name: "https://example.com/entrance" }).count(), 0);
 
   await tabs.locator('[data-view="files"]').click();
-  for (const [name, relation] of [["Lobby.3dm", "직접 배정"], ["Courtyard.3dm", "Scene·Holon 맥락"]]) {
+  for (const [name, relation] of [["Lobby.3dm", ""], ["Courtyard.3dm", "Scene·Holon 맥락"]]) {
     const row = page.getByRole("row").filter({ has: page.getByRole("button", { name, exact: true }) });
-    await row.locator(`[data-plan-entry="${plan}"]`).getByText(relation, { exact: true }).waitFor();
+    const entry = row.locator(`[data-plan-entry="${plan}"]`);
+    await entry.waitFor();
+    if (relation) await entry.getByText(relation, { exact: true }).waitFor();
+    else assert(!(await entry.innerText()).includes("직접 배정"));
+    const number = row.getByRole("spinbutton");
+    await number.fill(relation ? "10" : "2");
+    await number.blur();
   }
 
   await tabs.getByRole("button", { name: /Scene 조회$/ }).click();
   await taskTab.click();
   await page.reload();
+  await rows.first().waitFor();
+  await page.route("**/api/project-status?*", route => route.fulfill({
+    json: { source: "status.json", status: { files: { "Lobby.3dm": { last_plan_id: plan } } } },
+  }));
+  await page.locator("#refresh").click();
+  await page.getByText(".orchestrate/status.json", { exact: true }).waitFor();
+  await rows.locator("summary").getByRole("button", { name: "입구 설계" }).waitFor();
+  await taskTab.click();
   await card.getByText("새 입구 검토", { exact: true }).waitFor();
+  assert.equal(await file.locator("option").nth(1).textContent(), "2 · Lobby.3dm");
   assert.equal(await phasePicker.inputValue(), phase);
   assert.equal(await taskPicker.inputValue(), plan);
 
@@ -81,7 +169,7 @@ async function checkPlanTree(page) {
     const items = [
       ["a", "공용 그리드 모듈 정합", [], 1],
       ["b", "유닛 배치 확정", [], 8],
-      ["c", "01 · 학교에서 1F Grand Stair로 들어가는 진입부", ["b"], 9],
+      ["c", "01 · 학교에서 1F Grand Stair로 들어가는 진입부", ["b", "a", "b"], 9],
       ["d", "02 · 중간참–B1 연결과 어린이 도착 공간", ["b"], 1],
     ].map(([id, name, parents, version_no]) => ({
       id, name, parents, version_no, matches: true, status: "pending", file_relation: "assigned",
@@ -91,6 +179,8 @@ async function checkPlanTree(page) {
   });
   const tree = page.locator(".plan-outline");
   const title = id => tree.locator(`[data-outline-plan="${id}"]`);
+  assert.equal(await title("c").count(), 1);
+  assert.equal(await tree.locator("[data-outline-plan]").count(), 4);
   assert.equal((await title("a").boundingBox()).x, (await title("b").boundingBox()).x);
   assert((await title("c").boundingBox()).x > (await title("b").boundingBox()).x);
   assert.equal(await tree.getByText("V8", { exact: true }).count(), 1);
@@ -135,7 +225,8 @@ async function checkDisplay(page, { url, plan }) {
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "hidden" });
   }
-  await results.getByRole("button", { name: "입구 설계", exact: true }).click();
+  await navigate("files");
+  await results.locator("tr").filter({ hasText: "Lobby.3dm" }).getByRole("button", { name: "입구 설계", exact: true }).click();
   const card = page.locator(`[data-task-group="${plan}"] > .task-card`);
   const versionEvidence = field(card, "Version list evidence");
   const revision = card.locator(".task-meta").getByText(/^Revision evidence \d+$/);
@@ -181,10 +272,18 @@ async function main(fixtureName, check, report) {
       channel: "chrome", viewport: { width: 360, height: 760 },
     });
     const sample = JSON.parse(line);
+    if (check === checkJourney) {
+      const fresh = await browser.newPage();
+      await fresh.goto(new URL(sample.url).origin + "/");
+      await fresh.locator("#message.error").waitFor({ timeout: 5000 });
+      await fresh.close();
+    }
     await check(browser.pages()[0], sample);
     const wide = await browser.newPage();
     await wide.setViewportSize({ width: 1280, height: 900 });
-    await check(wide, sample);
+    // Type the plain address in an independent tab, without a fragment or opener.
+    const url = check === checkJourney ? new URL(sample.url).origin + "/" : sample.url;
+    await check(wide, { ...sample, url, launch: undefined });
     if (check === checkJourney) await checkPlanTree(wide);
   } finally {
     if (!fixture.stdin.destroyed) {

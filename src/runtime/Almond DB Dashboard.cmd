@@ -10,8 +10,4 @@ if not exist "%dashboardPowerShell%" (
   pause
   exit /b 1
 )
-"%dashboardPowerShell%" -NoProfile -ExecutionPolicy Bypass -STA -File "%~dp0dashboard.ps1" -PickFile
-if errorlevel 1 (
-  pause
-  exit /b 1
-)
+"%dashboardPowerShell%" -NoProfile -ExecutionPolicy Bypass -STA -File "%~dp0dashboard.ps1" -PickFile -PauseOnError

@@ -110,9 +110,27 @@ def serve_database(path):
 
 
 if __name__ == "__main__":
-    database = Path(sys.argv[1])
+    project = Path(sys.argv[1]).parent
+    database = project / "design" / "data" / Path(sys.argv[1]).name
+    database.parent.mkdir(parents=True)
     plan, phase, _ = create_sample(database)
     add_version_display_sample(database, plan)
+    (database.parent / ".almond" / "produced").mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(database)) as db, db:
+        db.execute("UPDATE plan_versions SET input_refs_json=? WHERE plan_id=? AND version_no=2",
+                   (json.dumps(["named view: Entrance", 'file: ".almond/produced"']), plan))
+    status = project / ".orchestrate" / "state.json"
+    status.parent.mkdir()
+    status.write_text(json.dumps({"buildings": {
+        "yard": {"rhino_file": "C:/modeling/Courtyard.3dm", "plan_id": plan,
+                 "plan_title": "안뜰 작업", "status": "AGY_RUNNING", "note": "안뜰 메모"},
+        "hall": {"rhino_file": "C:/modeling/Lobby.3dm", "plan_id": plan,
+                 "status": "SUBMITTED", "version_no": 2, "note": "로비 메모",
+                 "progress": [
+                     {"wrapper": ["입구 검토 지시", "도면 전달"], "cli": ["폭 확인", "높이 미확인"]},
+                     {"wrapper": ["높이 재검토 지시"], "cli": []},
+                 ]},
+    }}), encoding="utf8")
     with serve_database(database) as server:
-        print(json.dumps({"url": server.url, "plan": plan, "phase": phase}), flush=True)
+        print(json.dumps({"url": server.url, "launch": server.prepare_launch().as_uri(), "plan": plan, "phase": phase}), flush=True)
         sys.stdin.read()

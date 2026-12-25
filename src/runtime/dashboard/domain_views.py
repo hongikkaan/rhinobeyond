@@ -180,6 +180,8 @@ class DomainViews:
             where += f" AND {identifier(key)}=?"
             params += (focus,)
         if kind == "tasks":
+            if not file and not focus:
+                where += " AND 0"
             task_where, task_params = self.task_filter(file=file, phase=phase, scene=scene, status=status, execution=execution)
             where += " AND (" + task_where + ")"
             params += task_params
@@ -245,7 +247,7 @@ class DomainViews:
                 self.notes.append(f"{kind}: 선택 목록은 처음 {LINK_LIMIT}개만 표시합니다.")
             result[kind] = [self.ref(row, key, *names) for row in records[:LINK_LIMIT]]
         tasks = []
-        if self.has("generation_plans", "plan_id"):
+        if file and self.has("generation_plans", "plan_id"):
             where, params = self.task_filter(file=file, phase=phase, scene=scene, status=status, execution=execution)
             search_where, search_params = self.search_clause("generation_plans", ("title", "goal", "grounding", "completed_summary"), search)
             tasks = self.rows(

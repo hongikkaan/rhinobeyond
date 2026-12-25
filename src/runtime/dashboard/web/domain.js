@@ -33,6 +33,7 @@ window.DomainExplorer = class {
     this.version = 0;
     this.request = 0;
     this.detailRequest = 0;
+    this.linkRequest = 0;
     this.tabs = [...document.querySelectorAll("[data-view]")];
     this.reset();
     for (const tab of this.tabs) {
@@ -64,6 +65,7 @@ window.DomainExplorer = class {
       event.preventDefault();
       event.stopPropagation();
       this.state.filters = {};
+      delete this.state.views.tasks;
       const queryFile = this.queryFile();
       if (queryFile) {
         this.writeFileDefault(this.schema?.path, {
@@ -101,7 +103,7 @@ window.DomainExplorer = class {
   }
   reset() {
     this.state = {
-      view: "tasks",
+      view: "status",
       views: {},
       filters: {},
       expanded: [],
@@ -176,7 +178,7 @@ window.DomainExplorer = class {
       } else {
         const text = String(entry),
           trimmed = text.trim(),
-          artifactPath = trimmed.replace(/^(?:file|파일)\s*:\s*/i, "").trim(),
+          artifactPath = trimmed.replace(/^(?:file|파일)\s*:\s*/i, "").trim().replace(/^"(.+)"$/, "$1"),
           pre = this.node("pre");
         const isLocalArtifactPath =
           artifactPath.length > 0 &&
@@ -190,11 +192,12 @@ window.DomainExplorer = class {
         if (isLocalArtifactPath) {
           const btn = this.node("button", trimmed, "artifact-link");
           btn.type = "button";
-          btn.title = "로컬 파일 또는 폴더 열기";
+          btn.title = "파일 열기 · 폴더 경로 복사";
           btn.addEventListener("click", async () => {
             try {
               const res = await this.api("/api/open-artifact", { path: artifactPath });
-              this.notify?.(`열기 요청: ${res.opened}`);
+              if (res.copy) await this.copyText(res.copy);
+              else this.notify?.(`열기 요청: ${res.opened}`);
             } catch (err) {
               this.notify?.(err.message || "파일을 열지 못했습니다.", true);
             }
@@ -328,7 +331,11 @@ window.DomainExplorer = class {
     const schemaVersion = ++this.schemaVersion;
     this.optionNotes = [];
     this.$("task-outline").replaceChildren();
+    const initialView = this.schema?.path === schema.path ? this.view : "status";
     this.schema = schema;
+    this.lastPlans = new Map();
+    this.$("status-content").replaceChildren();
+    this.$("domain-results").replaceChildren();
     this.filters = {};
     this.$("domain-filters").replaceChildren();
     this.$("detail").close();
@@ -346,9 +353,8 @@ window.DomainExplorer = class {
       )
         this.state = stored;
     } catch {}
-    if (!schema.domain_views?.[this.view]) {
-      this.state.view = this.tabs.find((tab) => schema.domain_views?.[tab.dataset.view])?.dataset.view || "tasks";
-    }
+    this.state.view = schema.domain_views?.[initialView] ? initialView : "status";
+    this.$("status-source").textContent = "현황을 읽고 있습니다…";
     this.chrome();
     if (!schema.name) return;
     try {
@@ -384,14 +390,251 @@ window.DomainExplorer = class {
         }
       }
       this.buildFilters(options);
+      const status = await this.api(this.path("project-status"));
+      if (schemaVersion !== this.schemaVersion) return;
+      this.renderStatus(status, options.files || []);
+      const file = this.state.filters.file;
+      if (file && (!this.state.views.tasks?.task || this.state.views.tasks.file !== file)) {
+        this.chooseFile(file, "", false);
+      }
     } catch (error) {
-      if (schemaVersion === this.schemaVersion)
+      if (schemaVersion === this.schemaVersion) {
+        this.$("status-source").textContent = "현황을 읽지 못했습니다.";
         this.notify(error.message, true);
+      }
     }
     if (schemaVersion === this.schemaVersion) {
       this.chrome();
       await this.load();
     }
+  }
+  renderStatus({ status, message, source }, files) {
+    this.$("status-source").textContent = source ? ".orchestrate/" + source : ".orchestrate";
+    const host = this.$("status-content");
+    if (!status) {
+      host.append(this.node("p", message, "hint"));
+      return;
+    }
+    const names = new Map(files.map(({ id }) => [id.toLowerCase(), id]));
+    const match = value => {
+      if (typeof value !== "string") return "";
+      const name = value.split(/[\\/]/).pop().toLowerCase();
+      return names.get(name) || names.get(name + ".3dm") || "";
+    };
+    const linkText = (text, file) => {
+      const line = this.node("span");
+      let start = 0;
+      for (const match of text.matchAll(/\bplan_[a-z0-9]+\b/gi)) {
+        const id = match[0];
+        line.append(text.slice(start, match.index), this.button(id, () => this.openLinkedPlan(file, id)));
+        start = match.index + id.length;
+      }
+      line.append(text.slice(start));
+      return line;
+    };
+    const labels = new Map(Object.entries({
+      project_root: "프로젝트 폴더", scene_db: "DB 경로", active_coordinator_session: "총괄 세션",
+      plan_id: "Plan ID", file_id: "파일 ID", rhino_file: "모델 경로", dispatch_mode: "배정 방식",
+      subagent_id: "작업 에이전트", agy_conversation_id: "AGY 대화", proc_id: "프로세스 ID",
+      note: "작업 메모", last_pdf_path: "최근 제출 PDF", plan_title: "Plan 이름",
+      version_no: "회차", status: "상태", project_slug: "프로젝트", updated_at: "갱신 시각",
+    }));
+    const fields = (entry, file = "", depth = 0) => {
+      if (typeof entry === "string" && entry) return linkText(entry, file);
+      if (!entry || typeof entry !== "object" || depth > 12 || !Object.keys(entry).length)
+        return this.node("span", this.plain(entry));
+      const box = this.node("dl", undefined, "status-fields");
+      for (const [key, value] of Object.entries(entry)) {
+        const label = this.node("dt");
+        label.append(Array.isArray(entry) ? String(Number(key) + 1) : linkText(labels.get(key) || key, file));
+        const body = this.node("dd");
+        if (typeof value === "string" && value && /(_path|_root|scene_db|rhino_file)$/.test(key))
+          body.append(value, this.button("복사", () => this.copyText(value)));
+        else body.append(fields(value, file, depth + 1));
+        box.append(label, body);
+      }
+      return box;
+    };
+    const renderProgress = (rounds, file) => {
+      const history = this.node("div", undefined, "status-progress");
+      for (const round of rounds) {
+        const pair = this.node("div", undefined, "progress-round");
+        for (const [role, label] of [["wrapper", "Wrapper"], ["cli", "CLI"]]) {
+          if (!Array.isArray(round?.[role])) continue;
+          const lines = round[role].filter(line => typeof line === "string" && line.trim());
+          if (!lines.length) continue;
+          const box = this.node("div", undefined, "progress-" + role);
+          box.append(this.node("strong", label));
+          for (const line of lines) box.append(linkText(line, file));
+          pair.append(box);
+        }
+        if (pair.childElementCount) history.append(pair);
+      }
+      return history;
+    };
+    const rows = [];
+    // Separate file records from shared metadata, including filename -> Plan maps.
+    const collect = (entry, key, depth = 0) => {
+      const path = entry?.rhino_file || entry?.file_name || entry?.file || entry?.model;
+      const file = match(path) || match(key);
+      if (file || typeof path === "string" && /\.3dm$/i.test(path)) {
+        const record = typeof entry === "string" && /^plan_\w+$/i.test(entry)
+          ? { plan_id: entry } : entry && typeof entry === "object" ? entry : { value: entry };
+        const id = record.current_plan_id || record.active_plan_id || record.plan_id || record.last_plan_id;
+        if (file && typeof id === "string" && id && (!this.lastPlans.has(file) || record.last_plan_id))
+          this.lastPlans.set(file, id);
+        rows.push({ file, name: file || path.split(/[\\/]/).pop(), key, record, id });
+        return undefined;
+      }
+      if (!entry || typeof entry !== "object" || depth >= 12) return entry;
+      const items = Object.entries(entry).map(([k, v]) => [k, collect(v, k, depth + 1)])
+        .filter(([, value]) => value !== undefined);
+      if (!items.length && Object.keys(entry).length) return undefined;
+      return Array.isArray(entry) ? items.map(([, value]) => value) : Object.fromEntries(items);
+    };
+    const common = collect(status, "");
+    const heading = this.node("div", undefined, "status-heading");
+    heading.append(this.node("h2", status.project_slug || "프로젝트 현황"));
+    if (status.updated_at) heading.append(this.node("span", "갱신 " + status.updated_at, "hint"));
+    host.append(heading);
+    const counts = new Map(), cards = [];
+    const filters = this.node("div", undefined, "status-filters");
+    host.append(filters);
+    const namesByState = new Map([["AGY_RUNNING", "AGY 작업 중"], ["SUBMITTED", "제출 완료"]]);
+    const stateName = (state) => namesByState.get(state) || state;
+    const missing = new Map();
+    rows.sort((a, b) => this.fileNumber(a.name) - this.fileNumber(b.name));
+    for (const { file, name, key, record, id } of rows) {
+      const { note, last_pdf_path, status: code, version_no, plan_title, progress, ...rest } = record;
+      const state = String(code || "상태 미기록");
+      counts.set(state, (counts.get(state) || 0) + 1);
+      const card = this.node("details", undefined, "status-row");
+      const summary = this.node("summary");
+      const title = plan_title || record.current_plan_title || record.plan_name;
+      const plan = typeof id === "string" && id && file
+        ? this.button(title || "Plan 열기", () => this.openLinkedPlan(file, id))
+        : this.node("span", title || "Plan 미기록");
+      if (!title && plan.tagName === "BUTTON") {
+        if (!missing.has(id)) missing.set(id, []);
+        missing.get(id).push(plan);
+      }
+      const badge = this.node("span", stateName(state), "status-badge");
+      badge.title = state;
+      badge.dataset.state = state;
+      summary.append(this.node("strong", name), plan,
+        this.node("span", version_no == null ? "" : version_no + "회차", "hint"), badge);
+      card.append(summary);
+      const detail = {};
+      if (note !== undefined) detail.note = note;
+      if (last_pdf_path !== undefined) detail.last_pdf_path = last_pdf_path;
+      if (key && key !== name) detail["기록 키"] = key;
+      if (!file) detail["DB 연결"] = "등록 파일을 찾을 수 없습니다.";
+      if (progress !== undefined && !Array.isArray(progress)) detail.progress = progress;
+      const body = this.node("div", undefined, "status-body");
+      body.append(fields({ ...detail, ...rest }, file),
+        renderProgress(Array.isArray(progress) ? progress : [], file));
+      card.append(body);
+      cards.push({ card, state });
+      host.append(card);
+    }
+    if (cards.length) {
+      for (const [state, count] of [["", cards.length], ...counts]) {
+        const button = this.button((state ? stateName(state) : "전체") + " " + count, () => {
+          for (const item of cards) item.card.hidden = !!state && state !== item.state;
+          for (const chip of filters.children) chip.setAttribute("aria-pressed", String(chip === button));
+        }, "secondary");
+        button.setAttribute("aria-pressed", String(!state));
+        filters.append(button);
+      }
+    }
+    if (common !== undefined) {
+      const info = this.node("details", undefined, "status-info");
+      info.append(this.node("summary", "프로젝트 정보"), fields(common));
+      info.open = !cards.length;
+      host.append(info);
+    }
+    // Limit concurrent reads when older records only contain IDs.
+    const queue = missing.entries();
+    const resolveTitles = async () => {
+      for (const [id, buttons] of queue) {
+        if (!buttons[0].isConnected) return;
+        try {
+          const data = await this.api(this.path("domain", { view: "tasks", focus: id, limit: 1 }));
+          const name = data.groups[0]?.name;
+          for (const button of buttons) button.textContent = name && name !== id ? name : "제목 미기록";
+        } catch {
+          for (const button of buttons) button.textContent = "제목 조회 실패";
+        }
+      }
+    };
+    for (let i = 0; i < Math.min(3, missing.size); i++) resolveTitles();
+  }
+  async openLinkedPlan(file, id) {
+    const version = this.version, request = ++this.linkRequest;
+    try {
+      const data = await this.api(this.path("domain", { view: "tasks", focus: id, limit: 1 }));
+      if (version !== this.version || request !== this.linkRequest) return;
+      const plan = data.groups[0];
+      if (!plan) return this.notify("현재 DB에 없는 Plan입니다 · " + id, true);
+      const linked = plan.file_names || [];
+      const target = (file ? [file] : [this.state.filters.file, ...(plan.assigned_file_names || []), ...linked])
+        .find(name => linked.includes(name) && [...this.filters.file.select.options].some(o => o.value === name));
+      if (!target) return this.notify(file ? file + "에 연결된 Plan이 아닙니다." : "이 Plan에 연결된 등록 파일이 없습니다.", true);
+      this.chooseFile(target, id);
+      this.notify();
+      this.select("tasks");
+    } catch (error) {
+      if (version === this.version && request === this.linkRequest) this.notify(error.message, true);
+    }
+  }
+  chooseFile(file, plan = "", override = true) {
+    this.state.filters = { file };
+    this.state.views.tasks = { file, offset: 0, search: "", focus: "", parent: "", task: plan || this.lastPlans?.get(file) || "" };
+    const query = this.queryFile();
+    if (query && override) this.writeFileDefault(this.schema.path, { file: query, overridden: true });
+  }
+  fileNumber(name) {
+    try {
+      return Number(localStorage.getItem(this.numberKey(name))) || Infinity;
+    } catch {
+      return Infinity;
+    }
+  }
+  numberKey(name) {
+    return JSON.stringify(["dashboard-file-number", this.schema.path, name]);
+  }
+  sortFiles() {
+    const select = this.filters.file?.select;
+    if (!select) return;
+    const selected = select.value;
+    const files = [...select.options].slice(1);
+    files.sort((a, b) => this.fileNumber(a.value) - this.fileNumber(b.value)
+      || a.value.localeCompare(b.value, "ko", { numeric: true }));
+    for (const option of files) {
+      const number = this.fileNumber(option.value);
+      option.textContent = Number.isFinite(number) ? number + " · " + option.value : option.value;
+      select.append(option);
+    }
+    select.value = selected;
+  }
+  numberInput(name) {
+    const input = this.node("input", undefined, "file-number");
+    Object.assign(input, { type: "number", min: "1", max: "999999", step: "1", placeholder: "—" });
+    input.setAttribute("aria-label", name + " 번호");
+    input.title = "이 브라우저에 저장 · 비우면 번호 해제";
+    const number = this.fileNumber(name);
+    if (Number.isFinite(number)) input.value = number;
+    input.addEventListener("change", () => {
+      if (!input.reportValidity()) return;
+      try {
+        if (input.value) localStorage.setItem(this.numberKey(name), String(input.valueAsNumber));
+        else localStorage.removeItem(this.numberKey(name));
+        this.sortFiles();
+      } catch {
+        this.notify("이 브라우저에 번호를 저장하지 못했습니다.", true);
+      }
+    });
+    return input;
   }
   buildFilters(options) {
     const host = this.$("domain-filters");
@@ -421,16 +664,8 @@ window.DomainExplorer = class {
         label.append(hint);
       }
       select.addEventListener("change", () => {
-        this.state.filters[key] = select.value;
-        if (key === "file") {
-          const queryFile = this.queryFile();
-          if (queryFile) {
-            this.writeFileDefault(this.schema?.path, {
-              file: queryFile,
-              overridden: true,
-            });
-          }
-        }
+        if (key === "file") this.chooseFile(select.value);
+        else this.state.filters[key] = select.value;
         Object.assign(this.current, { offset: 0, focus: "" });
         this.save();
         this.chrome();
@@ -439,13 +674,15 @@ window.DomainExplorer = class {
       this.filters[key] = { spec, label, select };
       host.append(label);
     }
+    this.sortFiles();
   }
   chrome() {
     const present = !!this.schema?.name;
     this.$("empty").hidden = present;
-    this.$("domain-explorer").hidden = !present;
+    this.$("domain-explorer").hidden = !present || this.view === "status";
+    this.$("project-status").hidden = !present || this.view !== "status";
     this.tabs.forEach((b) => {
-      b.disabled = !this.schema?.domain_views?.[b.dataset.view];
+      b.disabled = b.dataset.view === "status" ? !present : !this.schema?.domain_views?.[b.dataset.view];
       b.setAttribute("aria-pressed", String(b.dataset.view === this.view));
     });
     const tab = this.tabs.find((button) => button.dataset.view === this.view);
@@ -468,6 +705,7 @@ window.DomainExplorer = class {
       : "전체";
     for (const [key, { label, select }] of Object.entries(this.filters)) {
       label.hidden = !keys.includes(key);
+      if (key === "file") select.options[0].textContent = this.view === "tasks" ? "파일 선택" : this.filters.file.spec.all;
       select.value = this.state.filters[key] || "";
       select.disabled = !!this.current.focus || !!this.current.parent;
     }
@@ -475,13 +713,17 @@ window.DomainExplorer = class {
     this.$("focus-label").textContent = "선택한 항목 · 전체 목록에서 저장된 검색·필터로 돌아갑니다.";
   }
   updateFilterPanel() {
-    this.$("task-filters").open = this.state.filterPanelOpen ?? this.wideFilters.matches;
+    this.$("task-filters").open = (this.view === "tasks" && !this.state.filters.file) ||
+      (this.state.filterPanelOpen ?? this.wideFilters.matches);
   }
   filterKeys() {
     return Object.keys(this.filters).filter((key) => this.filters[key].spec.views.includes(this.view));
   }
   select(view, focus = "", parent = "") {
-    if (!this.schema?.domain_views?.[view]) return;
+    if (view !== "status" && !this.schema?.domain_views?.[view]) return;
+    if (view === "tasks" && focus && !this.state.filters.file) {
+      return this.openLinkedPlan("", focus);
+    }
     this.version++;
     this.$("detail").close();
     this.state.view = view;
@@ -504,6 +746,8 @@ window.DomainExplorer = class {
     );
   }
   async load() {
+    this.linkRequest++;
+    if (this.view === "status") return;
     const version = this.version,
       request = ++this.request,
       result = this.$("domain-results");
@@ -524,6 +768,13 @@ window.DomainExplorer = class {
       if (this.view === "tasks") {
         const select = this.$("task-select");
         select.disabled = true;
+        outlineHost.replaceChildren();
+        if (!filters.file) {
+          select.replaceChildren(new Option("파일을 먼저 선택하세요", ""));
+          this.$("task-count").textContent = "";
+          this.$("domain-note").textContent = "파일을 선택하면 해당 파일의 Plan을 열 수 있습니다.";
+          return;
+        }
         const options = await this.api(
           this.path("domain-options", {
             ...filters,
@@ -562,6 +813,7 @@ window.DomainExplorer = class {
           ? "직접 선택"
           : `${candidates.length}개`;
         if (!this.current.focus) {
+          this.current.file = filters.file;
           this.current.task = task;
           this.save();
         }
@@ -611,6 +863,14 @@ window.DomainExplorer = class {
         result.setAttribute("aria-busy", "false");
     }
   }
+  async copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      this.notify("복사했습니다 · " + text);
+    } catch {
+      this.notify("클립보드 권한을 확인해 주세요. 복사할 값 · " + text, true);
+    }
+  }
   button(title, action, className = "record-link") {
     const b = this.node("button", title, className);
     b.type = "button";
@@ -642,7 +902,7 @@ window.DomainExplorer = class {
     if (tones && Object.hasOwn(tones, value)) { b.dataset.tone = tones[value]; }
     return b;
   }
-  planOutline(outline, { selected = "", showCount = false } = {}) {
+  planOutline(outline, { selected = "", showCount = false, showCountFile = "" } = {}) {
     const box = this.node("div", undefined, "plan-outline");
     const records = new Map((outline?.items || []).map((item) => [item.id, item]));
     if (!records.size) {
@@ -662,24 +922,22 @@ window.DomainExplorer = class {
         while (ancestor && ancestor !== item.id) ancestor = parentOf.get(ancestor);
         if (!ancestor) {
           parentOf.set(item.id, parent);
+          if (!children.has(parent)) children.set(parent, []);
+          children.get(parent).push(item.id);
           break;
         }
-      }
-      for (const parent of item.parents) {
-        if (!records.has(parent) || parent === item.id) continue;
-        if (!children.has(parent)) children.set(parent, []);
-        children.get(parent).push(item.id);
       }
     }
     const rootIds = [...records.keys()].filter((id) => !parentOf.has(id));
     const pendingChildren = [];
-    const appendPlan = (container, id, { nested = false, linked = false } = {}) => {
+    const appendPlan = (container, id, { nested = false } = {}) => {
       const item = records.get(id);
       const entry = this.node(nested ? "li" : "div", undefined, "plan-outline-entry");
       entry.dataset.planEntry = id;
       const line = this.node("div", undefined, "plan-outline-line");
       const button = this.button(item.name, () => {
         if (this.view !== "tasks" || !item.matches) {
+          if (this.view === "files") this.chooseFile(showCountFile, id);
           this.select("tasks", id);
         } else {
           Object.assign(this.current, { task: id, focus: "", parent: "", offset: 0 });
@@ -693,7 +951,7 @@ window.DomainExplorer = class {
         button.setAttribute("aria-current", "true");
         entry.classList.add("is-selected");
       }
-      const hasKids = !linked && children.has(id);
+      const hasKids = children.has(id);
       if (hasKids) {
         const toggle = this.node("button", "▾", "plan-tree-toggle");
         toggle.type = "button";
@@ -718,12 +976,11 @@ window.DomainExplorer = class {
         const files = item.file_names?.join(" · ");
         line.append(this.node("span", [this.copy("ancestor"), files].filter(Boolean).join(" · "), "plan-context"));
       }
-      if (linked) line.append(this.node("span", this.copy("shared_child"), "plan-context"));
       if (item.parents.some((parent) => parent === id || !records.has(parent)))
         line.append(this.node("span", this.copy("unavailable_parent"), "plan-context"));
       entry.append(line);
       container.append(entry);
-      if (!linked && children.has(id)) pendingChildren.push([entry, id]);
+      if (hasKids) pendingChildren.push([entry, id]);
     };
     for (const sequence of planSequences(rootIds, records)) {
       const strip = this.node("div", undefined, "plan-sequence");
@@ -739,7 +996,7 @@ window.DomainExplorer = class {
       for (const sequence of planSequences(children.get(parent), records))
         for (const ids of sequence)
           for (const id of ids)
-            appendPlan(list, id, { nested: true, linked: parentOf.get(id) !== parent });
+            appendPlan(list, id, { nested: true });
       entry.append(list);
     }
     if (outline.truncated)
@@ -933,7 +1190,9 @@ window.DomainExplorer = class {
     this.appendSlot(meta, "tasks", "meta", group);
     if (group.history) { identity.append(this.node("span", this.copy("current_identity"), "hint")); }
     this.appendSlot(identity, "tasks", "identity", group);
-    identity.append(h);
+    const id = this.button(group.id, () => this.copyText(group.id), "record-link plan-id");
+    id.title = "Plan ID 복사";
+    identity.append(id, h);
     header.append(identity, meta);
     card.append(header);
     const context = this.node("div", undefined, "task-context");
@@ -992,6 +1251,7 @@ window.DomainExplorer = class {
     return card;
   }
   tableCell(group, spec) {
+    if (spec.format === "file-number") return this.numberInput(group.id);
     const value = this.value(group, spec);
     switch (spec.format) {
       case "detail":
@@ -999,7 +1259,7 @@ window.DomainExplorer = class {
       case "refs":
         return this.refs(Array.isArray(value) ? value : value ? [value] : [], spec.view);
       case "outline":
-        return value ? this.planOutline(value, { showCount: true }) : this.refs(group[spec.fallback], spec.view);
+        return value ? this.planOutline(value, { showCount: true, showCountFile: group.id }) : this.refs(group[spec.fallback], spec.view);
       case "joined":
         return this.node("span", this.plain(value?.join(" · ")));
       case "json":
@@ -1010,7 +1270,8 @@ window.DomainExplorer = class {
     }
   }
   table(groups) {
-    const columns = this.layout(this.view, "columns");
+    const columns = [...this.layout(this.view, "columns")];
+    if (this.view === "files") columns.unshift({ label: "번호", format: "file-number" });
     const wrap = this.node("div", undefined, "table-scroll"),
       table = this.node("table"),
       head = this.node("thead"),

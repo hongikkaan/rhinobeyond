@@ -1336,3 +1336,86 @@ pre {
     grid-column: 1 / -1;
   }
 }
+
+.project-status { font-size: 14px; overflow-wrap: anywhere; line-height: 1.55; }
+.status-heading, .status-filters { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; }
+.status-heading h2 { margin: 0; font-size: 21px; }
+.status-filters { margin: 16px 0; gap: 8px; }
+.status-filters button { padding: 7px 12px; border-radius: 18px; }
+.status-filters [aria-pressed=true] { background: var(--green); color: white; }
+.status-row, .status-info {
+  margin-bottom: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: white;
+}
+.project-status summary { padding: 15px; cursor: pointer; font-weight: 600; }
+.status-row summary {
+  display: grid;
+  grid-template-columns: 12px minmax(125px, 24%) 1fr auto auto;
+  align-items: center;
+  gap: 8px 14px;
+  list-style: none;
+}
+.status-row summary::-webkit-details-marker { display: none; }
+.status-row summary::before { content: "▸"; color: var(--green); }
+.status-row[open] summary::before { content: "▾"; }
+.status-row[open] { border-color: #97b19a; }
+.status-row summary:hover { background: var(--pale); }
+.status-row summary .record-link { font: inherit; text-align: left; justify-self: start; text-decoration: underline; text-underline-offset: 3px; }
+.status-badge { padding: 4px 10px; background: var(--pale); border-radius: 5px; font-size: 12px; }
+.status-badge[data-state=AGY_RUNNING] { background: #e4eef5; color: #214d70; }
+.status-info { margin-top: 18px; background: transparent; }
+.status-fields {
+  display: grid;
+  grid-template-columns: minmax(100px, 30%) minmax(0, 1fr);
+  gap: 8px 14px;
+  align-items: baseline;
+  padding: 16px;
+  font-size: 13px;
+  margin: 0;
+  border-top: 1px solid var(--line);
+}
+.status-body > .status-fields { grid-template-columns: 8em minmax(0, 1fr); }
+.status-body { display: grid; grid-template-columns: 30% minmax(0, 1fr); }
+.status-body > .status-fields { align-content: start; }
+.status-progress { padding: 16px; border-top: 1px solid var(--line); border-left: 1px solid var(--line); }
+.progress-round + .progress-round { margin-top: 16px; }
+.progress-round > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  white-space: pre-wrap;
+}
+.progress-wrapper { margin-right: 30%; background: var(--pale); }
+.progress-wrapper strong { color: var(--green); }
+.progress-cli { margin-left: 30%; background: #f2f7fb; }
+.progress-cli strong { color: #214d70; }
+.progress-wrapper + .progress-cli { margin-top: 8px; }
+.status-fields dt { color: var(--green); font-weight: 600; }
+.status-fields dd { margin: 0; white-space: pre-wrap; }
+.status-fields .status-fields { border: 0; padding: 0; }
+.status-fields button { margin-left: 5px; }
+.status-fields button, .plan-id {
+  justify-self: start;
+  text-align: left;
+  font-family: Consolas, monospace;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.plan-id { align-self: flex-start; }
+.file-number { width: 86px; padding: 7px; }
+@media (max-width: 800px) {
+  .status-row summary { grid-template-columns: 10px 1fr auto; gap: 6px 10px; }
+  .status-row summary > :nth-child(2) { grid-area: 2 / 2 / 3 / 4; }
+  .status-row summary .hint { grid-column: 2; }
+  .status-badge { grid-area: 1 / 3; }
+  .status-body { grid-template-columns: minmax(0, 1fr); }
+  .status-progress { border-left: 0; }
+  .status-progress:empty { min-height: 5rem; }
+  .status-fields, .status-body > .status-fields { grid-template-columns: minmax(0, 1fr); }
+  .status-fields dd { padding-left: 8px; }
+}

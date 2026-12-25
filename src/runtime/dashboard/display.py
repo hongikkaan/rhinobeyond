@@ -133,7 +133,7 @@ LABELS = {
         "pending": "대기", "running": "진행 중", "completed": "완료",
         "failed": "실패", "blocked": "막힘", "paused": "일시정지",
     },
-    "file_relations": {"assigned": "직접 배정", "context": "Scene·Holon 맥락", "legacy_phase": "이관 전 Phase 연결"},
+    "file_relations": {"context": "Scene·Holon 맥락", "legacy_phase": "이관 전 Phase 연결"},
     "plan_relations": {
         "previous": "직전 Plan", "next": "다음 Plan", "related": "관련 Plan",
         "parent": "부모 Plan", "child": "자식 Plan",
@@ -159,7 +159,6 @@ LABELS = {
         "comparison_choice": "연결된 Plan 나란히 읽기",
         "comparison_hint": "목록의 검색·필터와 독립적으로 연결된 작업을 읽습니다.",
         "ancestor": "상위 맥락",
-        "shared_child": "연결된 하위 Plan",
         "unavailable_parent": "표시할 수 없는 상위 참조 있음",
         "task_context": "Plan context",
     },

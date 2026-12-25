@@ -49,7 +49,7 @@ def test_open_local_artifact_boundary_rules(tmp_path):
         rel = ".almond/produced/plan_abc/01"
         status, body = _post(server, "/api/open-artifact", {"path": rel}, headers=auth)
         assert status == HTTPStatus.OK
-        assert body["opened"] == str(produced_dir.resolve())
+        assert body["copy"] == str(produced_dir.resolve())
 
         typed_en = "file: .almond/produced/plan_abc/01/sheet.pdf"
         status, body = _post(server, "/api/open-artifact", {"path": typed_en}, headers=auth)
@@ -66,4 +66,4 @@ def test_open_local_artifact_boundary_rules(tmp_path):
         assert _post(server, "/api/open-artifact", {"path": str(script)}, headers=auth)[0] == HTTPStatus.FORBIDDEN
         assert _post(server, "/api/open-artifact", {"path": ".almond/missing.pdf"}, headers=auth)[0] == HTTPStatus.NOT_FOUND
 
-    assert opened == [pdf.resolve(), produced_dir.resolve(), pdf.resolve(), pdf.resolve()]
+    assert opened == [pdf.resolve(), pdf.resolve(), pdf.resolve()]
