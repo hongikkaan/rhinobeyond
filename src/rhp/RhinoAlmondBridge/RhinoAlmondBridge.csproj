@@ -30,22 +30,22 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Include="..\Structural_Analysis\*.cs" />
-    <Compile Include="..\Asset_Panel\*.cs" />
-    <Compile Include="..\RhinoTerminal\src\*.cs" />
-    <Compile Include="..\..\..\skills\rhino-almond\scripts\AlmondSpatial.cs" Link="Probes\AlmondSpatial.cs" />
-    <Compile Include="..\..\..\skills\rhino-almond\scripts\AlmondTerrain.cs" Link="Probes\AlmondTerrain.cs" />
-    <Compile Include="..\..\..\skills\rhino-almond\scripts\AlmondJoints.cs" Link="Probes\AlmondJoints.cs" />
-    <ProjectReference Include="..\..\engine\native\Almond.Engine.csproj" />
+    <Compile Remove="tests/**/*.cs" />
+    <Compile Include="../../mcp/almond_mcp/rhino/*.cs" Link="Modeling\%(Filename)%(Extension)" />
+    <Compile Include="../Structural_Analysis/*.cs" />
+    <Compile Include="../Asset_Panel/*.cs" />
+    <Compile Include="../RhinoTerminal/src/*.cs" />
+    <ProjectReference Include="../Engine/Almond.Engine.csproj" />
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="../../mcp/almond_mcp/modeling_policy.json" LogicalName="RhinoAlmondBridge.modeling_policy.json" />
     <!-- Panel tab icons: Almond and Almond Results -->
     <EmbeddedResource Include="Resources\*.ico" />
-    <EmbeddedResource Include="..\RhinoTerminal\src\web\terminal.html" LogicalName="RhinoTerminal.terminal.html" />
-    <EmbeddedResource Include="..\RhinoTerminal\src\web\xterm.js" LogicalName="RhinoTerminal.xterm.js" />
-    <EmbeddedResource Include="..\RhinoTerminal\src\web\xterm.css" LogicalName="RhinoTerminal.xterm.css" />
-    <EmbeddedResource Include="..\RhinoTerminal\src\web\addon-fit.js" LogicalName="RhinoTerminal.addon-fit.js" />
+    <EmbeddedResource Include="../RhinoTerminal/src/web/terminal.html" LogicalName="RhinoTerminal.terminal.html" />
+    <EmbeddedResource Include="../RhinoTerminal/src/web/xterm.js" LogicalName="RhinoTerminal.xterm.js" />
+    <EmbeddedResource Include="../RhinoTerminal/src/web/xterm.css" LogicalName="RhinoTerminal.xterm.css" />
+    <EmbeddedResource Include="../RhinoTerminal/src/web/addon-fit.js" LogicalName="RhinoTerminal.addon-fit.js" />
   </ItemGroup>
 
   <ItemGroup>
