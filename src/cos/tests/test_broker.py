@@ -1,9 +1,10 @@
 """Disposable workers only: exercise the actual broker's concurrency and teardown."""
 import asyncio
+from contextlib import ExitStack
 import unittest
 
 import mcp_types as types
-from cos_host import Broker, PREFIX
+from external_host import Broker
 
 
 CATALOG = {"tools": [{
@@ -14,7 +15,7 @@ CATALOG = {"tools": [{
 
 
 class Rig:
-    def __init__(self):
+    def __init__(self, catalog=CATALOG):
         self.records = [{"host_id": name, "pid": index, "process_start_ticks": str(index)}
                         for index, name in enumerate(("one", "two"), 1)]
         self.controls = {}
@@ -22,9 +23,10 @@ class Rig:
         self.control_gates = {}
         self.start_gate = None
         self.invalidate_on_watch = False
-        self.broker = Broker(CATALOG, control_factory=self.control,
+        self.broker = Broker(catalog, control_factory=self.control,
                              worker_factory=self.worker, host_reader=lambda _: self.records,
                              contract_check=lambda _: None, call_timeout=1,
+                             lease_factory=lambda *_: ExitStack(),
                              watcher_factory=lambda notify: FakeWatcher(self, notify))
 
     def control(self, record):
@@ -41,7 +43,7 @@ class Rig:
         return await self.broker.connect(name, name + ".3dm")
 
     async def call(self, connection):
-        return await self.broker.call(PREFIX + "execute",
+        return await self.broker.call("execute",
                                       {"connection_id": connection["connection_id"], "script": "fixture"})
 
     def invalidate(self, connection):
@@ -176,6 +178,47 @@ class BrokerTests(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self):
         await asyncio.wait_for(self.rig.broker.close(), 3)
 
+    async def test_guide_text_and_original_images_cross_broker_once_with_control_receipt(self):
+        import json
+        from fastmcp import Client, FastMCP
+        from almond_mcp.features.guidance.tools import register
+        from build_catalog import generate
+        guide_server = FastMCP("Guide worker fixture")
+        register(guide_server, object())
+        catalog = await generate()
+        await self.rig.broker.close()
+        self.rig = Rig(catalog)
+        connection = await self.rig.connect()
+        async with Client(guide_server) as client:
+            direct = await client.call_tool("get_modeling_guide", {
+                "topic": "ontological-component-evidence", "include_images": True})
+        worker = self.rig.workers[0]
+        worker.result = types.CallToolResult(content=direct.content)
+        worker.release.set()
+        result = await self.rig.broker.call("get_modeling_guide", {
+            "connection_id": connection["connection_id"],
+            "topic": "ontological-component-evidence", "include_images": True})
+        self.assertIs(result, worker.result)
+        self.assertEqual(worker.calls, 1)
+        self.assertEqual(len(result.content), 3)
+        self.assertIsNone(result.structured_content)
+        self.assertEqual(json.loads(result.content[0].text)["images_included"], 2)
+        self.assertEqual(self.rig.controls["one"].actions.count("begin"), 1)
+        self.assertEqual(self.rig.controls["one"].actions.count("end"), 1)
+
+    async def test_selection_and_connection_return_the_model_filename(self):
+        listing = await self.rig.broker.list_connections()
+        self.assertIn("Use the explicit connection_id from connect", listing["instructions"])
+        target = next(t for t in listing["targets"] if t["host_id"] == "one")
+        self.assertEqual(target["model_path"], "one.3dm")
+        self.assertEqual(target["model_filename"], "one.3dm")
+
+        connection = await self.rig.connect()
+        self.assertEqual(connection["model_path"], target["model_path"])
+        self.assertEqual(connection["model_filename"], target["model_filename"])
+        active = await self.rig.broker.list_connections()
+        self.assertEqual(active["connections"][0]["model_filename"], "one.3dm")
+
     async def test_different_connections_execute_in_parallel_and_preserve_results(self):
         one, two = await self.rig.connect(), await self.rig.connect("two")
         self.assertNotEqual(one["artifact_dir"], two["artifact_dir"])
@@ -204,6 +247,23 @@ class BrokerTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.gather(first, second)
         self.assertEqual(worker.calls, 2)
         self.assertEqual(worker.maximum, 1)
+
+    async def test_queue_timeout_does_not_dispatch_or_poison_the_running_call(self):
+        one = await self.rig.connect()
+        worker = self.rig.workers[0]
+        self.rig.broker.queue_timeout = 0.02
+        first = asyncio.create_task(self.rig.call(one))
+        await worker.entered.wait()
+        try:
+            result = await asyncio.wait_for(self.rig.call(one), 0.3)
+            self.assertTrue(result.is_error)
+            self.assertIn("No operation", result.content[0].text)
+            self.assertEqual(worker.calls, 1)
+            self.assertEqual(self.rig.broker.connections[one["connection_id"]].state, "ready")
+            self.assertNotIn("fail", self.rig.controls["one"].actions)
+        finally:
+            worker.release.set()
+            await first
 
     async def test_stale_id_never_creates_a_worker_or_control(self):
         result = await self.rig.call({"connection_id": "expired"})

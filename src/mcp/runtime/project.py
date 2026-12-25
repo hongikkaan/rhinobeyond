@@ -4,9 +4,11 @@ DB and tmp belong to the model directory. A fresh token owns connection metadata
 neither a port nor a model name is a storage namespace for user data.
 """
 from __future__ import annotations
+from almond_mcp.instruction_text import read_instruction
 
 import argparse
-from contextlib import ExitStack
+import asyncio
+from contextlib import ExitStack, asynccontextmanager
 import ctypes
 from ctypes import wintypes
 import json
@@ -19,6 +21,20 @@ import uuid
 SLOTS = "ABCDEFGHIJ"
 STORAGE_PROTOCOL = 2
 LEGACY_LOCKS = ("launcher.lock", "rhino.lock", "mcp.lock")
+LOCK_WAIT_SECONDS = 10.0
+
+
+@asynccontextmanager
+async def serial_gate(lock: asyncio.Lock, timeout: float = LOCK_WAIT_SECONDS):
+    """Bound only queued-call waiting; an executing owner's lock is untouched."""
+    try:
+        await asyncio.wait_for(lock.acquire(), timeout)
+    except TimeoutError as exc:
+        raise TimeoutError(f"Serialization lock wait exceeded {timeout:g} seconds. No operation was started.") from exc
+    try:
+        yield
+    finally:
+        lock.release()
 
 
 def project_paths(model: str | Path, *, create: bool = False) -> dict[str, str]:
@@ -32,7 +48,7 @@ def project_paths(model: str | Path, *, create: bool = False) -> dict[str, str]:
     if sys.platform == "win32":
         drive_type = ctypes.windll.kernel32.GetDriveTypeW(str(path.anchor))
         if str(path).startswith("\\\\") or drive_type == 4:
-            raise ValueError("Use a local drive, not a network share, for the model and its SQLite DB.")
+            raise ValueError(read_instruction(__file__, 'response-111'))
     storage = path.parent / ".almond"
     for folder in (storage.parent, storage, storage / "tmp"):
         if folder.is_symlink() or (hasattr(folder, "is_junction") and folder.is_junction()):
@@ -40,9 +56,9 @@ def project_paths(model: str | Path, *, create: bool = False) -> dict[str, str]:
         if folder.exists() and not folder.is_dir():
             raise ValueError(f"Expected a folder: {folder}")
     if create:
-        (storage / "tmp").mkdir(parents=True, exist_ok=True)
+        storage.mkdir(parents=True, exist_ok=True)
     return dict(model_path=str(path), project_dir=str(path.parent), storage=str(storage),
-                state_db=str(storage / "scene.sqlite3"), temp=str(storage / "tmp"))
+                state_db=str(storage / "DB"), temp=str(storage / "tmp"))
 
 
 def connection_paths(model: str | Path, slot: str, token: str, *, create: bool = False) -> dict[str, str]:
@@ -54,7 +70,7 @@ def connection_paths(model: str | Path, slot: str, token: str, *, create: bool =
     locations = project_paths(model, create=create)
     storage = Path(locations["storage"])
     session = storage / ".sessions" / token
-    calls = Path(locations["temp"]) / "calls" / token
+    calls = Path(locations["temp"]) / "python" / token
     for folder in (session.parent, session, calls.parent, calls):
         if folder.is_symlink() or (hasattr(folder, "is_junction") and folder.is_junction()):
             raise ValueError("Connection directories must not be directory links.")
@@ -64,7 +80,6 @@ def connection_paths(model: str | Path, slot: str, token: str, *, create: bool =
         session.parent.mkdir(parents=True, exist_ok=True)
         # A generation is never reused, even when its old lock handles are gone.
         session.mkdir(exist_ok=False)
-        calls.mkdir(parents=True, exist_ok=False)
     return dict(locations, session_dir=str(session), ready_path=str(session / "ready.json"),
                 call_root=str(calls))
 
@@ -207,16 +222,16 @@ def process_start_ticks(pid: int) -> str:
 
 def verify_process(binding: dict) -> None:
     if process_start_ticks(int(binding["pid"])) != str(binding["process_start_ticks"]):
-        raise RuntimeError("The bound Rhino process ended or its PID was reused. Reconnect.")
+        raise RuntimeError(read_instruction(__file__, 'response-107'))
 
 
 def read_binding(path: str | Path, token: str) -> tuple[dict, dict]:
     path = Path(path).resolve(strict=True)
     binding = read_json(path)
     if binding.get("token") != token or binding.get("schema") != "almond-project":
-        raise RuntimeError("Connection binding changed. Close this Codex and restart the slot.")
+        raise RuntimeError(read_instruction(__file__, 'response-108'))
     if binding.get('valid') is False:
-        raise RuntimeError("Rhino document connection ended or changed. Exit Codex and reconnect with almond.")
+        raise RuntimeError(read_instruction(__file__, 'response-109'))
     slot = binding.get("label")
     if not isinstance(slot, str) or len(slot) != 1 or slot not in SLOTS or binding.get("port") != 5501 + SLOTS.index(slot):
         raise RuntimeError("Invalid slot/port binding.")
@@ -234,7 +249,7 @@ def read_binding(path: str | Path, token: str) -> tuple[dict, dict]:
         # explicitly reject it before opening the DB; it is not a shared session.
         paths = project_paths(binding["model_path"])
         if path != Path(paths["storage"]) / "ready.json":
-            raise RuntimeError("Model and .almond folder do not match. Restart the connection.")
+            raise RuntimeError(read_instruction(__file__, 'response-120'))
     return binding, paths
 
 
