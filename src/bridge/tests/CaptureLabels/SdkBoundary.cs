@@ -1,4 +1,5 @@
 using System.Drawing;
+using Rhino.Display;
 using Rhino.DocObjects;
 using Rhino.Geometry;
 
@@ -9,6 +10,8 @@ namespace Rhino
         public ObjectTable Objects { get; } = new();
         public GroupTable Groups { get; } = new();
         public LayerTable Layers { get; } = new();
+        public UnitSystem ModelUnitSystem { get; set; } = UnitSystem.Meters;
+        public double ModelAbsoluteTolerance { get; set; } = 0.001;
     }
 
     public sealed class LayerTable : List<Layer>
@@ -26,10 +29,17 @@ namespace Rhino
     public sealed class ObjectTable
     {
         private readonly List<RhinoObject> items = new();
-        public void Add(RhinoObject obj) => items.Add(obj);
+        private readonly List<ClippingPlaneObject> clippingPlanes = new();
+        public void Add(RhinoObject obj)
+        {
+            items.Add(obj);
+            if (obj is ClippingPlaneObject cp) clippingPlanes.Add(cp);
+        }
         public IEnumerable<RhinoObject> GetObjectList(ObjectEnumeratorSettings _) => items.Where(o => o.Visible);
         public RhinoObject[] GetSelectedObjects(bool _lights, bool _grips) => items.ToArray();
         public RhinoObject FindId(Guid id) => items.FirstOrDefault(o => o.Id == id);
+        public ClippingPlaneObject[] FindClippingPlanesForViewport(RhinoViewport viewport) =>
+            clippingPlanes.Where(cp => !cp.IsDeleted && cp.ActiveViewportIds.Contains(viewport.Id)).ToArray();
     }
 }
 
@@ -89,6 +99,26 @@ namespace Rhino.DocObjects
         public GeometryProxy Geometry { get; }
     }
 
+    public sealed class ClippingPlaneSurfaceProxy
+    {
+        public Plane Plane { get; set; }
+        public Guid[] BoundViewports { get; set; } = Array.Empty<Guid>();
+        public Guid[] ViewportIds() => BoundViewports;
+    }
+
+    public sealed class ClippingPlaneObject : RhinoObject
+    {
+        public ClippingPlaneObject(Plane plane, params Guid[] viewportIds)
+            : base(new BoundingBox(plane.Origin - new Vector3d(1, 1, 1), plane.Origin + new Vector3d(1, 1, 1)), "ClipPlane", "ClipPlane", 0)
+        {
+            ActiveViewportIds = new HashSet<Guid>(viewportIds);
+            ClippingPlaneGeometry = new ClippingPlaneSurfaceProxy { Plane = plane, BoundViewports = viewportIds };
+        }
+
+        public HashSet<Guid> ActiveViewportIds { get; }
+        public ClippingPlaneSurfaceProxy ClippingPlaneGeometry { get; }
+    }
+
     public sealed class GeometryProxy
     {
         private readonly BoundingBox bounds;
@@ -134,16 +164,58 @@ namespace Rhino.DocObjects
 
 namespace Rhino.Display
 {
+    public sealed class DisplayPipelineAttributes
+    {
+        public bool ShadingEnabled { get; set; } = true;
+        public bool XrayAllObjects { get; set; } = false;
+    }
+
+    public sealed class DisplayModeDescription
+    {
+        public string EnglishName { get; set; } = "Shaded";
+        public DisplayPipelineAttributes DisplayAttributes { get; set; } = new();
+    }
+
     public sealed class RhinoViewport
     {
+        public Guid Id { get; set; } = Guid.NewGuid();
         public Size Size { get; set; } = new(1024, 768);
+        public Point3d CameraLocation { get; set; } = new(0, 0, 1000);
+        public Vector3d CameraDirection { get; set; } = new(0, 0, -1);
+        public Plane? NearPlaneOverride { get; set; }
+        public DisplayModeDescription DisplayMode { get; set; }
+        public Func<Point3d, Point2d> CustomProjector { get; set; }
+        public Func<int, int, Point3d> MockZBufferLookup { get; set; }
+
+        public bool GetFrustumNearPlane(out Plane plane)
+        {
+            if (NearPlaneOverride.HasValue)
+            {
+                plane = NearPlaneOverride.Value;
+                return true;
+            }
+            plane = new Plane(CameraLocation + CameraDirection * 1.0, -CameraDirection);
+            return true;
+        }
 
         public bool IsVisible(BoundingBox bounds)
         {
             if (!bounds.IsValid) return false;
+            if (CustomProjector != null) return true;
             return bounds.Max.X >= 0 && bounds.Min.X <= Size.Width && bounds.Max.Y >= 0 && bounds.Min.Y <= Size.Height;
         }
 
-        public Point2d WorldToClient(Point3d point) => new(point.X, point.Y);
+        public Point2d WorldToClient(Point3d point) =>
+            CustomProjector != null ? CustomProjector(point) : new Point2d(point.X, point.Y);
+    }
+
+    public sealed class ZBufferCapture : IDisposable
+    {
+        private readonly RhinoViewport viewport;
+        public ZBufferCapture(RhinoViewport viewport) => this.viewport = viewport;
+        public int HitCount() => viewport?.MockZBufferLookup != null ? 1 : 0;
+        public Point3d WorldPointAt(int x, int y) =>
+            viewport?.MockZBufferLookup != null ? viewport.MockZBufferLookup(x, y) : Point3d.Unset;
+        public void Dispose() { }
     }
 }
