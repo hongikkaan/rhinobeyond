@@ -22,6 +22,14 @@ async function checkJourney(page, { url, plan, step, phase }) {
   await taskPicker.selectOption(plan);
   const card = page.locator(`[data-task-group="${plan}"] > .task-card`);
   await card.getByText("새 입구 검토", { exact: true }).waitFor();
+  await card.getByText("배정 파일 · Lobby.3dm", { exact: true }).waitFor();
+  await card.getByText("Scene·Holon 맥락 · Courtyard.3dm", { exact: true }).waitFor();
+
+  await tabs.locator('[data-view="files"]').click();
+  for (const [name, relation] of [["Lobby.3dm", "직접 배정"], ["Courtyard.3dm", "Scene·Holon 맥락"]]) {
+    const row = page.getByRole("row").filter({ has: page.getByRole("button", { name, exact: true }) });
+    await row.locator(`[data-plan-entry="${plan}"]`).getByText(relation, { exact: true }).waitFor();
+  }
 
   await tabs.getByRole("button", { name: /Scene 조회$/ }).click();
   await taskTab.click();
@@ -32,6 +40,7 @@ async function checkJourney(page, { url, plan, step, phase }) {
 
   await card.getByRole("button", { name: "이전 회차" }).click();
   await card.getByText("기존 입구 검토", { exact: true }).waitFor();
+  await card.getByText("현재 연결된 Phase · 파일", { exact: true }).waitFor();
   const panel = card.locator(`[data-step-id="${step}"]`);
   await panel.locator("summary").click();
   await panel.getByRole("button", { name: /Step 전체 기록/ }).click();

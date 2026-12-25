@@ -13,16 +13,16 @@ def create_sample(path):
     store = AlmondStore(path)
     for name in ("Lobby.3dm", "Courtyard.3dm"):
         store.upsert_project_file(name)
-    lobby = store.create_scene("로비 입구", file_name="Lobby.3dm")
+    store.create_scene("로비 입구", file_name="Lobby.3dm")
     garden = store.create_scene("안뜰", file_name="Courtyard.3dm")
-    survey = store.create_phase("기본 설계", file_name=["Lobby.3dm", "Courtyard.3dm"])
-    review = store.create_phase("설계 검토", file_name="Courtyard.3dm")
+    survey = store.create_phase("기본 설계")
+    review = store.create_phase("설계 검토")
     plan = store.create_plan(
         goal="입구의 동선과 개구부를 검토한다.", title="입구 설계", scope="component",
-        phase_id=survey["phase_id"], scene_ids=[lobby["scene_id"], garden["scene_id"]],
+        phase_id=survey["phase_id"], scene_ids=[garden["scene_id"]], file_name=["Lobby.3dm"],
     )
     store.create_plan(goal="안뜰을 검토한다.", title="안뜰 검토", scope="component",
-                      phase_id=review["phase_id"], scene_ids=[garden["scene_id"]])
+                      phase_id=review["phase_id"], scene_ids=[garden["scene_id"]], file_name=["Courtyard.3dm"])
 
     plan_id, step_id = plan["plan_id"], plan["steps"][0]["step_id"]
     store.execute_looping(plan_id, feedback="기존 입구 검토")

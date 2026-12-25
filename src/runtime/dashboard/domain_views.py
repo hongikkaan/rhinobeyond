@@ -15,6 +15,8 @@ PAGE_SIZE = 20
 RELATED_LIMIT = 200
 LINK_LIMIT = 2000
 KINDS = ("files", "scenes", "holons", "phases", "tasks", "steps")
+PLAN_FILES = "generation_plan_files"
+PHASE_FILES = "generation_phase_files"
 PLAN_OUTLINE_FIELDS = ("plan_id", "title", "name", "status", "previous_id", "parent_plan_json", "child_plan_json",
                        "phase_id", "scene_id")
 
@@ -59,7 +61,7 @@ class DomainViews:
         self.notes = []
         self.outline_catalogue = None
         entries = {row[1]: (row[2], row[3]) for row in connection.execute("PRAGMA table_list") if row[0] == "main"}
-        for name in ("project_files", "generation_phase_files", "generation_plan_ontological",
+        for name in ("project_files", PLAN_FILES, PHASE_FILES, "generation_plan_ontological",
                      "scenes", "ontological_holons", "components", "generation_phases",
                      "generation_plans", "generation_plan_steps", "generation_loop_steps", "generation_plan_scenes", "ontological_scene_context",
                      "scene_ontological", "_scene_component_refs", "scene_components", "document_objects",
@@ -149,16 +151,9 @@ class DomainViews:
             if self.has(table, "file_name"):
                 params += (file,)
         elif file and kind == "phases":
-            if "generation_phase_files" in self.columns:
-                valid = self.has("generation_phase_files", "phase_id", "file_name")
-                where += ' AND phase_id IN (SELECT phase_id FROM generation_phase_files WHERE file_name=?)' if valid else ' AND 0'
-                if valid:
-                    params += (file,)
-            elif self.has(table, "file_name"):
-                where += ' AND file_name=?'
-                params += (file,)
-            else:
-                where += ' AND 0'
+            phase_where, phase_params = self.phase_file_filter(file)
+            where += " AND " + phase_where
+            params += phase_params
         if kind == "holons" and scene:
             scene_where, scene_params = self.holon_scene_filter(scene)
             where += " AND (" + scene_where + ")"
@@ -170,6 +165,8 @@ class DomainViews:
             raise ValueError("이 DB의 항목 ID 형식은 도메인 조회에서 지원하지 않습니다.")
         if kind == "tasks":
             groups = self.tasks(records, loop_no)
+        elif kind == "phases":
+            groups = self.phases(records, file)
         else:
             groups = self.step_groups(records) if kind == "steps" else getattr(self, kind)(records)
         if kind == "phases" and not more and not focus:
@@ -213,10 +210,12 @@ class DomainViews:
                               self.order("generation_plans", "title", "plan_id"), fields=PLAN_OUTLINE_FIELDS)
         if len(tasks) > LINK_LIMIT:
             self.notes.append(f"tasks: 선택 목록은 처음 {LINK_LIMIT}개만 표시합니다. 필터나 검색으로 범위를 좁혀 주세요.")
-        result["tasks"] = [self.ref(row, "plan_id", "title", "name") for row in tasks[:LINK_LIMIT]]
+        tasks = tasks[:LINK_LIMIT]
+        file_relations = self._file_relations(tasks, file)
+        result["tasks"] = [self._task_ref(row, file_relations) for row in tasks]
         result["statuses"] = self.plan_statuses()
         result["has_execution_history"] = self.has_execution_history()
-        result["plan_outline"] = self.plan_outline(tasks[:LINK_LIMIT], include_context_files=bool(file))
+        result["plan_outline"] = self.plan_outline(tasks, file_relations)
         return {**result, "notes": list(dict.fromkeys(self.notes))}
 
     def plan_statuses(self):
@@ -258,7 +257,7 @@ class DomainViews:
             evidence += f" AND NOT ({references.format(field='generation_plans.artifact_refs_json')})"
         return evidence
 
-    def plan_outline(self, matches, *, include_context_files=False):
+    def plan_outline(self, matches, file_relations):
         if not matches:
             return {"items": [], "truncated": False}
         if self.outline_catalogue is None:
@@ -294,9 +293,9 @@ class DomainViews:
             previous_ref = None
             if isinstance(previous, str) and 0 < len(previous) <= 200:
                 previous_ref = {"id": previous, "name": label(catalogue[previous], "title", "name") if previous in catalogue else None}
-            item = {**self.ref(row, "plan_id", "title", "name"), "status": row.get("status"),
+            item = {**self._task_ref(row, file_relations), "status": row.get("status"),
                     "matches": key in matched_ids, "parents": sorted(parents[key]), "previous": previous_ref}
-            if not item["matches"] and include_context_files:
+            if not item["matches"] and file_relations:
                 item["file_names"] = self.task_context(row)["file_names"]
             items.append(item)
         return {"items": items, "truncated": truncated}
@@ -330,14 +329,10 @@ class DomainViews:
                 clauses.append("0")
         if file:
             matches, values = [], []
-            if self.has("generation_plans", "phase_id"):
-                if "generation_phase_files" in self.columns:
-                    if self.has("generation_phase_files", "phase_id", "file_name"):
-                        matches.append('EXISTS (SELECT 1 FROM generation_phase_files pf WHERE pf.phase_id=generation_plans.phase_id AND pf.file_name=?)')
-                        values.append(file)
-                elif self.has("generation_phases", "phase_id", "file_name"):
-                    matches.append('EXISTS (SELECT 1 FROM generation_phases p WHERE p.phase_id=generation_plans.phase_id AND p.file_name=?)')
-                    values.append(file)
+            explicit_match, _ = self._stored_file_filter()
+            if explicit_match:
+                matches.append(explicit_match)
+                values.append(file)
             if self.has("scenes", "scene_id", "file_name"):
                 if "generation_plan_scenes" in self.columns:
                     if self.has("generation_plan_scenes", "plan_id", "scene_id"):
@@ -353,6 +348,55 @@ class DomainViews:
             params.extend(values)
         return " AND ".join(clauses) or "1", tuple(params)
 
+    def _stored_file_filter(self):
+        # The Plan table takes precedence even when the selected Plan is unassigned.
+        if PLAN_FILES in self.columns:
+            if self.has(PLAN_FILES, "plan_id", "file_name"):
+                return f"EXISTS (SELECT 1 FROM {PLAN_FILES} f WHERE f.plan_id=generation_plans.plan_id AND f.file_name=?)", "assigned"
+            return "", ""
+        if not self.has("generation_plans", "phase_id"):
+            return "", ""
+        if PHASE_FILES in self.columns:
+            if self.has(PHASE_FILES, "phase_id", "file_name"):
+                return f"EXISTS (SELECT 1 FROM {PHASE_FILES} f WHERE f.phase_id=generation_plans.phase_id AND f.file_name=?)", "legacy_phase"
+            return "", ""
+        if self.has("generation_phases", "phase_id", "file_name"):
+            return "EXISTS (SELECT 1 FROM generation_phases f WHERE f.phase_id=generation_plans.phase_id AND f.file_name=?)", "legacy_phase"
+        return "", ""
+
+    def _file_relations(self, records, file):
+        if not records or not file:
+            return {}
+        ids = [row["plan_id"] for row in records]
+        relations = dict.fromkeys(ids, "context")
+        where, relation = self._stored_file_filter()
+        if where:
+            placeholders = ",".join("?" for _ in ids)
+            rows = self.db.execute(f"SELECT plan_id FROM generation_plans WHERE {where} AND plan_id IN ({placeholders})",
+                                   (file, *ids))
+            relations.update((plan_id, relation) for plan_id, in rows)
+        return relations
+
+    def _task_ref(self, row, file_relations):
+        result = self.ref(row, "plan_id", "title", "name")
+        if result["id"] in file_relations:
+            result["file_relation"] = file_relations[result["id"]]
+        return result
+
+    def phase_file_filter(self, file):
+        if PLAN_FILES in self.columns:
+            if not self.has("generation_plans", "plan_id", "phase_id"):
+                return "0", ()
+            task_where, params = self.task_filter(file=file)
+            return "phase_id IN (SELECT phase_id FROM generation_plans WHERE " + task_where + ")", params
+        if PHASE_FILES in self.columns:
+            if self.has(PHASE_FILES, "phase_id", "file_name"):
+                return f"phase_id IN (SELECT phase_id FROM {PHASE_FILES} WHERE file_name=?)", (file,)
+            return "0", ()
+        if self.has("generation_phases", "file_name"):
+            return "file_name=?", (file,)
+        return "0", ()
+
     def files(self, records):
         result = []
         for row in records:
@@ -361,23 +405,22 @@ class DomainViews:
             holons = self.rows(self.holon_table, 'file_name=?', (name,), self.order(self.holon_table, 'name', self.holon_key), RELATED_LIMIT + 1) if self.holon_table and self.has(self.holon_table, 'file_name') else []
             phases = []
             if self.has('generation_phases', 'phase_id', 'name'):
-                if 'generation_phase_files' in self.columns:
-                    if self.has('generation_phase_files', 'phase_id', 'file_name'):
-                        phases = self.rows('generation_phases', 'phase_id IN (SELECT phase_id FROM generation_phase_files WHERE file_name=?)', (name,), self.order('generation_phases', 'name', 'phase_id'), RELATED_LIMIT + 1)
-                elif self.has('generation_phases', 'file_name'):
-                    phases = self.rows('generation_phases', 'file_name=?', (name,), limit=RELATED_LIMIT + 1)
+                phase_where, phase_params = self.phase_file_filter(name)
+                phases = self.rows('generation_phases', phase_where, phase_params,
+                                   self.order('generation_phases', 'name', 'phase_id'), RELATED_LIMIT + 1)
             tasks = []
             if self.has('generation_plans', 'plan_id'):
                 where, params = self.task_filter(file=name)
                 tasks = self.rows('generation_plans', where, params, self.order('generation_plans', 'title', 'plan_id'),
                                   RELATED_LIMIT + 1, fields=PLAN_OUTLINE_FIELDS)
             tasks = self.limited(tasks, '파일 Task')
+            file_relations = self._file_relations(tasks, name)
             result.append({'id': name, 'name': name, 'file_name': name, 'description': row.get('description'), 'registered': row.get('registered'),
                            'scenes': [self.ref(item, 'scene_id', 'name') for item in self.limited(scenes, '파일 Scene')],
                            'holons': [self.ref(item, self.holon_key, 'name') for item in self.limited(holons, '파일 Holon')],
                            'phases': [self.ref(item, 'phase_id', 'name') for item in self.limited(phases, '파일 Phase')],
-                           'tasks': [self.ref(item, 'plan_id', 'title', 'name') for item in tasks],
-                           'plan_outline': self.plan_outline(tasks, include_context_files=True)})
+                           'tasks': [self._task_ref(item, file_relations) for item in tasks],
+                           'plan_outline': self.plan_outline(tasks, file_relations)})
         return result
 
     def limited(self, records, description):
@@ -493,10 +536,11 @@ class DomainViews:
                            "availability": row.get("availability", "미기록")})
         return result
 
-    def phases(self, records):
+    def phases(self, records, file):
         result = []
+        where, params = self.task_filter(file=file) if PLAN_FILES in self.columns else ("1", ())
         for row in records:
-            tasks = self.rows("generation_plans", "phase_id=?", (row["phase_id"],),
+            tasks = self.rows("generation_plans", "phase_id=? AND " + where, (row["phase_id"], *params),
                               self.order("generation_plans", "title", "plan_id"), RELATED_LIMIT + 1)
             result.append({"id": row["phase_id"], "name": label(row, "name"), "file_names": self.phase_files(row),
                            "tasks": self.limited(tasks, "Phase 소속 Task")})
@@ -549,15 +593,22 @@ class DomainViews:
         return result
 
     def phase_files(self, phase):
-        if not phase:
+        if not phase or PLAN_FILES in self.columns:
             return []
-        if "generation_phase_files" in self.columns:
-            if not self.has("generation_phase_files", "phase_id", "file_name"):
+        if PHASE_FILES in self.columns:
+            if not self.has(PHASE_FILES, "phase_id", "file_name"):
                 return []
-            rows = self.rows("generation_phase_files", "phase_id=?", (phase["phase_id"],),
-                             self.order("generation_phase_files", "position", "file_name"), RELATED_LIMIT + 1)
+            rows = self.rows(PHASE_FILES, "phase_id=?", (phase["phase_id"],),
+                             self.order(PHASE_FILES, "position", "file_name"), RELATED_LIMIT + 1)
             return [row["file_name"] for row in self.limited(rows, "Phase 파일") if isinstance(row.get("file_name"), str) and row["file_name"]]
         return [phase["file_name"]] if phase.get("file_name") else []
+
+    def plan_files(self, plan_id):
+        if not self.has(PLAN_FILES, "plan_id", "file_name"):
+            return []
+        rows = self.rows(PLAN_FILES, "plan_id=?", (plan_id,),
+                         self.order(PLAN_FILES, "position", "file_name"), RELATED_LIMIT + 1)
+        return [row["file_name"] for row in self.limited(rows, "Plan 파일") if isinstance(row.get("file_name"), str) and row["file_name"]]
 
     def task_context(self, record):
         phase_id = record.get("phase_id")
@@ -568,15 +619,18 @@ class DomainViews:
         else:
             ids = [record["scene_id"]] if record.get("scene_id") else []
         scenes = self.indexed("scenes", "scene_id", ids) if self.has("scenes", "scene_id") else {}
-        files = set(self.phase_files(phase))
-        files.update(row["file_name"] for row in scenes.values() if isinstance(row.get("file_name"), str) and row["file_name"])
+        assigned_files = self.plan_files(record["plan_id"])
+        legacy_files = self.phase_files(phase)
+        context_files = {row["file_name"] for row in scenes.values() if isinstance(row.get("file_name"), str) and row["file_name"]}
         if self.holon_table and self.has(self.holon_table, "file_name"):
             ids = [right for _, right in self.links("generation_plan_ontological", "plan_id", "ontological_id", [record["plan_id"]])]
             holons = self.indexed(self.holon_table, self.holon_key, ids)
-            files.update(row["file_name"] for row in holons.values() if isinstance(row.get("file_name"), str) and row["file_name"])
+            context_files.update(row["file_name"] for row in holons.values() if isinstance(row.get("file_name"), str) and row["file_name"])
         return {"phase": self.ref(phase, "phase_id", "name") if phase else None,
                 "scenes": [self.ref(row, "scene_id", "name") for row in scenes.values()],
-                "file_names": sorted(files)}
+                "assigned_file_names": assigned_files, "context_file_names": sorted(context_files),
+                "legacy_phase_file_names": legacy_files,
+                "file_names": sorted(context_files.union(assigned_files, legacy_files))}
 
     @staticmethod
     def incoming_task_relations(records, catalogue):
@@ -681,4 +735,6 @@ class DomainViews:
             loop = loop_row(self, key, loop_no)
             records[0].update(feedback=loop.get("feedback"), loop_created_at=loop.get("created_at"),
                               loop_artifact_dir=stored_loop_directory(self, key, loop_no))
-        return {"title": label(records[0], name), "fields": records[0]}
+        if kind == "tasks" and self.has(PLAN_FILES, "plan_id", "file_name"):
+            records[0]["file_name"] = self.plan_files(key)
+        return {"title": label(records[0], name), "fields": records[0], "notes": self.notes}

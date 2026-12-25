@@ -8,6 +8,11 @@ const planStatusLabels = new Map(Object.entries({
   paused: "일시정지",
 }));
 const filterLabels = { file: "파일", phase: "Phase", scene: "Scene", status: "상태", execution: "실행 이력" };
+const fileRelationLabels = {
+  assigned: "직접 배정",
+  context: "Scene·Holon 맥락",
+  legacy_phase: "이관 전 Phase 연결",
+};
 const planRelationLabels = {
   previous: "직전 Plan",
   next: "다음 Plan",
@@ -439,8 +444,9 @@ window.DomainExplorer = class {
           names.set(item.name, (names.get(item.name) || 0) + 1);
         select.replaceChildren(
           ...candidates.map((item) => {
+            const fileRelation = fileRelationLabels[item.file_relation];
             const option = new Option(
-              item.name + (names.get(item.name) > 1 ? ` · ${item.id}` : ""),
+              item.name + (names.get(item.name) > 1 ? ` · ${item.id}` : "") + (fileRelation ? ` · ${fileRelation}` : ""),
               item.id,
             );
             option.title = item.id;
@@ -591,6 +597,8 @@ window.DomainExplorer = class {
       button.dataset.outlinePlan = id;
       if (selected === id) button.setAttribute("aria-current", "true");
       line.append(button, this.status(item.status));
+      const fileRelation = fileRelationLabels[item.file_relation];
+      if (fileRelation) line.append(this.node("span", fileRelation, "plan-context"));
       if (!item.matches) {
         const files = item.file_names?.join(" · ");
         line.append(this.node("span", files ? "상위 맥락 · " + files : "상위 맥락", "plan-context"));
@@ -821,15 +829,16 @@ window.DomainExplorer = class {
       this.node("span", `REV ${group.revision ?? "미기록"}`, "task-revision"),
     );
     if (group.history) identity.append(this.node("span", "현재 연결된 Phase · 파일", "hint"));
+    const assigned = group.assigned_file_names?.join(" · ");
     identity.append(
       this.node("span", group.phase?.name || "Phase 미지정", "task-phase"),
-      this.node(
-        "span",
-        (group.file_names || []).join(" · ") || "파일 미지정",
-        "task-files",
-      ),
-      h,
+      this.node("span", `배정 파일 · ${assigned || "미지정"}`, "task-files"),
     );
+    for (const [field, label] of [["context_file_names", "Scene·Holon 맥락"], ["legacy_phase_file_names", "이관 전 Phase 연결"]]) {
+      const names = group[field]?.join(" · ");
+      if (names) identity.append(this.node("span", `${label} · ${names}`, "task-files"));
+    }
+    identity.append(h);
     header.append(identity, meta);
     card.append(header);
     const context = this.node("div", undefined, "task-context");

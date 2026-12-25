@@ -67,7 +67,25 @@ def test_dashboard_filters_stored_context_and_keeps_previous_loop_evidence(tmp_p
         task = body["groups"][0]
         assert task["loop_no"] == 2
         assert task["file_names"] == ["Courtyard.3dm", "Lobby.3dm"]
+        assert task["assigned_file_names"] == ["Lobby.3dm"]
+        assert task["context_file_names"] == ["Courtyard.3dm"]
         assert task["steps"][0]["takeaways"] == "새 입구 확장"
+
+        status, body = request_domain("domain", view="files", focus="Lobby.3dm")
+        assert status == HTTPStatus.OK
+        assert [(item["id"], item["file_relation"]) for item in body["groups"][0]["tasks"]] == [(plan, "assigned")]
+        status, body = request_domain("domain", view="files", focus="Courtyard.3dm")
+        assert status == HTTPStatus.OK
+        matches = {item["id"]: item["file_relation"] for item in body["groups"][0]["plan_outline"]["items"]}
+        assert matches[plan] == "context"
+
+        status, body = request_domain("domain-options", file="Courtyard.3dm", phase=phase)
+        assert status == HTTPStatus.OK
+        assert [(item["id"], item["file_relation"]) for item in body["tasks"]] == [(plan, "context")]
+
+        status, body = request_domain("domain-detail", view="tasks", id=plan, loop_no=2)
+        assert status == HTTPStatus.OK
+        assert body["fields"]["file_name"] == ["Lobby.3dm"]
 
         status, body = request_domain("domain-detail", view="steps", id=step, parent=plan, loop_no=1)
         assert status == HTTPStatus.OK
@@ -75,6 +93,52 @@ def test_dashboard_filters_stored_context_and_keeps_previous_loop_evidence(tmp_p
         assert body["fields"]["takeaways"] == "기존 입구 유지"
         assert body["fields"]["output_refs"] == ["drawings/old.pdf"]
 
+    assert path.read_bytes() == original
+
+
+@pytest.mark.parametrize("plan_files", [False, True], ids=["legacy-phase-files", "direct-plan-files"])
+def test_dashboard_reads_file_membership_from_the_stored_contract(tmp_path, plan_files):
+    path = tmp_path / "Design.sqlite3"
+    with closing(sqlite3.connect(path)) as writer, writer:
+        writer.executescript("""
+            CREATE TABLE project_files (file_name TEXT PRIMARY KEY);
+            INSERT INTO project_files VALUES ('Design.3dm'), ('Survey.3dm');
+            CREATE TABLE generation_phases (phase_id TEXT PRIMARY KEY, name TEXT);
+            INSERT INTO generation_phases VALUES ('review', 'Review');
+            CREATE TABLE generation_phase_files (phase_id TEXT, file_name TEXT, position INTEGER);
+            INSERT INTO generation_phase_files VALUES ('review', 'Design.3dm', 0);
+            CREATE TABLE generation_plans (plan_id TEXT PRIMARY KEY, title TEXT, phase_id TEXT);
+            INSERT INTO generation_plans VALUES ('a', 'A', 'review'), ('b', 'B', 'review'), ('c', 'C', NULL);
+            CREATE TABLE scenes (scene_id TEXT PRIMARY KEY, name TEXT, file_name TEXT);
+            INSERT INTO scenes VALUES ('survey', 'Survey', 'Survey.3dm');
+            CREATE TABLE generation_plan_scenes (plan_id TEXT, scene_id TEXT);
+            INSERT INTO generation_plan_scenes VALUES ('b', 'survey');
+        """)
+        if plan_files:
+            writer.executescript("""
+                CREATE TABLE generation_plan_files (plan_id TEXT, file_name TEXT, position INTEGER);
+                INSERT INTO generation_plan_files VALUES
+                    ('a', 'Design.3dm', 0), ('c', 'Survey.3dm', 0), ('c', 'Design.3dm', 1);
+            """)
+    dashboard = Database(path)
+    original = path.read_bytes()
+
+    file_view = dashboard.domain_page("files", focus="Design.3dm")["groups"][0]
+    expected = ["a", "c"] if plan_files else ["a", "b"]
+    assert [task["id"] for task in file_view["tasks"]] == expected
+    assert {task["file_relation"] for task in file_view["tasks"]} == {"assigned" if plan_files else "legacy_phase"}
+    assert [phase["id"] for phase in file_view["phases"]] == ["review"]
+    task_view = dashboard.domain_page("tasks", file="Design.3dm")["groups"]
+    assert [task["id"] for task in task_view] == expected
+    assert task_view[1]["file_names"] == ["Design.3dm", "Survey.3dm"]
+    assert task_view[1]["assigned_file_names"] == (["Survey.3dm", "Design.3dm"] if plan_files else [])
+    assert task_view[1]["legacy_phase_file_names"] == ([] if plan_files else ["Design.3dm"])
+    phase_view = dashboard.domain_page("phases", file="Design.3dm")["groups"]
+    assert [item["id"] for item in phase_view] == (["review", None] if plan_files else ["review"])
+    assert [task["plan_id"] for task in phase_view[0]["tasks"]] == (["a"] if plan_files else ["a", "b"])
+    unassigned = dashboard.domain_page("tasks", focus="b", file="Survey.3dm")["groups"][0]
+    assert unassigned["assigned_file_names"] == []
+    assert unassigned["context_file_names"] == ["Survey.3dm"]
     assert path.read_bytes() == original
 
 
