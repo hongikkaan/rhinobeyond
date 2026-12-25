@@ -110,6 +110,13 @@ else:
 3. Use RhinoCommon directly inside the loop (skip `rhinoscriptsyntax` overhead).
 4. Re-enable redraw and call `doc.Views.Redraw()` in a `try`/`finally` so a crash never leaves the viewport frozen.
 
+### Modeling finishes from slab or wall faces
+
+When adding floor/surface finishes over an existing structural slab without altering the structural Brep:
+1. Identify the target top face (`BrepFace`) and copy it with `face_brep = face.DuplicateFace(False)`.
+2. Offset or extrude to the finish thickness (`Rhino.Geometry.Brep.CreateFromOffsetFace(face, distance, tol, False, True)` or `Extrude` along face normal) and add to `doc.Objects.AddBrep(...)`.
+3. Assign material and metadata via `model_01-assign_material` tool instead of overriding display color.
+
 ### Distribute a script to a teammate
 
 1. Save the `.py` / `.rvb` somewhere on disk.

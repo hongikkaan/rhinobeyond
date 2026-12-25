@@ -4,15 +4,15 @@
 
 ## 프로젝트 정보
 
-`context_04-get_project_info` tool은 project, document, named_views, layouts, layer_tree, current_plan_loop_step을 기본 조회한다. `option`으로 필요한 항목 또는 runtime 진단만 고른다. 연결 후 이 도구를 호출해야 관찰이 실행되며 한 호출에서 요청한 문서·뷰·레이어 정보를 한 번에 관찰한다. project는 문서 이름·경로와 연결 모델의 `is_bound_document` 일치 여부를 반환한다. 문서 관찰 실패와 경로 누락은 오류로 반환한다. 문서 변경·재연결 후에는 project를 다시 조회한다. document에는 단위·공차·수정 상태·수량을 제공한다. `include_ids=true`이면 문서 `runtime_serial_number`와 runtime의 `rhinocode.pipe_id`도 제공한다.
+`context_04-get_project_info` tool은 project, document, named_views, layouts, layer_tree, current_working_plan을 기본 조회한다. `option`으로 필요한 항목 또는 runtime 진단만 고른다. 연결 후 이 도구를 호출해야 관찰이 실행되며 한 호출에서 요청한 문서·뷰·레이어 정보를 한 번에 관찰한다. project는 문서 이름·경로와 연결 모델의 `is_bound_document` 일치 여부를 반환한다. 문서 관찰 실패와 경로 누락은 오류로 반환한다. 문서 변경·재연결 후에는 project를 다시 조회한다. document에는 단위·공차·수정 상태·수량을 제공한다. `include_ids=true`이면 문서 `runtime_serial_number`와 runtime의 `rhinocode.pipe_id`도 제공한다.
 
 `layer_tree`는 레이어 이름을 키로 하는 중첩 객체이며 말단은 `{}`다. `option`에 `document`를 명시하면 최상위 `layer_tree`, `named_views`, `layouts`도 반환하며 뷰 항목은 이름만 담는다. 기본 조회와 `document`를 포함하지 않는 뷰 목록 조회는 뷰 ID를 포함한다.
 
 project의 `files`는 `context_05-upsert_project_file` tool로 등록한 파일명과 설명의 카탈로그다. 파일명은 Windows 대소문자 기준으로 프로젝트 안에서 고유하며 현재 관계의 키다. 기존 DB 파일 관계는 파일명으로 이관한다. 둘 이상의 기록이 같은 이름으로 해석되면 이름 및 알려진 경로를 보고하고 이관을 중단한다. 설명이 없으면 null이다. `files_limit`은 1–500(기본 50), `files_offset`은 0 이상이다. `files_page`의 `total`과 `offset`으로 페이지를 추적한다. 다음 offset은 현재 offset에 이번 응답의 `project.files` 행 수를 더한 값이다.
 
-`current_plan_loop_step`은 프로젝트 공통 `database`, 선택 회차의 `plan`, `step`, `loop_no`, `read_only`를 반환한다. 선택한 Plan 또는 Step이 없으면 해당 값은 null이다. `plan`과 `step`은 각각 이름과 목표를 제공하며 `include_ids=true`일 때 `id`도 제공한다. `takeaways`와 `design_rationale`은 Step에만 있으며, 저장된 Step 목표가 없으면 `step.goal`은 빈 문자열이다. `produced_location`에는 `plan_artifact_dir`와 `artifact_dir`가 있으며 미선택 경로는 null이다.
+`current_working_plan`은 프로젝트 공통 `database`, 선택된 작업 Plan의 `plan`, `version_no`, `read_only`를 반환한다. 선택한 Plan이 없으면 `plan`은 null이다. `plan`은 이름(`name`), `grounding`, `goal`, `takeaways`, `design_rationale`, `feedback`을 제공하며 `include_ids=true`일 때 `id`도 제공한다. `produced_location`에는 `plan_artifact_dir`와 `artifact_dir`가 있으며 미선택 경로는 null이다.
 
-`project_root`는 절대경로이고 관리 경로는 프로젝트 상대경로다. `current_plan_loop_step`과 `runtime`만 요청하면 문서 관찰을 건너뛴다.
+`project_root`는 절대경로이고 관리 경로는 프로젝트 상대경로다. `current_working_plan`과 `runtime`만 요청하면 문서 관찰을 건너뛴다.
 
 프로젝트 섹션은 같은 고정 native 호출에서 `worksession_files`를 요청한다. 현재 문서 소유 Worksession의 실제 model paths에서 Windows 경로로 정규화한 활성 모델을 제외한다. 같은 파일명의 서로 다른 경로는 유지한다. 첨부 파일 경로는 프로젝트 기준 상대경로로 반환하며 다른 드라이브의 경로는 절대경로로 유지한다. 확인된 첨부 없음은 `[]`이며, 목록을 확인하지 못하면 `null`과 관측 경고를 반환한다. 첨부 관측은 읽기 전용이며 프로젝트 파일 카탈로그에 등록하거나 기록을 갱신하지 않는다.
 

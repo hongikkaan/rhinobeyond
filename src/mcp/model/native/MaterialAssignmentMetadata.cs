@@ -77,7 +77,7 @@ namespace RhinoAlmondBridge
             {
                 writes.Add(DetailKey, _detail);
             }
-            if (!String.IsNullOrEmpty(_system))
+            if (_system != null)
             {
                 writes.Add(SystemKey, _system);
             }

@@ -123,12 +123,17 @@ def register(mcp, context):
     @public_tool(mcp, "scene_11-sync_holon", standalone=needs_document)
     @holon_output
     def sync_ontological_holon(holon_id: str = "", expected_model_path: str = "", rhino_group_id: str = "",
-                              holon_ids: list[str] | None = None, scene_id: str = "") -> str:
+                              holon_ids: list[str] | None = None, scene_id: str = "",
+                              prune_missing_objects: StrictBool = False) -> str:
         try:
+            if type(prune_missing_objects) is not bool:
+                raise ValueError("prune_missing_objects must be a boolean.")
             if holon_id and holon_ids is not None:
                 raise ValueError("Use component_id or component_ids, not both.")
             if scene_id and (holon_id or holon_ids is not None):
                 raise ValueError("Use a Component target or a Scene scope, not both.")
+            if prune_missing_objects and (holon_id or holon_ids is not None):
+                raise ValueError("prune_missing_objects requires scene_id or full-document sync.")
             if rhino_group_id:
                 rhino_group_id = context.retrieval_store._component_guid(rhino_group_id)
                 existing = context.retrieval_store.get_component(holon_id)
@@ -140,6 +145,14 @@ def register(mcp, context):
                 component_ids=[holon_id] if holon_id else holon_ids,
                 scene_id=scene_id, native_inspect=observe,
                 expected_groups={holon_id: rhino_group_id} if rhino_group_id else None, native_groups=_group_observation)
+            if prune_missing_objects:
+                pruned = context.retrieval_store.prune_missing_scene_objects(
+                    model, scene_id=scene_id, native_objects=_observe,
+                )
+                result["pruned_object_ids"] = pruned["pruned_object_ids"]
+                if pruned["scene_revisions"]:
+                    result["scene_revisions"].update(pruned["scene_revisions"])
+                    result["changed"] = result.get("changed", 0) + len(pruned["scene_revisions"])
             result['display_sync'] = _display_deferred()
             if holon_id:
                 component = context.retrieval_store.get_component(holon_id)
@@ -312,11 +325,21 @@ def register(mcp, context):
             if type(limit) is not int or not 1 <= limit <= 200 or type(offset) is not int or offset < 0:
                 return json.dumps(error_payload("limit must be 1–200 and offset non-negative.", error_code="invalid_arguments"))
             model_path = bound_model_path(expected_model_path)
-            objects = context.retrieval_store.scene_objects(scene_id, model_path, observe, _observe, native_groups=_group_observation)
+            missing_ids: list[str] = []
+            objects = context.retrieval_store.scene_objects(
+                scene_id, model_path, observe, _observe,
+                native_groups=_group_observation, missing_out=missing_ids,
+            )
             selected = select_records(objects[offset:offset + limit], field_groups,
                                       {"rhino_guid", "name", "object_type"}, SCENE_GROUPS)
-            return json.dumps({"status": "success", "scene_id": scene_id, "objects": selected,
-                               "total": len(objects), "limit": limit, "offset": offset,
-                               "truncated": offset + len(selected) < len(objects), "live_verified": True, "model_path": model_path}, ensure_ascii=False)
+            payload = {
+                "status": "success", "scene_id": scene_id, "objects": selected,
+                "total": len(objects), "limit": limit, "offset": offset,
+                "truncated": offset + len(selected) < len(objects), "live_verified": True, "model_path": model_path,
+            }
+            if missing_ids:
+                payload["missing_object_ids"] = missing_ids
+                payload["stale_membership_count"] = len(missing_ids)
+            return json.dumps(payload, ensure_ascii=False)
         except Exception as exc:
             return component_error(exc)

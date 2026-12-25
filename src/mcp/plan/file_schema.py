@@ -19,6 +19,17 @@ def migrate_plan_files(connection):
     # transaction. A later open must never reapply links a user has edited.
     if connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='generation_plan_files'").fetchone():
         return []
+    phase_columns = {row["name"] for row in connection.execute("PRAGMA table_info(generation_phases)")}
+    has_legacy_phase_files = bool({"file_name", "project_file_id"} & phase_columns) or bool(
+        connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='generation_phase_files'").fetchone()
+    )
+    if not has_legacy_phase_files:
+        connection.execute('''CREATE TABLE IF NOT EXISTS generation_plan_files(
+            plan_id TEXT NOT NULL REFERENCES generation_plans(plan_id) ON DELETE CASCADE,
+            file_name TEXT NOT NULL REFERENCES project_files(file_name) ON DELETE RESTRICT,
+            position INTEGER NOT NULL CHECK(position>=0),
+            PRIMARY KEY(plan_id,file_name), UNIQUE(plan_id,position))''')
+        return []
     _prepare_legacy_phase_files(connection)
     migrate_project_file_keys(connection)
     conflict = connection.execute('''SELECT p.phase_id FROM generation_phases p
@@ -39,7 +50,7 @@ def migrate_plan_files(connection):
     names = {ntpath.normcase(row[0]): row[0] for row in connection.execute(
         'SELECT file_name FROM project_files WHERE registered=1')}
     revised = []
-    for plan in connection.execute('SELECT plan_id,title,goal FROM generation_plans'):
+    for plan in connection.execute('SELECT plan_id,title FROM generation_plans'):
         targets = _legacy_plan_targets(connection, plan, names, locations)
         if targets:
             connection.executemany('INSERT INTO generation_plan_files(plan_id,file_name,position) VALUES(?,?,?)',
@@ -53,27 +64,31 @@ def _legacy_plan_targets(connection, plan, names, locations):
     # declarations and evidence of writing an original can identify its target.
     plan_id = plan['plan_id']
     written = []
-    steps = []
-    for step in connection.execute('''SELECT s.name,r.output_refs_json,r.takeaways,r.design_rationale
-            FROM generation_plan_steps s JOIN generation_loop_steps r USING(plan_id,step_id)
-            WHERE s.plan_id=? ORDER BY r.loop_no,s.position''', (plan_id,)):
-        steps.extend([step['name'], step['takeaways'], step['design_rationale']])
+    declaration_texts = [plan['title']]
+    work_texts = []
+    for row in connection.execute('''SELECT version_no, grounding, goal, output_refs_json, takeaways, design_rationale
+            FROM plan_versions WHERE plan_id=? ORDER BY version_no''', (plan_id,)):
+        if row['version_no'] == 1:
+            declaration_texts.append(row['goal'])
+        else:
+            work_texts.append(row['goal'])
+        work_texts.extend([row['grounding'], row['takeaways'], row['design_rationale']])
         # Exports and input references can name another document or a copy.
         # Only an output to the catalog's exact original path supports assignment.
-        for path in json.loads(step['output_refs_json']):
+        for path in json.loads(row['output_refs_json']):
             if isinstance(path, str) and ntpath.isabs(path):
                 original = locations.get(ntpath.normcase(ntpath.normpath(path)))
                 if original:
                     written.append(original)
 
-    plan_targets, plan_exclusions = _declared_files((plan['title'], plan['goal']), names)
-    step_targets, step_exclusions = _declared_files(steps, names)
-    eligible = plan_targets or step_targets or written
+    plan_targets, plan_exclusions = _declared_files(declaration_texts, names)
+    work_targets, work_exclusions = _declared_files(work_texts, names)
+    eligible = plan_targets or work_targets or written
     # Subsequent work can change the target. A conflicting declaration or a
     # write outside the declared scope requires reading the Plan in context.
-    if set(step_targets + written).difference(eligible):
+    if set(work_targets + written).difference(eligible):
         return []
-    exclusions = plan_exclusions | step_exclusions
+    exclusions = plan_exclusions | work_exclusions
     return [names[key] for key in dict.fromkeys(eligible) if key in names and key not in exclusions]
 
 
@@ -151,6 +166,8 @@ def migrate_project_file_keys(connection):
         return
     columns = {row["name"] for row in connection.execute("PRAGMA table_info(project_files)")}
     description = "description" if "description" in columns else "NULL"
+    required_attachments_json = "required_attachments_json" if "required_attachments_json" in columns else "'[]'"
+    notes = "notes" if "notes" in columns else "NULL"
     for view in ("_scene_records", "_phase_records", "_component_records"):
         connection.execute(f"DROP VIEW IF EXISTS {view}")
     for trigger in ("phase_file_legacy_insert", "phase_file_legacy_update"):
@@ -168,8 +185,10 @@ def migrate_project_file_keys(connection):
         file_name TEXT PRIMARY KEY NOT NULL COLLATE NOCASE CHECK(length(trim(file_name))>0 AND file_name NOT IN ('.','..')
             AND instr(file_name,'/')=0 AND instr(file_name,char(92))=0 AND instr(file_name,':')=0),
         description TEXT,
-        registered INTEGER NOT NULL CHECK(registered IN (0,1))
-    """, f"SELECT file_name,{description},1 FROM project_files", before_drop=lambda: _copy_relations(connection))
+        registered INTEGER NOT NULL CHECK(registered IN (0,1)),
+        required_attachments_json TEXT NOT NULL DEFAULT '[]',
+        notes TEXT
+    """, f"SELECT file_name,{description},1,{required_attachments_json},{notes} FROM project_files", before_drop=lambda: _copy_relations(connection))
     initialize_file_views(connection)
 
 

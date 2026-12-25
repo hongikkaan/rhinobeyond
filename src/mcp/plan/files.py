@@ -1,6 +1,7 @@
 """Project file catalog and private model locations keyed by filename."""
 from __future__ import annotations
 
+import json
 import ntpath
 import uuid
 
@@ -70,10 +71,48 @@ class ProjectFilesStore:
         return name
 
     @staticmethod
+    def _clean_required_attachments(required_attachments):
+        if not isinstance(required_attachments, list):
+            raise ValueError('required_attachments must be an array of strings or null.')
+        cleaned = []
+        seen = set()
+        for item in required_attachments:
+            if not isinstance(item, str):
+                raise ValueError('required_attachments items must be strings.')
+            value = item.strip()
+            if not value or any(ch in value for ch in ('\r', '\n', '\0')):
+                raise ValueError('required_attachments items must be nonempty single-line paths or filenames.')
+            normalized = value.replace('\\', '/')
+            key = ntpath.normcase(normalized)
+            if key not in seen:
+                seen.add(key)
+                cleaned.append(normalized)
+        return cleaned
+
+    @staticmethod
+    def _decode_required_attachments(raw):
+        if not raw:
+            return []
+        try:
+            parsed = json.loads(raw)
+        except (TypeError, ValueError):
+            return []
+        return [item for item in parsed if isinstance(item, str)] if isinstance(parsed, list) else []
+
+    @classmethod
+    def _project_file_record(cls, row):
+        return {
+            'file_name': row['file_name'],
+            'description': row['description'],
+            'required_attachments': cls._decode_required_attachments(row['required_attachments_json']),
+            'notes': row['notes'],
+        }
+
+    @staticmethod
     def _project_file_rows(connection):
         # SQLite NOCASE folds ASCII only; use the same Windows casing rule
         # that the migration uses, while storing one canonical display spelling.
-        for row in connection.execute('SELECT file_name,description,registered FROM project_files'):
+        for row in connection.execute('SELECT file_name,description,registered,required_attachments_json,notes FROM project_files'):
             yield ntpath.normcase(row['file_name']), row
 
     def _find_project_file(self, connection, name):
@@ -108,23 +147,51 @@ class ProjectFilesStore:
             raise ValueError(f'Project filename {name!r} already identifies {current["model_path"]}; cannot link {model_path}.')
         return name
 
-    def upsert_project_file(self, file_name, description=None):
+    def upsert_project_file(self, file_name, description=None, required_attachments=None, notes=None):
         name = self._clean_file_name(file_name)
         if not name:
             raise ValueError('file_name must not be empty.')
         if description is not None and not isinstance(description, str):
             raise ValueError('description must be a string or null.')
+        if notes is not None and not isinstance(notes, str):
+            raise ValueError('notes must be a string or null.')
+        cleaned_attachments = None if required_attachments is None else self._clean_required_attachments(required_attachments)
         with self._connect() as connection:
             connection.execute('BEGIN IMMEDIATE')
             row = self._find_project_file(connection, name)
             if row is None:
                 description = description or None
-                connection.execute('INSERT INTO project_files(file_name,description,registered) VALUES(?,?,1)', (name,description))
+                attachments = cleaned_attachments if cleaned_attachments is not None else []
+                notes_value = notes or None
+                connection.execute(
+                    'INSERT INTO project_files(file_name,description,registered,required_attachments_json,notes) VALUES(?,?,1,?,?)',
+                    (name, description, json.dumps(attachments, ensure_ascii=False), notes_value),
+                )
             else:
                 name = row['file_name']
                 description = row['description'] if description is None else description or None
-                connection.execute('UPDATE project_files SET description=?,registered=1 WHERE file_name=?', (description,name))
-        return dict(file_name=name, description=description)
+                attachments = (
+                    self._decode_required_attachments(row['required_attachments_json'])
+                    if cleaned_attachments is None
+                    else cleaned_attachments
+                )
+                notes_value = row['notes'] if notes is None else notes or None
+                connection.execute(
+                    'UPDATE project_files SET description=?,registered=1,required_attachments_json=?,notes=? WHERE file_name=?',
+                    (description, json.dumps(attachments, ensure_ascii=False), notes_value, name),
+                )
+        return dict(file_name=name, description=description, required_attachments=attachments, notes=notes_value)
+
+    def get_project_file(self, file_name):
+        name = self._clean_file_name(file_name)
+        if not name:
+            return None
+        with self._connect() as connection:
+            connection.execute('BEGIN')
+            row = self._find_project_file(connection, name)
+            if row is None or not row['registered']:
+                return None
+            return self._project_file_record(row)
 
     def list_project_files(self, limit=50, offset=0):
         if type(limit) is not int or not 1 <= limit <= 500 or type(offset) is not int or offset < 0:
@@ -132,5 +199,12 @@ class ProjectFilesStore:
         with self._connect() as connection:
             connection.execute('BEGIN')
             total = connection.execute('SELECT COUNT(*) FROM project_files WHERE registered=1').fetchone()[0]
-            files = [dict(row) for row in connection.execute('SELECT file_name,description FROM project_files WHERE registered=1 ORDER BY file_name COLLATE NOCASE,file_name LIMIT ? OFFSET ?', (limit,offset))]
-        return dict(files=files,total=total,limit=limit,offset=offset,truncated=offset+len(files)<total)
+            files = [
+                self._project_file_record(row)
+                for row in connection.execute(
+                    'SELECT file_name,description,required_attachments_json,notes '
+                    'FROM project_files WHERE registered=1 ORDER BY file_name COLLATE NOCASE,file_name LIMIT ? OFFSET ?',
+                    (limit, offset),
+                )
+            ]
+        return dict(files=files, total=total, limit=limit, offset=offset, truncated=offset + len(files) < total)

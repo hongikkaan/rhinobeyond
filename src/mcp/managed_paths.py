@@ -11,7 +11,7 @@ ASSET_LIBRARY_PATHS = frozenset({"source_path", "model_path", "package_dir", "ma
 # and keys that look like managed paths, IDs or audit timestamps.
 VERBATIM_FIELDS = {
     "execute_project_python": {"result"},
-    "execute_rhino_script": {"result"},
+    "execute_rhino_script": {"result", "stdout_preview"},
     "get_objects": {"user_text", "user_dictionary"},
     "get_rhino_context": {"name", "layer_tree"},
     "list_design_scenes": {"name", "description"},

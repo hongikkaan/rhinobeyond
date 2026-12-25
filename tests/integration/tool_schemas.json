@@ -3353,6 +3353,7 @@
                   "viewports",
                   "named_views",
                   "layouts",
+                  "layout_details",
                   "layer_tree",
                   "display_modes"
                 ]
@@ -3525,6 +3526,149 @@
             }
           ]
         },
+        "layout_details": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "details": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "detail_id": {
+                          "type": "string"
+                        },
+                        "scale": {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "projection": {
+                          "type": "string"
+                        },
+                        "display_mode": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "locked": {
+                          "type": "boolean"
+                        },
+                        "clipping_plane_ids": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "`layout_details` 섹션에서 전체 클리핑 평면 GUID 배열 반환."
+                        },
+                        "clipping_plane_count": {
+                          "type": "integer",
+                          "description": "`layouts` 요약 섹션에서는 반복 UUID 배열 대신 활성 클리핑 평면 개수만 반환."
+                        },
+                        "bounds_mm": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "minItems": 4,
+                              "maxItems": 4,
+                              "items": {
+                                "type": "number"
+                              }
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "camera_target": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "minItems": 3,
+                              "maxItems": 3,
+                              "items": {
+                                "type": "number"
+                              }
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "camera_direction": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "minItems": 3,
+                              "maxItems": 3,
+                              "items": {
+                                "type": "number"
+                              }
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "detail_id",
+                        "scale",
+                        "projection",
+                        "display_mode",
+                        "locked",
+                        "bounds_mm",
+                        "camera_target",
+                        "camera_direction"
+                      ]
+                    }
+                  },
+                  "page_annotation_counts": {
+                    "type": "object",
+                    "properties": {
+                      "text_count": {
+                        "type": "integer"
+                      },
+                      "dimension_count": {
+                        "type": "integer"
+                      },
+                      "curve_count": {
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "text_count",
+                      "dimension_count",
+                      "curve_count"
+                    ]
+                  }
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "layouts": {
           "anyOf": [
             {
@@ -3537,6 +3681,128 @@
                   },
                   "name": {
                     "type": "string"
+                  },
+                  "details": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "detail_id": {
+                          "type": "string"
+                        },
+                        "scale": {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "projection": {
+                          "type": "string"
+                        },
+                        "display_mode": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "locked": {
+                          "type": "boolean"
+                        },
+                        "clipping_plane_ids": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "`layout_details` 섹션에서 전체 클리핑 평면 GUID 배열 반환."
+                        },
+                        "clipping_plane_count": {
+                          "type": "integer",
+                          "description": "`layouts` 요약 섹션에서는 반복 UUID 배열 대신 활성 클리핑 평면 개수만 반환."
+                        },
+                        "bounds_mm": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "minItems": 4,
+                              "maxItems": 4,
+                              "items": {
+                                "type": "number"
+                              }
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "camera_target": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "minItems": 3,
+                              "maxItems": 3,
+                              "items": {
+                                "type": "number"
+                              }
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "camera_direction": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "minItems": 3,
+                              "maxItems": 3,
+                              "items": {
+                                "type": "number"
+                              }
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "detail_id",
+                        "scale",
+                        "projection",
+                        "display_mode",
+                        "locked",
+                        "bounds_mm",
+                        "camera_target",
+                        "camera_direction"
+                      ]
+                    }
+                  },
+                  "page_annotation_counts": {
+                    "type": "object",
+                    "properties": {
+                      "text_count": {
+                        "type": "integer"
+                      },
+                      "dimension_count": {
+                        "type": "integer"
+                      },
+                      "curve_count": {
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "text_count",
+                      "dimension_count",
+                      "curve_count"
+                    ]
                   }
                 }
               }
@@ -3643,7 +3909,7 @@
             },
             "additionalProperties": false
           },
-          "description": "타일 1..16개. 타일별 범위가 비어 있으면 공통 범위 또는 문서 표시 상태를 사용.",
+          "description": "타일 1..16개. preset=\"iso_4\"를 지정하지 않은 경우 필수. 타일별 범위가 비어 있으면 공통 범위 또는 문서 표시 상태를 사용.",
           "minItems": 1,
           "maxItems": 16
         },
@@ -3656,13 +3922,35 @@
               "type": "null"
             }
           ],
-          "description": "1..뷰 개수. 생략 시 자동 격자.",
+          "description": "1..뷰 개수. 생략 시 자동 격자(iso_4에서는 기본 2).",
           "minimum": 1,
           "maximum": 16
+        },
+        "display_mode": {
+          "type": "string",
+          "description": "모든 타일의 기본 표시 모드(타일별 display_mode 미지정 시 적용).\ninspect_03-get_document_context tool의 display_modes[].id",
+          "maxLength": 512
         },
         "expected_model_path": {
           "type": "string",
           "description": "생략 시 현재 연결의 저장 문서 경로 사용. 지정 시 그 경로와 일치해야 한다."
+        },
+        "group_ids": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "모든 타일에 적용할 Rhino 그룹 GUID 1..64개(object_ids/scene_id/holon_ids와 동시 지정 불가).",
+          "minItems": 1,
+          "maxItems": 64,
+          "uniqueItems": true
         },
         "height": {
           "type": "integer",
@@ -3670,6 +3958,23 @@
           "default": 480,
           "minimum": 128,
           "maximum": 2048
+        },
+        "holon_ids": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "모든 타일에 적용할 Holon ID 1..64개(object_ids/scene_id/group_ids와 동시 지정 불가).",
+          "minItems": 1,
+          "maxItems": 64,
+          "uniqueItems": true
         },
         "model_view_id": {
           "type": "string",
@@ -3692,6 +3997,22 @@
           "maxItems": 4096,
           "uniqueItems": true
         },
+        "preset": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "iso_4"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "\"iso_4\" 지정 시 views 생략 가능하며 iso_ne/iso_nw/iso_se/iso_sw 4개 타일(2열)로 자동 확장."
+        },
+        "scene_id": {
+          "type": "string",
+          "description": "모든 타일에 적용할 Scene ID(object_ids/holon_ids/group_ids와 동시 지정 불가)."
+        },
         "width": {
           "type": "integer",
           "description": "타일당 128..2048픽셀. 결합 이미지 제한도 적용. · 기본값 640",
@@ -3700,14 +4021,30 @@
           "maximum": 2048
         }
       },
-      "required": [
-        "views"
-      ],
       "type": "object",
       "additionalProperties": false
     },
     "outputSchema": {
       "properties": {
+        "available_model_views": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ]
+          },
+          "description": "`layout_not_supported` 오류 시 즉시 `model_view_id`로 지정할 수 있는 모델 뷰포트 목록."
+        },
         "complete": {
           "type": "boolean"
         },
@@ -3731,7 +4068,7 @@
               "type": "string",
               "enum": [
                 "plan",
-                "connection"
+                "temp"
               ]
             },
             "bytes": {
@@ -3747,7 +4084,7 @@
               "type": "string"
             }
           },
-          "description": "저장에 실패해도 PNG는 전달될 수 있다.\npath는 프로젝트 상대 경로. connection 파일은 연결 해제 때 정리된다."
+          "description": "저장에 실패해도 PNG는 전달될 수 있다.\npath는 프로젝트 상대 경로. temp 파일은 임시 폴더에 저장되고 plan 파일은 Plan captures/에 보관된다."
         },
         "message": {
           "type": "string"
@@ -3833,6 +4170,10 @@
           "type": "string",
           "description": "생략 시 현재 연결의 저장 문서 경로 사용. 지정 시 그 경로와 일치해야 한다."
         },
+        "file_name": {
+          "type": "string",
+          "description": "임시 폴더 대신 지정 파일명(.png)으로 저장할 때 지정."
+        },
         "height": {
           "anyOf": [
             {
@@ -3846,6 +4187,10 @@
           "minimum": 128,
           "maximum": 2048
         },
+        "include_image": {
+          "type": "boolean",
+          "description": "true면 MCP ImageContent(base64)도 함께 반환. 기본 false(경로 반환 후 view_image 권장)."
+        },
         "include_usage": {
           "type": "boolean",
           "description": "이미지 크기와 픽셀 기준 토큰 추정치 포함."
@@ -3856,7 +4201,28 @@
         },
         "labels": {
           "type": "boolean",
-          "description": "주변 객체에도 최대 200개 표시하므로 화면을 가릴 수 있다."
+          "description": "true면 화면에 번호 배지(#1, #2, ...)를 겹침 회피로 배치하고 structuredContent.labels_legend에 GUID·이름·레이어 매핑을 반환한다. 기본 false."
+        },
+        "max_labels": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "labels=true일 때 표시할 최대 배지 수(1..200). 생략 시 50.",
+          "minimum": 1,
+          "maximum": 200
+        },
+        "save_mode": {
+          "type": "string",
+          "enum": [
+            "temp",
+            "save"
+          ],
+          "description": "temp(기본·단순 확인용) 또는 save(중간·최종 결과물을 Plan captures/에 보관)."
         },
         "scale_percent": {
           "type": "integer",
@@ -3885,9 +4251,10 @@
             "object",
             "group",
             "block",
-            "holon"
+            "holon",
+            "scene"
           ],
-          "description": "기본 object. 다른 종류에는 target_ids 필요. block에는 배치 객체 ID 사용."
+          "description": "기본 object. 다른 종류에는 target_ids 필요. block에는 배치 객체 ID, scene에는 Scene ID 사용."
         },
         "display_mode": {
           "type": "string",
@@ -4069,7 +4436,7 @@
               "type": "string",
               "enum": [
                 "plan",
-                "connection"
+                "temp"
               ]
             },
             "bytes": {
@@ -4085,7 +4452,78 @@
               "type": "string"
             }
           },
-          "description": "저장과 PNG 전달은 별개로 확인.\npath는 프로젝트 상대 경로. connection 파일은 연결 해제 때 정리된다."
+          "description": "저장과 PNG 전달은 별개로 확인.\npath는 프로젝트 상대 경로. temp 파일은 임시 폴더에 저장되고 plan 파일은 Plan captures/에 보관된다."
+        },
+        "labels_legend": {
+          "type": "object",
+          "properties": {
+            "max_labels": {
+              "type": "integer",
+              "description": "적용된 최대 배지 수(기본 50, 최대 200)"
+            },
+            "total": {
+              "type": "integer",
+              "description": "뷰포트에서 찾은 레이블 후보 수"
+            },
+            "shown": {
+              "type": "integer",
+              "description": "실제로 이미지에 그린 배지 수"
+            },
+            "truncated": {
+              "type": "boolean",
+              "description": "상한 또는 겹침 방지로 일부 후보가 생략되었는지 여부"
+            },
+            "entries": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "tag": {
+                    "type": "string",
+                    "description": "이미지 위 번호 배지(예: \"#1\")"
+                  },
+                  "id": {
+                    "type": "string",
+                    "description": "Rhino 객체·그룹·블록의 전체 GUID"
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "객체·그룹·블록 이름(없으면 \"\")"
+                  },
+                  "layer": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "전체 레이어 경로(Group 등 레이어가 없으면 null)"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "description": "객체 종류(예: \"Brep\", \"Extrusion\", \"Group\", \"Block\")"
+                  }
+                },
+                "required": [
+                  "tag",
+                  "id",
+                  "name",
+                  "kind"
+                ]
+              },
+              "description": "이미지 위 배지(#1..#N)와 1:1로 대응하는 범례 목록"
+            }
+          },
+          "required": [
+            "max_labels",
+            "total",
+            "shown",
+            "truncated",
+            "entries"
+          ],
+          "description": "labels=true일 때 배지 번호(#1..)와 GUID·이름·레이어 매핑."
         },
         "message": {
           "type": "string"
@@ -4238,6 +4676,10 @@
           "type": "string",
           "description": "생략 시 현재 연결의 저장 문서 경로 사용. 지정 시 그 경로와 일치해야 한다."
         },
+        "file_name": {
+          "type": "string",
+          "description": "임시 폴더 대신 지정 파일명(.png)으로 저장할 때 지정."
+        },
         "height": {
           "anyOf": [
             {
@@ -4251,13 +4693,38 @@
           "minimum": 128,
           "maximum": 2048
         },
+        "include_image": {
+          "type": "boolean",
+          "description": "true면 MCP ImageContent(base64)도 함께 반환. 기본 false(경로 반환 후 view_image 권장)."
+        },
         "include_usage": {
           "type": "boolean",
           "description": "이미지 크기와 픽셀 기준 토큰 추정치 포함."
         },
         "labels": {
           "type": "boolean",
-          "description": "최대 200개. 주변 레이블과 겹칠 수 있다."
+          "description": "Named View 전용. true면 번호 배지(#1, #2, ...)와 structuredContent.labels_legend 매핑을 반환한다. 기본 false."
+        },
+        "max_labels": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Named View에서 labels=true일 때 최대 배지 수(1..200). 생략 시 50.",
+          "minimum": 1,
+          "maximum": 200
+        },
+        "save_mode": {
+          "type": "string",
+          "enum": [
+            "temp",
+            "save"
+          ],
+          "description": "temp(기본·단순 확인용) 또는 save(중간·최종 결과물을 Plan captures/에 보관)."
         },
         "scale_percent": {
           "type": "integer",
@@ -4309,7 +4776,7 @@
               "type": "string",
               "enum": [
                 "plan",
-                "connection"
+                "temp"
               ]
             },
             "bytes": {
@@ -4325,7 +4792,78 @@
               "type": "string"
             }
           },
-          "description": "path는 프로젝트 상대 경로. connection 파일은 연결 해제 때 정리된다."
+          "description": "path는 프로젝트 상대 경로. temp 파일은 임시 폴더에 저장되고 plan 파일은 Plan captures/에 보관된다."
+        },
+        "labels_legend": {
+          "type": "object",
+          "properties": {
+            "max_labels": {
+              "type": "integer",
+              "description": "적용된 최대 배지 수(기본 50, 최대 200)"
+            },
+            "total": {
+              "type": "integer",
+              "description": "뷰포트에서 찾은 레이블 후보 수"
+            },
+            "shown": {
+              "type": "integer",
+              "description": "실제로 이미지에 그린 배지 수"
+            },
+            "truncated": {
+              "type": "boolean",
+              "description": "상한 또는 겹침 방지로 일부 후보가 생략되었는지 여부"
+            },
+            "entries": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "tag": {
+                    "type": "string",
+                    "description": "이미지 위 번호 배지(예: \"#1\")"
+                  },
+                  "id": {
+                    "type": "string",
+                    "description": "Rhino 객체·그룹·블록의 전체 GUID"
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "객체·그룹·블록 이름(없으면 \"\")"
+                  },
+                  "layer": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "전체 레이어 경로(Group 등 레이어가 없으면 null)"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "description": "객체 종류(예: \"Brep\", \"Extrusion\", \"Group\", \"Block\")"
+                  }
+                },
+                "required": [
+                  "tag",
+                  "id",
+                  "name",
+                  "kind"
+                ]
+              },
+              "description": "이미지 위 배지(#1..#N)와 1:1로 대응하는 범례 목록"
+            }
+          },
+          "required": [
+            "max_labels",
+            "total",
+            "shown",
+            "truncated",
+            "entries"
+          ],
+          "description": "Named View에서 labels=true일 때 배지 번호(#1..)와 GUID·이름·레이어 매핑."
         },
         "message": {
           "type": "string"
@@ -4378,8 +4916,261 @@
       "destructiveHint": false
     }
   },
-  "capture_05-manipulate_view": {
-    "name": "capture_05-manipulate_view",
+  "capture_05-zoom_image": {
+    "name": "capture_05-zoom_image",
+    "inputSchema": {
+      "properties": {
+        "image_path": {
+          "type": "string",
+          "description": "프로젝트 루트 기준 상대 이미지 경로(PNG/JPG/WebP/BMP)."
+        },
+        "crop_box": {
+          "anyOf": [
+            {
+              "type": "array",
+              "minItems": 4,
+              "maxItems": 4,
+              "items": {
+                "type": "number"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "정규화 크롭 좌표 `[x0, y0, x1, y1]` (0.0..1.0, `x0 < x1`, `y0 < y1`). `region`·`regions`와 동시 지정 불가.",
+          "minItems": 4,
+          "maxItems": 4
+        },
+        "file_name": {
+          "type": "string",
+          "description": "임시 폴더 대신 지정 파일명(.png)으로 저장할 때 지정."
+        },
+        "grid_overlay": {
+          "type": "boolean",
+          "description": "`true`면 A1~D4 4x4 좌표 격자를 겹쳐 표시해 다음 크롭 좌표를 쉽게 정할 수 있다. · 기본값 false",
+          "default": false
+        },
+        "include_image": {
+          "type": "boolean",
+          "description": "true면 MCP ImageContent(base64)도 함께 반환. 기본 false(경로 반환 후 view_image 권장)."
+        },
+        "max_dimension": {
+          "type": "integer",
+          "description": "반환 PNG의 최대 가로·세로 픽셀(256..2048). · 기본값 1280",
+          "default": 1280,
+          "minimum": 256,
+          "maximum": 2048
+        },
+        "region": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "full"
+            },
+            {
+              "type": "string",
+              "const": "top_left"
+            },
+            {
+              "type": "string",
+              "const": "top_right"
+            },
+            {
+              "type": "string",
+              "const": "bottom_left"
+            },
+            {
+              "type": "string",
+              "const": "bottom_right"
+            },
+            {
+              "type": "string",
+              "const": "center"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "미리 정해진 영역 프리셋. `crop_box`·`regions`와 동시 지정 불가. 모두 생략하면 `\"full\"`."
+        },
+        "regions": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "1..9개 영역을 1장 합본으로 패킹. 각 항목은 crop_box 또는 region과 선택적 label 지정."
+        },
+        "save_mode": {
+          "type": "string",
+          "enum": [
+            "temp",
+            "save"
+          ],
+          "description": "temp(기본·단순 확인용) 또는 save(중간·최종 결과물을 Plan captures/에 보관)."
+        }
+      },
+      "required": [
+        "image_path"
+      ],
+      "type": "object",
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "executed",
+            "error"
+          ]
+        },
+        "crop_pixels": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": {
+            "type": "integer"
+          }
+        },
+        "error_code": {
+          "type": "string"
+        },
+        "grid_overlay": {
+          "type": "boolean"
+        },
+        "image_file": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": [
+                "saved",
+                "error"
+              ]
+            },
+            "path": {
+              "type": "string"
+            },
+            "lifetime": {
+              "type": "string",
+              "enum": [
+                "plan",
+                "temp"
+              ]
+            },
+            "bytes": {
+              "type": "integer"
+            },
+            "sha256": {
+              "type": "string"
+            },
+            "error_code": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            }
+          },
+          "description": "path는 프로젝트 상대 경로. temp 파일은 임시 폴더에 저장되고 plan 파일은 Plan captures/에 보관된다."
+        },
+        "message": {
+          "type": "string"
+        },
+        "normalized_box": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": {
+            "type": "number"
+          }
+        },
+        "output_size": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "integer"
+          }
+        },
+        "source_path": {
+          "type": "string"
+        },
+        "source_size": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "integer"
+          }
+        },
+        "tiles": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "index": {
+                "type": "integer"
+              },
+              "label": {
+                "type": "string"
+              },
+              "crop_pixels": {
+                "type": "array",
+                "minItems": 4,
+                "maxItems": 4,
+                "items": {
+                  "type": "integer"
+                }
+              },
+              "normalized_box": {
+                "type": "array",
+                "minItems": 4,
+                "maxItems": 4,
+                "items": {
+                  "type": "number"
+                }
+              },
+              "tile_size": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 2,
+                "items": {
+                  "type": "integer"
+                }
+              }
+            },
+            "required": [
+              "index",
+              "label",
+              "crop_pixels",
+              "normalized_box",
+              "tile_size"
+            ]
+          }
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  "view_01-manipulate": {
+    "name": "view_01-manipulate",
     "inputSchema": {
       "properties": {
         "mode": {
@@ -4516,6 +5307,103 @@
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": false
+    }
+  },
+  "view_02-save_named_view": {
+    "name": "view_02-save_named_view",
+    "inputSchema": {
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "저장·갱신 또는 삭제할 Named View 이름(1..120자).",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "overwrite": {
+          "type": "boolean",
+          "description": "true이면 같은 이름의 기존 Named View를 덮어쓴다. · 기본값 true",
+          "default": true
+        },
+        "delete": {
+          "type": "boolean",
+          "description": "true이면 해당 이름의 Named View를 삭제한다. · 기본값 false",
+          "default": false
+        },
+        "viewport_id": {
+          "type": "string",
+          "description": "저장할 모델 뷰포트 GUID. 생략 시 활성 모델 뷰포트를 사용하며 delete=true일 때는 지정 불가."
+        },
+        "expected_model_path": {
+          "type": "string",
+          "description": "주면 현재 문서의 모델 경로와 일치해야 한다."
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object",
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "executed",
+            "error"
+          ]
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "created",
+            "updated",
+            "deleted"
+          ]
+        },
+        "deleted": {
+          "type": "boolean"
+        },
+        "error_code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "mutation_applied": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "named_view_id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "overwritten": {
+          "type": "boolean"
+        },
+        "requires_reconciliation": {
+          "type": "boolean"
+        },
+        "viewport_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false
     }
   },
   "diagram_02-list": {
@@ -6004,6 +6892,559 @@
     },
     "annotations": null
   },
+  "drawing_07-export_layouts_pdf": {
+    "name": "drawing_07-export_layouts_pdf",
+    "inputSchema": {
+      "properties": {
+        "output_path": {
+          "type": "string",
+          "description": "프로젝트 폴더 내부의 .pdf 저장 경로. 생략 시 활성 Plan/연결 임시 폴더에 저장."
+        },
+        "layout_names": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "내보낼 Layout 이름 목록(layout_ids와 동시 지정 불가).",
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "layout_ids": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "내보낼 Layout MainViewport GUID 목록(layout_names와 동시 지정 불가).",
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "expected_model_path": {
+          "type": "string",
+          "description": "주면 현재 문서의 모델 경로와 일치해야 한다."
+        }
+      },
+      "type": "object",
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "properties": {
+        "byte_size": {
+          "type": "integer"
+        },
+        "error_code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "output_path": {
+          "type": "string"
+        },
+        "page_count": {
+          "type": "integer"
+        },
+        "pages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "detail_count": {
+                "type": "integer"
+              },
+              "empty_detail_warnings": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "height_mm": {
+                "type": "number"
+              },
+              "layout_id": {
+                "type": "string"
+              },
+              "layout_name": {
+                "type": "string"
+              },
+              "orientation": {
+                "type": "string",
+                "enum": [
+                  "landscape",
+                  "portrait"
+                ]
+              },
+              "width_mm": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        "sha256": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "executed",
+            "error"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "annotations": null
+  },
+  "drawing_08-resolve_plan_section_sources": {
+    "name": "drawing_08-resolve_plan_section_sources",
+    "inputSchema": {
+      "properties": {
+        "object_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "조회할 PlanSection 2D 도면 객체 GUID 1..4096개.",
+          "minItems": 1,
+          "maxItems": 4096,
+          "uniqueItems": true
+        },
+        "select": {
+          "type": "boolean",
+          "description": "true이면 찾은 3D 원본 객체를 Rhino에서 선택한다. · 기본값 false",
+          "default": false
+        },
+        "expected_model_path": {
+          "type": "string",
+          "description": "주면 현재 문서의 모델 경로와 일치해야 한다."
+        }
+      },
+      "required": [
+        "object_ids"
+      ],
+      "type": "object",
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "properties": {
+        "drawing_object_count": {
+          "type": "integer"
+        },
+        "error_code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "missing_source_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "selected": {
+          "type": "boolean"
+        },
+        "source_object_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "layer_path": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "object_id": {
+                "type": "string"
+              },
+              "source_paths": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "executed",
+            "error"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "annotations": null
+  },
+  "drawing_09-manage_layout": {
+    "name": "drawing_09-manage_layout",
+    "inputSchema": {
+      "properties": {
+        "operation": {
+          "type": "string",
+          "enum": [
+            "create",
+            "update",
+            "delete"
+          ],
+          "description": "수행할 작업."
+        },
+        "layout_id": {
+          "type": "string",
+          "description": "대상 Layout의 메인 뷰포트 GUID. update/delete에서 지정."
+        },
+        "layout_name": {
+          "type": "string",
+          "description": "대상 Layout 이름(create에서는 생성 이름)."
+        },
+        "new_name": {
+          "type": "string",
+          "description": "update 시 새 Layout 이름."
+        },
+        "paper_preset": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "A4"
+            },
+            {
+              "type": "string",
+              "const": "A3"
+            },
+            {
+              "type": "string",
+              "const": "A2"
+            },
+            {
+              "type": "string",
+              "const": "A1"
+            },
+            {
+              "type": "string",
+              "const": "A0"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "ISO 용지 규격 프리셋. width_mm/height_mm와 동시에 지정할 수 없다."
+        },
+        "orientation": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "landscape"
+            },
+            {
+              "type": "string",
+              "const": "portrait"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "용지 방향."
+        },
+        "width_mm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "사용자 지정 용지 너비(mm). height_mm와 함께 지정."
+        },
+        "height_mm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "사용자 지정 용지 높이(mm). width_mm와 함께 지정."
+        },
+        "expected_model_path": {
+          "type": "string",
+          "description": "생략 시 연결의 저장 문서 경로를 사용."
+        }
+      },
+      "required": [
+        "operation"
+      ],
+      "type": "object",
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "executed",
+            "error"
+          ]
+        },
+        "layout_id": {
+          "type": "string"
+        },
+        "layout_name": {
+          "type": "string"
+        },
+        "width_mm": {
+          "type": "number"
+        },
+        "height_mm": {
+          "type": "number"
+        },
+        "orientation": {
+          "type": "string",
+          "enum": [
+            "landscape",
+            "portrait"
+          ]
+        },
+        "error_code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "mutation_state": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "annotations": null
+  },
+  "drawing_10-manage_detail": {
+    "name": "drawing_10-manage_detail",
+    "inputSchema": {
+      "properties": {
+        "operation": {
+          "type": "string",
+          "enum": [
+            "create",
+            "update",
+            "delete"
+          ],
+          "description": "수행할 작업."
+        },
+        "layout_target": {
+          "type": "string",
+          "description": "대상 Layout의 ID 또는 이름."
+        },
+        "detail_id": {
+          "type": "string",
+          "description": "대상 Detail 객체 GUID. update/delete에서 필수."
+        },
+        "bounds_mm": {
+          "anyOf": [
+            {
+              "type": "array",
+              "minItems": 4,
+              "maxItems": 4,
+              "items": {
+                "type": "number"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "용지 단위(mm) Detail 경계 [x_min, y_min, x_max, y_max]."
+        },
+        "scale": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "축척 분모(예: 1:50이면 50). 평행 투영 Detail에서 적용."
+        },
+        "named_view": {
+          "type": "string",
+          "description": "적용할 Named View 이름 또는 ID."
+        },
+        "display_mode": {
+          "type": "string",
+          "description": "적용할 표시 모드 이름 또는 ID."
+        },
+        "clipping_plane_ids": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Detail에 적용할 클리핑 평면 GUID 목록. []이면 Detail의 모든 클리핑을 해제."
+        },
+        "locked": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Detail 투영 잠금 여부."
+        },
+        "expected_model_path": {
+          "type": "string",
+          "description": "생략 시 연결의 저장 문서 경로를 사용."
+        }
+      },
+      "required": [
+        "operation",
+        "layout_target"
+      ],
+      "type": "object",
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "executed",
+            "error"
+          ]
+        },
+        "layout_id": {
+          "type": "string"
+        },
+        "layout_name": {
+          "type": "string"
+        },
+        "detail_id": {
+          "type": "string"
+        },
+        "scale": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "projection": {
+          "type": "string"
+        },
+        "display_mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "locked": {
+          "type": "boolean"
+        },
+        "clipping_plane_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "bounds_mm": {
+          "anyOf": [
+            {
+              "type": "array",
+              "minItems": 4,
+              "maxItems": 4,
+              "items": {
+                "type": "number"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "camera_target": {
+          "anyOf": [
+            {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": {
+                "type": "number"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "camera_direction": {
+          "anyOf": [
+            {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": {
+                "type": "number"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "error_code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "mutation_state": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "annotations": null
+  },
   "analysis_05-check_egress": {
     "name": "analysis_05-check_egress",
     "inputSchema": {
@@ -6734,7 +8175,8 @@
           "type": "string",
           "enum": [
             "defining-goal",
-            "about-rhino"
+            "about-rhino",
+            "glossary"
           ]
         },
         "workflow": {
@@ -6743,7 +8185,9 @@
             "inspection",
             "drawing",
             "construction_detail",
-            "feedback_reporting"
+            "feedback_reporting",
+            "db_metadata_align",
+            "document_align"
           ]
         }
       },
@@ -6873,7 +8317,8 @@
                   "type": "string",
                   "enum": [
                     "defining-goal",
-                    "about-rhino"
+                    "about-rhino",
+                    "glossary"
                   ]
                 }
               },
@@ -6890,7 +8335,9 @@
                     "inspection",
                     "drawing",
                     "construction_detail",
-                    "feedback_reporting"
+                    "feedback_reporting",
+                    "db_metadata_align",
+                    "document_align"
                   ]
                 }
               },
@@ -7122,7 +8569,8 @@
                       "type": "string",
                       "enum": [
                         "defining-goal",
-                        "about-rhino"
+                        "about-rhino",
+                        "glossary"
                       ]
                     }
                   },
@@ -7139,7 +8587,9 @@
                         "inspection",
                         "drawing",
                         "construction_detail",
-                        "feedback_reporting"
+                        "feedback_reporting",
+                        "db_metadata_align",
+                        "document_align"
                       ]
                     }
                   },
@@ -8696,10 +10146,6 @@
         "message": {
           "type": "string"
         },
-        "next_step_guide": {
-          "type": "string",
-          "description": "조회 건수에 관계없이 활성 manifest 경로, 파일이 없을 때의 생성 방법, 필수 값 및 새 연결에서의 확인 절차를 안내한다."
-        },
         "total": {
           "type": "integer"
         }
@@ -8754,18 +10200,25 @@
             },
             {
               "type": "string",
-              "const": ""
+              "const": "preserve_existing"
             }
           ],
-          "description": "객체 속성 User Text의 부재 역할. 구법 분류와 column, beam, frame, support 중 선택. \"\"는 기존 값을 보존하고 키가 없으면 빈값을 기록."
+          "description": "\"preserve_existing\"은 객체별 기존 역할을 보존하고 키가 없을 때만 빈값을 기록한다. 다른 값은 모든 대상의 부재 역할(User Text)을 해당 값으로 변경한다."
         },
         "construction_detail": {
           "type": "string",
           "description": "research_01-get_construction_guidance tool에 field_groups: [\"rules\"]를 요청하고 선택한 구법 행의 systems[].construction_detail(라이브러리 등록명)을 그대로 전달. 생략 시 기존 값을 유지하고 없는 키는 만들지 않음. \"\"는 빈값을 기록."
         },
         "construction_system": {
-          "type": "string",
-          "description": "research_01-get_construction_guidance tool에서 선택한 같은 행의 systems[].system_id(라이브러리 ID)를 전달. 기록된 ID로 같은 도구에서 역조회. 생략 또는 \"\"는 기존 상태 보존."
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "research_01-get_construction_guidance tool에서 선택한 같은 행의 systems[].system_id(라이브러리 ID)를 전달. 기록된 ID로 같은 도구에서 역조회. 생략 시 기존 값을 유지하고 없는 키는 만들지 않음. \"\"는 빈값을 기록."
         },
         "category": {
           "type": "string",
@@ -8858,13 +10311,178 @@
     },
     "annotations": null
   },
+  "model_02-update_metadata": {
+    "name": "model_02-update_metadata",
+    "inputSchema": {
+      "properties": {
+        "guids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "대상 Rhino 객체 GUID (1..4096개).",
+          "minItems": 1,
+          "maxItems": 4096
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "객체 속성 Name. 생략 시 유지, \"\"는 이름 지움."
+        },
+        "floor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "객체 속성 UserDictionary의 Floor. 생략 시 유지."
+        },
+        "structural_role": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "객체 속성 User Text의 structural_role. 생략 시 유지, \"\"는 빈값 기록."
+        },
+        "category": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "객체 속성 User Text의 category. 생략 시 유지, \"\"는 빈값 기록."
+        },
+        "construction_system": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "research_01-get_construction_guidance tool의 system_id. 생략 시 유지, \"\"는 빈값 기록."
+        },
+        "construction_detail": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "객체 속성 User Text의 construction_detail. 생략 시 유지, \"\"는 빈값 기록."
+        },
+        "clear_keys": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "렌더 재질·레이어를 변경하지 않고 제거할 User Text 또는 UserDictionary(Floor) 키 목록."
+        },
+        "expected_model_path": {
+          "type": "string",
+          "description": "생략 시 연결의 저장 문서 경로를 사용. 지정 값은 연결 경로와 일치해야 한다."
+        }
+      },
+      "required": [
+        "guids"
+      ],
+      "type": "object",
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "executed",
+            "partial",
+            "error"
+          ]
+        },
+        "applied_guids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "changed_guids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "cleared_keys": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "missing_guids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "error_code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "mutation_state": {
+          "type": "string"
+        },
+        "result_error": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "annotations": null
+  },
   "script_02-run_rhino": {
     "name": "script_02-run_rhino",
     "inputSchema": {
       "properties": {
         "script": {
           "type": "string",
-          "description": "Python은 result에 JSON 호환 값, C# 문장 본문은 result_json에 JSON을 할당. doc은 연결 문서. 명령 매크로는 !·Pause·대화상자 없이 종료해야 한다."
+          "description": "Python은 result에 JSON 호환 값, C# 문장 본문은 result_json에 JSON을 할당. doc은 연결 문서. 명령 매크로는 !·Pause·대화상자 없이 종료해야 한다. script와 script_path 중 하나만 비어 있지 않게 전달."
+        },
+        "script_path": {
+          "type": "string",
+          "description": "프로젝트 또는 임시 폴더 안의 UTF-8 스크립트 파일 경로. script와 동시에 지정할 수 없다."
         },
         "language": {
           "type": "string",
@@ -8883,11 +10501,12 @@
           "description": "1~600초, 기본 60. 60초 이내에 완료를 확인하지 못하면 pending과 request_id를 반환할 수 있다.",
           "minimum": 1,
           "maximum": 600
+        },
+        "compact_output": {
+          "type": "boolean",
+          "description": "true이거나 stdout이 임계값을 넘으면 전체 출력을 result_file에 저장하고 stdout_preview와 truncated=true를 반환. 기본값 false"
         }
       },
-      "required": [
-        "script"
-      ],
       "type": "object",
       "additionalProperties": false
     },
@@ -8958,6 +10577,12 @@
         },
         "result_sha256": {
           "type": "string"
+        },
+        "stdout_preview": {
+          "type": "string"
+        },
+        "truncated": {
+          "type": "boolean"
         },
         "result_page": {
           "type": "object",
@@ -9122,13 +10747,24 @@
                   "type": "string",
                   "const": "plan"
                 },
+                "title": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "생략하면 goal 또는 grounding 첫 줄에서 생성. 버전 번호(`v01`/`v02`)는 시스템이 자동 넘버링하므로 제목에 직접 적지 않는다. 공백만 있는 제목은 거부."
+                },
+                "grounding": {
+                  "type": "string",
+                  "description": "현재 대상 공간·장면·도면의 현황과 출발 기준(직전 버전에서 이어받은 상태·검증된 사실)."
+                },
                 "goal": {
                   "type": "string",
-                  "description": "이 Plan에서 무엇이 어디까지 성립하거나 확인되면 끝낼 수 있는지 적는다. 회차 질문은 별도로 둔다."
-                },
-                "title": {
-                  "type": "string",
-                  "description": "공백만 있는 제목은 거부."
+                  "description": "이 Plan에서 합의된 설계 방향·범위·고정 조건·열어둔 탐색 기준. 회차 질문·피드백은 별도로 둔다."
                 },
                 "child_plan": {
                   "anyOf": [
@@ -9218,17 +10854,10 @@
                       "type": "null"
                     }
                   ]
-                },
-                "scope": {
-                  "type": "string",
-                  "description": "Step 템플릿. 기본 제공 키는 `spatial_development`, `drawing_development`, `semantic_exploration`, `plan_editing`, `model_revision`, `inspection`, `structure`, `construction_detail`, `drawing`, `component`, `house`, `interior`. 등록된 사용자 템플릿도 사용 가능. · 기본값 \"house\"",
-                  "default": "house"
                 }
               },
               "required": [
-                "target",
-                "goal",
-                "title"
+                "target"
               ],
               "additionalProperties": false
             }
@@ -9260,15 +10889,11 @@
         "plan": {
           "type": "object",
           "properties": {
-            "loop_no": {
-              "type": "integer"
-            },
             "plan_id": {
               "type": "string"
             },
-            "revision": {
-              "type": "integer",
-              "description": "수정 시 `loop_no`와 함께 `expected_revision`으로 사용 가능."
+            "version_no": {
+              "type": "integer"
             }
           }
         },
@@ -9319,7 +10944,7 @@
                 "include_details": {
                   "type": "boolean"
                 },
-                "loop_no": {
+                "version_no": {
                   "anyOf": [
                     {
                       "type": "integer"
@@ -9328,70 +10953,12 @@
                       "type": "null"
                     }
                   ],
-                  "description": "0 이상. 생략·`null`은 최신 회차, 0은 실행 전 기록."
-                },
-                "revision": {
-                  "anyOf": [
-                    {
-                      "type": "integer"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "description": "생략·`null`은 선택한 회차의 최신 상태."
+                  "description": "1 이상. 생략·`null`은 최신 버전."
                 }
               },
               "required": [
                 "target",
                 "plan_id"
-              ],
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "properties": {
-                "target": {
-                  "type": "string",
-                  "const": "step"
-                },
-                "plan_id": {
-                  "type": "string"
-                },
-                "step_id": {
-                  "type": "string",
-                  "description": "같은 요청의 `plan_id`에 속한 Step만 조회 가능."
-                },
-                "include_details": {
-                  "type": "boolean"
-                },
-                "loop_no": {
-                  "anyOf": [
-                    {
-                      "type": "integer"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "description": "0 이상. 생략·`null`은 최신 회차, 0은 실행 전 기록."
-                },
-                "revision": {
-                  "anyOf": [
-                    {
-                      "type": "integer"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "description": "생략·`null`은 선택한 회차의 최신 상태."
-                }
-              },
-              "required": [
-                "target",
-                "plan_id",
-                "step_id"
               ],
               "additionalProperties": false
             }
@@ -9414,17 +10981,10 @@
           "items": {
             "type": "string"
           },
-          "description": "Plan의 순서 있는 프로젝트 파일명. 기록에 없는 과거 리비전에서는 생략."
+          "description": "Plan의 순서 있는 프로젝트 파일명."
         },
         "phase_id": {
           "type": "string"
-        },
-        "step_id": {
-          "type": "string"
-        },
-        "loop_no": {
-          "type": "integer",
-          "description": "0은 회차 시작 전 기록."
         },
         "message": {
           "type": "string"
@@ -9474,7 +11034,7 @@
           "properties": {
             "artifact_dir": {
               "type": "string",
-              "description": "회차별 산출물 폴더를 담는 Plan 루트."
+              "description": "이 버전의 산출물 폴더(`<plan_dir>/Version_NN`). 선택 전이면 빈 문자열."
             },
             "artifact_refs": {
               "type": "array",
@@ -9498,10 +11058,16 @@
                 "type": "string"
               }
             },
+            "design_rationale": {
+              "type": "string"
+            },
             "feedback": {
               "type": "string"
             },
             "goal": {
+              "type": "string"
+            },
+            "grounding": {
               "type": "string"
             },
             "holon_ids": {
@@ -9510,8 +11076,17 @@
                 "type": "string"
               }
             },
-            "loop_artifact_dir": {
-              "type": "string"
+            "input_refs": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "output_refs": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
             },
             "parent_plan": {
               "type": "array",
@@ -9537,6 +11112,10 @@
                 }
               ]
             },
+            "plan_artifact_dir": {
+              "type": "string",
+              "description": "버전별 폴더를 담는 Plan 루트(`.almond/produced/<상위 plan_id>/<plan_id>`)."
+            },
             "previous_id": {
               "anyOf": [
                 {
@@ -9553,43 +11132,8 @@
                 "type": "string"
               }
             },
-            "scope": {
-              "type": "string",
-              "description": "Step 템플릿 키."
-            },
-            "steps": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "step_id": {
-                    "type": "string"
-                  },
-                  "name": {
-                    "type": "string"
-                  },
-                  "step_type": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "type": "string",
-                    "enum": [
-                      "pending",
-                      "running",
-                      "paused",
-                      "completed",
-                      "failed",
-                      "blocked"
-                    ]
-                  }
-                },
-                "required": [
-                  "step_id",
-                  "name",
-                  "step_type",
-                  "status"
-                ]
-              }
+            "takeaways": {
+              "type": "string"
             },
             "updated_at": {
               "type": "string",
@@ -9602,10 +11146,7 @@
         },
         "read_only": {
           "type": "boolean",
-          "description": "과거 회차 또는 명시적으로 지정한 리비전이면 `true`. 수정 전 최신 기록 재조회."
-        },
-        "revision": {
-          "type": "integer"
+          "description": "과거 버전이면 `true`. 수정 전 최신 기록 재조회."
         },
         "status": {
           "anyOf": [
@@ -9626,40 +11167,15 @@
             }
           ]
         },
-        "step": {
-          "type": "object",
-          "properties": {
-            "design_rationale": {
-              "type": "string"
-            },
-            "input_refs": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "output_refs": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "step_type": {
-              "type": "string"
-            },
-            "takeaways": {
-              "type": "string",
-              "description": "다음 작업에 넘길 주요 발견과 교훈."
-            }
-          }
-        },
         "type": {
           "type": "string",
           "enum": [
             "phase",
-            "plan",
-            "step"
+            "plan"
           ]
+        },
+        "version_no": {
+          "type": "integer"
         }
       },
       "type": "object"
@@ -9758,39 +11274,17 @@
               "properties": {
                 "target": {
                   "type": "string",
-                  "const": "step"
+                  "const": "version"
                 },
                 "plan_id": {
                   "type": "string"
                 },
                 "limit": {
                   "type": "integer",
-                  "description": "1~500. 정의된 순서의 앞부분을 반환. · 값 1~500 · 기본값 50",
+                  "description": "1~500. 버전 번호 오름차순 반환. · 값 1~500 · 기본값 50",
                   "default": 50,
                   "minimum": 1,
                   "maximum": 500
-                },
-                "loop_no": {
-                  "anyOf": [
-                    {
-                      "type": "integer"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "description": "0 이상. 생략·`null`은 최신 회차, 0은 실행 전 기록."
-                },
-                "revision": {
-                  "anyOf": [
-                    {
-                      "type": "integer"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "description": "생략·`null`은 선택한 회차의 최신 상태. 지정하면 읽기 전용 스냅샷."
                 }
               },
               "required": [
@@ -9814,9 +11308,6 @@
           "type": "string"
         },
         "limit": {
-          "type": "integer"
-        },
-        "loop_no": {
           "type": "integer"
         },
         "message": {
@@ -9884,77 +11375,58 @@
                 },
                 "description": "Plan의 순서 있는 프로젝트 파일명."
               },
-              "loop_no": {
-                "type": "integer"
-              },
               "plan_id": {
                 "type": "string"
-              },
-              "revision": {
-                "type": "integer"
-              },
-              "scope": {
-                "type": "string",
-                "description": "Step 템플릿 키."
               },
               "status": {
                 "type": "string"
               },
               "title": {
                 "type": "string"
+              },
+              "version_no": {
+                "type": "integer"
               }
             }
           }
         },
-        "read_only": {
-          "type": "boolean",
-          "description": "과거 회차 또는 명시적으로 지정한 리비전이면 `true`."
-        },
-        "revision": {
-          "type": "integer"
-        },
         "status": {
           "type": "string"
-        },
-        "steps": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "step_id": {
-                "type": "string"
-              },
-              "name": {
-                "type": "string"
-              },
-              "step_type": {
-                "type": "string"
-              },
-              "status": {
-                "type": "string",
-                "enum": [
-                  "pending",
-                  "running",
-                  "paused",
-                  "completed",
-                  "failed",
-                  "blocked"
-                ]
-              }
-            },
-            "required": [
-              "step_id",
-              "name",
-              "step_type",
-              "status"
-            ]
-          }
         },
         "total": {
           "type": "integer"
         },
         "truncated": {
           "type": "boolean"
+        },
+        "version_no": {
+          "type": "integer"
+        },
+        "versions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "artifact_dir": {
+                "type": "string"
+              },
+              "created_at": {
+                "type": "string"
+              },
+              "feedback": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "updated_at": {
+                "type": "string"
+              },
+              "version_no": {
+                "type": "integer"
+              }
+            }
+          }
         }
       },
       "type": "object"
@@ -10129,16 +11601,27 @@
                   ],
                   "description": "결과나 결정에 의존하는 관련 Plan. Plan ID 형식만 검사. 대상 존재·자기 참조·순환은 확인하지 않으며 순서나 완료도 강제하지 않음."
                 },
-                "expected_revision": {
+                "design_rationale": {
                   "anyOf": [
                     {
-                      "type": "integer"
+                      "type": "string"
                     },
                     {
                       "type": "null"
                     }
                   ],
-                  "description": "현재 리비전과 다르면 수정 거부. Loop 시작 후에는 `loop_no`도 함께 지정."
+                  "description": "`takeaways`에 담긴 설계 발전을 이끈 발상·문제의식·트레이드오프 판단 근거. 빈 문자열은 내용 삭제."
+                },
+                "feedback": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "이번 버전의 `output_refs`에 대한 사용자 피드백·스케치·지적. 비어 있으면 진행 중, 채워지면 다음 버전 `grounding`으로 이어지는 연결 고리. 빈 문자열은 내용 삭제."
                 },
                 "file_name": {
                   "anyOf": [
@@ -10163,7 +11646,18 @@
                       "type": "null"
                     }
                   ],
-                  "description": "이 Plan에서 무엇이 어디까지 성립하거나 확인되면 끝낼 수 있는지 적는다. 합의한 범위·완료 기준·고정 조건은 사용자 확인 후에만 변경한다."
+                  "description": "이 Plan에서 합의된 설계 방향·범위·고정 조건·완료 기준. 합의한 범위·고정 조건은 사용자 확인 후에만 변경한다."
+                },
+                "grounding": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "현재 대상 공간·장면·도면의 현황과 출발 기준(직전 버전에서 이어받은 상태·검증된 사실). 빈 문자열은 내용 삭제."
                 },
                 "holon_ids": {
                   "anyOf": [
@@ -10178,16 +11672,33 @@
                     }
                   ]
                 },
-                "loop_no": {
+                "input_refs": {
                   "anyOf": [
                     {
-                      "type": "integer"
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     },
                     {
                       "type": "null"
                     }
                   ],
-                  "description": "현재 회차만 허용. 생략하면 현재 회차 적용."
+                  "description": "이번 버전 설계의 출발·참고 입력 참조 배열(전체 교체). 항목마다 `<항목 유형>: <이름·경로 등 참조 내용>`을 적는다. 예: `file: drawings/A-101.pdf`(프로젝트 루트 기준 상대경로), `layout: A-101`(Rhino Layout 이름), `named view: Entrance`(Named View 이름). 생략·`null`은 유지, `[]`는 비운다."
+                },
+                "output_refs": {
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "이번 Plan 버전에서 만들어 제출한 구체적 설계 산출물 배열(전체 교체). 예: `file: .almond/produced/plan_xxx/Version_01/review.pdf`, `layout: 1F_PLAN`, `named view: Entry_Iso`. 작업 중인 `.3dm` 프로젝트 모델 파일은 여기에 넣지 말고 `file_name`에 등록한다. 생략·`null`은 유지, `[]`는 비운다."
                 },
                 "parent_plan": {
                   "anyOf": [
@@ -10257,6 +11768,17 @@
                   ],
                   "description": "`completed`는 사용자의 완료 결정 후 지정."
                 },
+                "takeaways": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "작업 로그(`~했다`)가 아니라, `grounding`에서 출발해 이번 버전에서 발전·구축된 설계안의 공간·구축·동선 변화와 확인된 결과. 빈 문자열은 내용 삭제."
+                },
                 "title": {
                   "anyOf": [
                     {
@@ -10274,119 +11796,6 @@
                 "plan_id"
               ],
               "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "properties": {
-                "target": {
-                  "type": "string",
-                  "const": "step"
-                },
-                "plan_id": {
-                  "type": "string",
-                  "description": "plan_08-list tool의 request.target=plan 응답에 있는 plans[].plan_id 또는 plan_05-get tool의 plan_id"
-                },
-                "step_id": {
-                  "type": "string",
-                  "description": "plan_05-get tool의 Plan 상세에서 확인한 Step ID."
-                },
-                "design_rationale": {
-                  "anyOf": [
-                    {
-                      "type": "string"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "description": "설계 결정의 이유와 근거. 빈 문자열은 내용 삭제."
-                },
-                "expected_revision": {
-                  "anyOf": [
-                    {
-                      "type": "integer"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "description": "현재 리비전과 다르면 수정 거부. Loop 시작 후에는 `loop_no`도 함께 지정."
-                },
-                "input_refs": {
-                  "anyOf": [
-                    {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "description": "문자열 배열로 전체 교체. 항목마다 `<항목 유형>: <이름·경로 등 참조 내용>`을 적는다. 예: `file: drawings/A-101.pdf`(프로젝트 루트 기준 상대경로), `layout: A-101`(Rhino Layout 이름), `named view: Entrance`(Named View 이름). 생략·`null`은 유지, `[]`는 비운다."
-                },
-                "loop_no": {
-                  "anyOf": [
-                    {
-                      "type": "integer"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "description": "현재 회차만 허용. 생략하면 현재 회차 적용."
-                },
-                "output_refs": {
-                  "anyOf": [
-                    {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "description": "문자열 배열로 전체 교체. 항목마다 `<항목 유형>: <이름·경로 등 참조 내용>`을 적는다. 예: `file: drawings/A-101.pdf`(프로젝트 루트 기준 상대경로), `layout: A-101`(Rhino Layout 이름), `named view: Entrance`(Named View 이름). 생략·`null`은 유지, `[]`는 비운다."
-                },
-                "status": {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "enum": [
-                        "pending",
-                        "running",
-                        "paused",
-                        "completed",
-                        "failed",
-                        "blocked"
-                      ]
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "takeaways": {
-                  "anyOf": [
-                    {
-                      "type": "string"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "description": "다음 작업에 넘길 핵심 결론과 확인 사항. 빈 문자열은 내용 삭제."
-                }
-              },
-              "required": [
-                "target",
-                "plan_id",
-                "step_id"
-              ],
-              "additionalProperties": false
             }
           ]
         }
@@ -10401,16 +11810,7 @@
       "properties": {
         "changed": {
           "type": "boolean",
-          "description": "실제 저장 값이 바뀌었으면 true. Step 완료 후 Rhino 후속 작업이 실패해도 저장된 변경은 유지."
-        },
-        "cleanup_state": {
-          "type": "string",
-          "enum": [
-            "not_started",
-            "rolled_back",
-            "unknown"
-          ],
-          "description": "실패 시 확인된 Rhino 후속 작업 상태."
+          "description": "실제 저장 값이 바뀌었으면 true."
         },
         "error_code": {
           "type": "string"
@@ -10467,16 +11867,8 @@
         "plan": {
           "type": "object",
           "properties": {
-            "loop_no": {
-              "type": "integer",
-              "description": "0은 회차 시작 전 기록."
-            },
             "plan_id": {
               "type": "string"
-            },
-            "revision": {
-              "type": "integer",
-              "description": "다음 수정에서 `loop_no`와 함께 `expected_revision`으로 사용 가능."
             },
             "status": {
               "type": "string",
@@ -10488,13 +11880,11 @@
                 "failed",
                 "blocked"
               ]
+            },
+            "version_no": {
+              "type": "integer"
             }
-          },
-          "description": "Step 수정 응답에도 소속 Plan의 저장 정보 포함."
-        },
-        "requires_reconciliation": {
-          "type": "boolean",
-          "description": "`true`면 Rhino 또는 DB 상태를 확인해 후속 작업을 결정."
+          }
         },
         "status": {
           "type": "string",
@@ -10505,142 +11895,11 @@
             "error"
           ],
           "description": "수정 결과. 실제 변경은 updated, 무변경은 no_change, 변경과 건너뛴 항목이 함께 있으면 partial_success."
-        },
-        "step": {
-          "type": "object",
-          "properties": {
-            "status": {
-              "type": "string",
-              "enum": [
-                "pending",
-                "running",
-                "paused",
-                "completed",
-                "failed",
-                "blocked"
-              ]
-            },
-            "step_id": {
-              "type": "string"
-            }
-          }
         }
       },
       "type": "object"
     },
     "annotations": null
-  },
-  "plan_07-list_revisions": {
-    "name": "plan_07-list_revisions",
-    "inputSchema": {
-      "properties": {
-        "plan_id": {
-          "type": "string",
-          "description": "plan_08-list tool의 request.target=plan 응답에 있는 plans[].plan_id 또는 plan_05-get tool의 plan_id"
-        },
-        "field_groups": {
-          "anyOf": [
-            {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "`audit` 또는 `all`은 생성 시각 포함. 생략하거나 비우면 기본 필드만 반환."
-        },
-        "limit": {
-          "type": "integer",
-          "description": "1~500. · 기본값 50",
-          "default": 50
-        },
-        "loop_no": {
-          "anyOf": [
-            {
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "생략·`null`은 모든 회차, 0은 실행 전 기록."
-        },
-        "step_id": {
-          "type": "string",
-          "description": "생략하거나 비우면 Step으로 필터링하지 않음."
-        }
-      },
-      "required": [
-        "plan_id"
-      ],
-      "type": "object",
-      "additionalProperties": false
-    },
-    "outputSchema": {
-      "properties": {
-        "error_code": {
-          "type": "string"
-        },
-        "limit": {
-          "type": "integer"
-        },
-        "message": {
-          "type": "string"
-        },
-        "plan_id": {
-          "type": "string",
-          "description": "행의 `loop_no`·`revision`과 함께 plan_05-get tool의 `request`에 사용."
-        },
-        "revisions": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "created_at": {
-                "type": "string",
-                "description": "`audit` 또는 `all` 그룹에서 반환."
-              },
-              "loop_no": {
-                "type": "integer"
-              },
-              "operation": {
-                "type": "string"
-              },
-              "revision": {
-                "type": "integer"
-              },
-              "step_id": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              }
-            }
-          }
-        },
-        "status": {
-          "type": "string"
-        },
-        "total": {
-          "type": "integer"
-        },
-        "truncated": {
-          "type": "boolean"
-        }
-      },
-      "type": "object"
-    },
-    "annotations": {
-      "readOnlyHint": true,
-      "destructiveHint": false
-    }
   },
   "scene_13-upsert_holon": {
     "name": "scene_13-upsert_holon",
@@ -11150,6 +12409,11 @@
           "type": "string",
           "description": "생략 시 현재 연결의 저장 문서 경로 사용. 지정 시 그 경로와 일치해야 한다."
         },
+        "prune_missing_objects": {
+          "type": "boolean",
+          "description": "true이면 scene_id 또는 전체 문서 동기화 시 문서에 없는 직접 등록 Scene 객체 멤버십을 정리한다. · 기본값 false",
+          "default": false
+        },
         "holon_ids": {
           "type": "array",
           "items": {
@@ -11271,6 +12535,13 @@
           "type": "array",
           "items": {},
           "description": "문제 항목과 무관한 유효 등록은 함께 갱신될 수 있음"
+        },
+        "pruned_object_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "prune_missing_objects=true일 때 정리된 직접 등록 객체 GUID 목록"
         },
         "scene_revisions": {
           "type": "object",
@@ -12448,6 +13719,13 @@
         "message": {
           "type": "string"
         },
+        "missing_object_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "현재 문서에 존재하지 않는 직접 등록 객체 GUID 목록."
+        },
         "model_path": {
           "type": "string"
         },
@@ -12478,6 +13756,10 @@
               }
             }
           }
+        },
+        "stale_membership_count": {
+          "type": "integer",
+          "description": "현재 문서에서 누락된 직접 등록 멤버십 수."
         },
         "status": {
           "type": "string"
@@ -13697,7 +14979,7 @@
                   "layer_tree",
                   "named_views",
                   "layouts",
-                  "current_plan_loop_step",
+                  "current_working_plan",
                   "runtime"
                 ]
               }
@@ -13710,7 +14992,7 @@
         },
         "include_ids": {
           "type": "boolean",
-          "description": "Plan·Step ID, 문서 실행 번호와 RhinoCode pipe ID도 조회한다."
+          "description": "Plan ID, 문서 실행 번호와 RhinoCode pipe ID도 조회한다."
         },
         "files_limit": {
           "type": "integer",
@@ -13781,11 +15063,29 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "required_attachments": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "notes": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
                   "file_name",
-                  "description"
+                  "description",
+                  "required_attachments",
+                  "notes"
                 ]
               },
               "description": "Plan·Scene에서 참조하는 프로젝트 등록 파일."
@@ -13826,6 +15126,20 @@
                 }
               ],
               "description": "현재 Rhino에 첨부한 파일. []는 첨부 없음, null은 조회 실패."
+            },
+            "missing_required_attachments": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "현재 열린 문서의 필수 worksession 첨부 중 누락된 목록. []는 누락 없음, null은 worksession_files 조회 실패."
             }
           },
           "required": [
@@ -13835,7 +15149,8 @@
             "is_bound_document",
             "files",
             "files_page",
-            "worksession_files"
+            "worksession_files",
+            "missing_required_attachments"
           ]
         },
         "document": {
@@ -13986,7 +15301,7 @@
           ],
           "description": "Named View와 같은 ID 규칙을 적용한다."
         },
-        "current_plan_loop_step": {
+        "current_working_plan": {
           "type": "object",
           "properties": {
             "database": {
@@ -14003,30 +15318,7 @@
                     "id": {
                       "type": "string"
                     },
-                    "goal": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "name",
-                    "goal"
-                  ]
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "선택된 Plan이 없으면 null이다."
-            },
-            "step": {
-              "anyOf": [
-                {
-                  "type": "object",
-                  "properties": {
-                    "name": {
-                      "type": "string"
-                    },
-                    "id": {
+                    "grounding": {
                       "type": "string"
                     },
                     "goal": {
@@ -14037,22 +15329,27 @@
                     },
                     "design_rationale": {
                       "type": "string"
+                    },
+                    "feedback": {
+                      "type": "string"
                     }
                   },
                   "required": [
                     "name",
+                    "grounding",
                     "goal",
                     "takeaways",
-                    "design_rationale"
+                    "design_rationale",
+                    "feedback"
                   ]
                 },
                 {
                   "type": "null"
                 }
               ],
-              "description": "선택된 Step이 없으면 null이다. 저장된 목표가 없으면 goal은 빈 문자열이다."
+              "description": "선택된 Plan이 없으면 null이다."
             },
-            "loop_no": {
+            "version_no": {
               "type": "integer"
             },
             "read_only": {
@@ -14081,7 +15378,7 @@
                       "type": "null"
                     }
                   ],
-                  "description": "선택된 작업의 산출물 폴더"
+                  "description": "선택된 버전의 산출물 폴더"
                 }
               },
               "required": [
@@ -14093,10 +15390,9 @@
           "required": [
             "database",
             "plan",
-            "step",
             "produced_location"
           ],
-          "description": "현재 선택된 Plan·Loop·Step과 산출물 저장 경로를 함께 반환한다. Plan·Step ID는 include_ids=true일 때 제공한다."
+          "description": "현재 작업 중인 Plan·버전과 산출물 저장 경로를 함께 반환한다. Plan ID는 include_ids=true일 때 제공한다."
         },
         "runtime": {
           "type": "object",
@@ -14228,11 +15524,29 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "required_attachments": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "notes": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
                     },
                     "required": [
                       "file_name",
-                      "description"
+                      "description",
+                      "required_attachments",
+                      "notes"
                     ]
                   },
                   "description": "Plan·Scene에서 참조하는 프로젝트 등록 파일."
@@ -14273,6 +15587,20 @@
                     }
                   ],
                   "description": "현재 Rhino에 첨부한 파일. []는 첨부 없음, null은 조회 실패."
+                },
+                "missing_required_attachments": {
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "현재 열린 문서의 필수 worksession 첨부 중 누락된 목록. []는 누락 없음, null은 worksession_files 조회 실패."
                 }
               },
               "required": [
@@ -14282,7 +15610,8 @@
                 "is_bound_document",
                 "files",
                 "files_page",
-                "worksession_files"
+                "worksession_files",
+                "missing_required_attachments"
               ]
             },
             "document": {
@@ -14433,7 +15762,7 @@
               ],
               "description": "Named View와 같은 ID 규칙을 적용한다."
             },
-            "current_plan_loop_step": {
+            "current_working_plan": {
               "type": "object",
               "properties": {
                 "database": {
@@ -14450,30 +15779,7 @@
                         "id": {
                           "type": "string"
                         },
-                        "goal": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "name",
-                        "goal"
-                      ]
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "description": "선택된 Plan이 없으면 null이다."
-                },
-                "step": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "name": {
-                          "type": "string"
-                        },
-                        "id": {
+                        "grounding": {
                           "type": "string"
                         },
                         "goal": {
@@ -14484,22 +15790,27 @@
                         },
                         "design_rationale": {
                           "type": "string"
+                        },
+                        "feedback": {
+                          "type": "string"
                         }
                       },
                       "required": [
                         "name",
+                        "grounding",
                         "goal",
                         "takeaways",
-                        "design_rationale"
+                        "design_rationale",
+                        "feedback"
                       ]
                     },
                     {
                       "type": "null"
                     }
                   ],
-                  "description": "선택된 Step이 없으면 null이다. 저장된 목표가 없으면 goal은 빈 문자열이다."
+                  "description": "선택된 Plan이 없으면 null이다."
                 },
-                "loop_no": {
+                "version_no": {
                   "type": "integer"
                 },
                 "read_only": {
@@ -14528,7 +15839,7 @@
                           "type": "null"
                         }
                       ],
-                      "description": "선택된 작업의 산출물 폴더"
+                      "description": "선택된 버전의 산출물 폴더"
                     }
                   },
                   "required": [
@@ -14540,10 +15851,9 @@
               "required": [
                 "database",
                 "plan",
-                "step",
                 "produced_location"
               ],
-              "description": "현재 선택된 Plan·Loop·Step과 산출물 저장 경로를 함께 반환한다. Plan·Step ID는 include_ids=true일 때 제공한다."
+              "description": "현재 작업 중인 Plan·버전과 산출물 저장 경로를 함께 반환한다. Plan ID는 include_ids=true일 때 제공한다."
             },
             "runtime": {
               "type": "object",
@@ -14652,6 +15962,31 @@
             }
           ],
           "description": "생략하거나 null이면 기존 설명을 유지하고, 빈 문자열이면 지운다."
+        },
+        "required_attachments": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "생략하거나 null이면 기존 목록을 유지하고, 빈 배열이면 지운다."
+        },
+        "notes": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "생략하거나 null이면 기존 메모를 유지하고, 빈 문자열이면 지운다."
         }
       },
       "required": [
@@ -14673,6 +16008,22 @@
           "type": "string"
         },
         "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "required_attachments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "notes": {
           "anyOf": [
             {
               "type": "string"
@@ -14710,12 +16061,30 @@
                   "type": "null"
                 }
               ]
+            },
+            "required_attachments": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "notes": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
           "required": [
             "status",
             "file_name",
-            "description"
+            "description",
+            "required_attachments",
+            "notes"
           ]
         },
         {
@@ -14865,6 +16234,12 @@
         },
         "result_sha256": {
           "type": "string"
+        },
+        "stdout_preview": {
+          "type": "string"
+        },
+        "truncated": {
+          "type": "boolean"
         },
         "result_page": {
           "type": "object",
@@ -15125,6 +16500,12 @@
         "result_sha256": {
           "type": "string"
         },
+        "stdout_preview": {
+          "type": "string"
+        },
+        "truncated": {
+          "type": "boolean"
+        },
         "result_page": {
           "type": "object",
           "properties": {
@@ -15184,25 +16565,83 @@
     },
     "annotations": null
   },
-  "plan_03-execute_looping": {
-    "name": "plan_03-execute_looping",
+  "plan_03-set_working": {
+    "name": "plan_03-set_working",
     "inputSchema": {
       "properties": {
         "plan_id": {
           "type": "string",
           "description": "plan_02-create tool 또는 plan_08-list tool에서 얻은 ID."
         },
-        "artifact_name": {
+        "mode": {
           "type": "string",
-          "description": "최초 산출물 폴더명. 생략하면 목표에서 정하고 `YYMMDD_` 접두사를 붙임. 기존 폴더는 재사용."
+          "enum": [
+            "start",
+            "next_version",
+            "complete"
+          ],
+          "description": "`start`(작업 착수/이어하기), `next_version`(현재 차수 wrap-up 후 다음 Version 자동 생성), `complete`(사용자 확인 후 작업 완료). · 기본값 \"start\"",
+          "default": "start"
         },
         "feedback": {
           "type": "string",
-          "description": "재개 시 생략하거나 비우면 이전 피드백 유지."
+          "description": "현재 버전에 기록할 사용자 피드백(`next_version`에서는 마감되는 직전 버전에 저장됨)."
         },
-        "resume": {
+        "cleanup_temp": {
           "type": "boolean",
-          "description": "`true`면 최신 회차 재개, `false`면 새 회차 시작."
+          "description": "`true`면 Rhino 문서의 Temp 하위 레이어·객체를 함께 정리. · 기본값 false",
+          "default": false
+        },
+        "artifact_name": {
+          "type": "string",
+          "description": "선택적 폴더명 재정의. 생략하면 `parent_plan` 계층에 따라 `.almond/produced/<상위 plan_id>/<plan_id>`를 자동 사용. 버전 번호(`v01`/`Version_01` 등)는 입력 불가."
+        },
+        "grounding": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "출발 기준(현황). `next_version`에서는 새로 열리는 다음 버전의 `grounding`으로 기록."
+        },
+        "takeaways": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "이번 버전에서 발전·구축된 설계 변화와 결과(작업 로그 금지). `next_version`에서는 마감되는 현재 버전에 기록."
+        },
+        "design_rationale": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`takeaways`의 설계 발전을 이끈 발상·판단 근거. `next_version`에서는 마감되는 현재 버전에 기록."
+        },
+        "output_refs": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "이번 버전의 제출 산출물 참조(PDF·검토 도면 등, `.3dm` 모델 파일 제외). `next_version`에서는 마감되는 현재 버전에 기록."
         }
       },
       "required": [
@@ -15223,6 +16662,17 @@
             }
           ]
         },
+        "changed": {
+          "type": "boolean"
+        },
+        "cleanup_state": {
+          "type": "string",
+          "enum": [
+            "not_started",
+            "rolled_back",
+            "unknown"
+          ]
+        },
         "error_code": {
           "type": "string"
         },
@@ -15232,95 +16682,10 @@
         "goal": {
           "type": "string"
         },
-        "loop_no": {
-          "type": "integer"
-        },
-        "message": {
+        "grounding": {
           "type": "string"
         },
-        "next_step_id": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "이미 선택·시작한 Step. 완료 회차를 재개하면 null."
-        },
-        "current_step": {
-          "anyOf": [
-            {
-              "type": "object",
-              "properties": {
-                "step_id": {
-                  "type": "string"
-                },
-                "name": {
-                  "type": "string"
-                },
-                "step_type": {
-                  "type": "string"
-                },
-                "status": {
-                  "type": "string",
-                  "enum": [
-                    "pending",
-                    "running",
-                    "paused",
-                    "completed",
-                    "failed",
-                    "blocked"
-                  ]
-                },
-                "kind": {
-                  "type": "string"
-                },
-                "loop_no": {
-                  "type": "integer"
-                },
-                "position": {
-                  "type": "integer"
-                },
-                "depends_on": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                },
-                "input_refs": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                },
-                "output_refs": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                },
-                "design_rationale": {
-                  "type": "string"
-                },
-                "takeaways": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "step_id",
-                "name",
-                "step_type",
-                "status"
-              ]
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "step_id": {
+        "message": {
           "type": "string"
         },
         "next_step_guide": {
@@ -15341,377 +16706,31 @@
             "completed",
             "failed",
             "blocked"
-          ],
-          "description": "회차를 시작해도 Plan 상태는 유지."
+          ]
         },
-        "previous_loop": {
-          "anyOf": [
-            {
-              "type": "object",
-              "properties": {
-                "loop_no": {
-                  "type": "integer"
-                },
-                "steps": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "step_id": {
-                        "type": "string"
-                      },
-                      "name": {
-                        "type": "string"
-                      },
-                      "step_type": {
-                        "type": "string"
-                      },
-                      "status": {
-                        "type": "string",
-                        "enum": [
-                          "pending",
-                          "running",
-                          "paused",
-                          "completed",
-                          "failed",
-                          "blocked"
-                        ]
-                      },
-                      "kind": {
-                        "type": "string"
-                      },
-                      "loop_no": {
-                        "type": "integer"
-                      },
-                      "position": {
-                        "type": "integer"
-                      },
-                      "depends_on": {
-                        "type": "array",
-                        "items": {
-                          "type": "string"
-                        }
-                      },
-                      "input_refs": {
-                        "type": "array",
-                        "items": {
-                          "type": "string"
-                        }
-                      },
-                      "output_refs": {
-                        "type": "array",
-                        "items": {
-                          "type": "string"
-                        }
-                      },
-                      "design_rationale": {
-                        "type": "string"
-                      },
-                      "takeaways": {
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "step_id",
-                      "name",
-                      "step_type",
-                      "status"
-                    ]
-                  }
-                }
-              }
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "첫 회차에는 실행 전 0번 기록을 포함할 수 있음."
-        },
-        "revision": {
+        "previous_version_no": {
           "type": "integer"
-        },
-        "status": {
-          "type": "string"
-        },
-        "steps": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "step_id": {
-                "type": "string"
-              },
-              "name": {
-                "type": "string"
-              },
-              "step_type": {
-                "type": "string"
-              },
-              "status": {
-                "type": "string",
-                "enum": [
-                  "pending",
-                  "running",
-                  "paused",
-                  "completed",
-                  "failed",
-                  "blocked"
-                ]
-              },
-              "kind": {
-                "type": "string"
-              },
-              "loop_no": {
-                "type": "integer"
-              },
-              "position": {
-                "type": "integer"
-              },
-              "depends_on": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "input_refs": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "output_refs": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "design_rationale": {
-                "type": "string"
-              },
-              "takeaways": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "step_id",
-              "name",
-              "step_type",
-              "status"
-            ]
-          }
-        },
-        "title": {
-          "type": "string"
-        }
-      },
-      "type": "object"
-    },
-    "annotations": null
-  },
-  "plan_11-next_step": {
-    "name": "plan_11-next_step",
-    "inputSchema": {
-      "properties": {},
-      "type": "object",
-      "additionalProperties": false
-    },
-    "outputSchema": {
-      "properties": {
-        "artifact_dir": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "cleanup_state": {
-          "type": "string"
-        },
-        "completed_step": {
-          "type": "object",
-          "properties": {
-            "step_id": {
-              "type": "string"
-            },
-            "name": {
-              "type": "string"
-            },
-            "step_type": {
-              "type": "string"
-            },
-            "status": {
-              "type": "string",
-              "enum": [
-                "pending",
-                "running",
-                "paused",
-                "completed",
-                "failed",
-                "blocked"
-              ]
-            },
-            "kind": {
-              "type": "string"
-            },
-            "loop_no": {
-              "type": "integer"
-            },
-            "position": {
-              "type": "integer"
-            },
-            "depends_on": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "input_refs": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "output_refs": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "design_rationale": {
-              "type": "string"
-            },
-            "takeaways": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "step_id",
-            "name",
-            "step_type",
-            "status"
-          ]
-        },
-        "current_step": {
-          "anyOf": [
-            {
-              "type": "object",
-              "properties": {
-                "step_id": {
-                  "type": "string"
-                },
-                "name": {
-                  "type": "string"
-                },
-                "step_type": {
-                  "type": "string"
-                },
-                "status": {
-                  "type": "string",
-                  "enum": [
-                    "pending",
-                    "running",
-                    "paused",
-                    "completed",
-                    "failed",
-                    "blocked"
-                  ]
-                },
-                "kind": {
-                  "type": "string"
-                },
-                "loop_no": {
-                  "type": "integer"
-                },
-                "position": {
-                  "type": "integer"
-                },
-                "depends_on": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                },
-                "input_refs": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                },
-                "output_refs": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                },
-                "design_rationale": {
-                  "type": "string"
-                },
-                "takeaways": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "step_id",
-                "name",
-                "step_type",
-                "status"
-              ]
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "error_code": {
-          "type": "string"
-        },
-        "loop_finished": {
-          "type": "boolean"
-        },
-        "loop_no": {
-          "type": "integer"
-        },
-        "message": {
-          "type": "string"
-        },
-        "next_step_guide": {
-          "type": "string"
-        },
-        "changed": {
-          "type": "boolean"
-        },
-        "issues": {
-          "type": "array",
-          "items": {}
-        },
-        "plan": {
-          "type": "object",
-          "additionalProperties": true
-        },
-        "step": {
-          "type": "object",
-          "additionalProperties": true
-        },
-        "plan_artifact_dir": {
-          "type": "string"
-        },
-        "plan_id": {
-          "type": "string"
         },
         "requires_reconciliation": {
           "type": "boolean"
         },
-        "revision": {
-          "type": "integer"
-        },
         "status": {
           "type": "string"
         },
-        "step_id": {
+        "title": {
           "type": "string"
+        },
+        "version_no": {
+          "type": "integer"
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "working": {
+          "type": "boolean"
         }
       },
       "type": "object"

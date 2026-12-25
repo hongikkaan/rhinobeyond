@@ -11,7 +11,7 @@ const CONNECTION_SCHEMA = path.join(ROOT, 'src/runtime/beyond/connection_id.sche
 // Preserve the published navigation order when a declaration changes owner.
 const TOPICS = [
   'connect', 'context', 'plan', 'script', 'inspect', 'model', 'intersect', 'research',
-  'diagram', 'analysis', 'scene', 'capture', 'grasshopper', 'drawing', 'asset',
+  'diagram', 'analysis', 'scene', 'capture', 'view', 'grasshopper', 'drawing', 'asset',
 ];
 const CONSTRUCTION_SYSTEMS = path.join(ROOT, 'src', 'mcp', 'profiles', 'construction_system', 'manifest.json');
 const TS_IN_VSCODE = path.join('resources', 'app', 'extensions', 'node_modules',

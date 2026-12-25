@@ -386,10 +386,10 @@ def test_material_registration_guide(tmp_path, monkeypatch, call_tool):
 
     _, missing = call_tool(open_server(), "model_04-list_materials", query="oak")
     assert missing["total"] == 0 and not library.exists()
-    guide = missing["next_step_guide"]
-    assert str(manifest) in guide and "UTF-8" in guide and '{"materials": []}' in guide
+    assert "next_step_guide" not in missing
+    assert "library_dir" not in missing
 
-    # Create the first manifest as directed, then reload the same library.
+    # Create the first manifest, then reload the same library.
     library.mkdir()
     manifest.write_text(json.dumps({"materials": [oak]}), encoding="utf-8")
     server = open_server()
@@ -397,16 +397,12 @@ def test_material_registration_guide(tmp_path, monkeypatch, call_tool):
         _, reply = call_tool(server, "model_04-list_materials", query=query)
         assert reply["total"] == len(expected)
         assert [row["material_id"] for row in reply["materials"]] == expected
-        guide = reply["next_step_guide"]
-        assert str(manifest) in guide
-        assert "materials[]" in guide
-        assert all(key in guide for key in oak)
-        assert "0..255" in guide and "0..1" in guide
-        assert "중복" in guide
-        assert "connect_04-disconnect tool" in guide and "connect_02-session tool" in guide
-        assert "/exit" in guide and "almond" in guide
-        assert "model_04-list_materials tool" in guide
+        assert "next_step_guide" not in reply
         assert "library_dir" not in reply
+
+    _, with_paths = call_tool(server, "model_04-list_materials", query="oak", field_groups=["paths"])
+    assert with_paths["library_dir"] == "../Custom materials"
+    assert "next_step_guide" not in with_paths
 
     walnut = {**oak, "material_id": "walnut", "name": "Walnut", "ue_material_slot": "M_Walnut"}
     manifest.write_text(json.dumps({"materials": [oak, walnut]}), encoding="utf-8")
@@ -450,16 +446,31 @@ def test_capture_artifact_receipt(tmp_path, monkeypatch, call_tool, destination)
         }})
 
     server = with_bridge(capture_tools.register, bridge)
-    result, _ = call_tool(server, "capture_03-current_view")
-    assert not result.is_error
-    image, = [content for content in result.content if content.type == "image"]
-    assert base64.b64decode(image.data) == png
-    receipt = result.structured_content["image_file"]
     if destination == "blocked":
-        assert receipt["status"] == "error" and receipt["error_code"] == "capture_file_write_failed"
-        assert "path" not in receipt and capture_directory.read_bytes() == b"Keep existing data"
+        saved_plan, _ = call_tool(server, "capture_03-current_view", save_mode="save", file_name="check")
+        assert saved_plan.structured_content["image_file"]["error_code"] == "capture_file_write_failed"
+        assert "path" not in saved_plan.structured_content["image_file"]
+        assert capture_directory.read_bytes() == b"Keep existing data"
         return
 
-    assert receipt["status"] == "saved" and receipt["lifetime"] == "plan"
-    saved, = capture_directory.iterdir()
-    assert saved == tmp_path / receipt["path"] and saved.read_bytes() == png
+    # Default: saves to temp even when ALMOND_ARTIFACT_DIR is set, and omits ImageContent unless requested.
+    result, _ = call_tool(server, "capture_03-current_view")
+    assert not result.is_error
+    assert result.content == []
+    receipt = result.structured_content["image_file"]
+
+    assert receipt["status"] == "saved" and receipt["lifetime"] == "temp"
+    assert (tmp_path / receipt["path"]).read_bytes() == png
+
+    # Explicit save_mode="save" + file_name persists under Plan captures/ and allows optional include_image=True.
+    saved_res, _ = call_tool(server, "capture_03-current_view", save_mode="save", file_name="north_bay", include_image=True)
+    assert not saved_res.is_error
+    image, = [content for content in saved_res.content if content.type == "image"]
+    assert base64.b64decode(image.data) == png
+    plan_receipt = saved_res.structured_content["image_file"]
+    assert plan_receipt["status"] == "saved" and plan_receipt["lifetime"] == "plan"
+    assert plan_receipt["path"] == "design/captures/north_bay.png"
+    assert (tmp_path / plan_receipt["path"]).read_bytes() == png
+
+    bad_name, bad_meta = call_tool(server, "capture_03-current_view", file_name="../escape")
+    assert bad_name.is_error and bad_meta["error_code"] == "invalid_arguments"

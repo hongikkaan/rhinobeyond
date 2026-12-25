@@ -254,7 +254,8 @@ class ScenesStore:
             return native_project(dict(type='design_component', action='project_scene_names',
                                        expected_model_path=model_path, scenes=list(scenes.values())))
 
-    def scene_objects(self, scene_id, model_path='', native_inspect=None, native_objects=None, *, native_groups=None):
+    def scene_objects(self, scene_id, model_path='', native_inspect=None, native_objects=None, *,
+                      native_groups=None, missing_out: list[str] | None = None):
         """Read the union of live group members and direct Scene objects."""
         model_path = self._component_model_path(model_path)
         objects = {o['rhino_guid']: o for o in self._scene_group_objects(scene_id, model_path, native_inspect)}
@@ -269,13 +270,61 @@ class ScenesStore:
         excluded = {row['rhino_guid'] for row in refs if not row['included']}
         if callable(native_objects):
             direct, missing = native_objects(model_path, sorted(included - excluded))
-            if missing:
-                raise ValueError('Some directly registered Scene objects are absent from the bound document; remove their Scene memberships before retrying.')
+            if missing_out is not None:
+                missing_out[:] = sorted(missing)
             for guid, row in direct.items():
                 objects.setdefault(guid, row)
         elif included:
             raise ValueError('Scene direct-object geometry requires a live Rhino observation.')
         return [objects[key] for key in sorted(objects) if key not in excluded]
+
+    def prune_missing_scene_objects(self, model_path: str, scene_id: str = '', native_objects=None) -> dict[str, Any]:
+        """Remove directly registered Scene object memberships absent from the bound document."""
+        model_path = self._component_model_path(model_path)
+        if not callable(native_objects):
+            raise ValueError('Pruning missing Scene objects requires a live Rhino observation.')
+        with self._connect() as connection:
+            connection.execute('BEGIN IMMEDIATE')
+            if scene_id:
+                self._component_scene_ids(connection, [scene_id])
+                rows = connection.execute(
+                    """SELECT m.scene_id, m.file_name, m.rhino_guid
+                       FROM scene_object_membership m
+                       JOIN _project_file_locations l ON l.file_name = m.file_name
+                       WHERE l.model_path = ? AND m.scene_id = ?""",
+                    (model_path, scene_id),
+                ).fetchall()
+            else:
+                rows = connection.execute(
+                    """SELECT m.scene_id, m.file_name, m.rhino_guid
+                       FROM scene_object_membership m
+                       JOIN _project_file_locations l ON l.file_name = m.file_name
+                       WHERE l.model_path = ?""",
+                    (model_path,),
+                ).fetchall()
+            distinct_guids = sorted({row['rhino_guid'] for row in rows})
+            _, missing = native_objects(model_path, distinct_guids)
+            missing_set = set(missing)
+            if not missing_set:
+                return {'pruned_object_ids': [], 'scene_revisions': {}}
+            by_scene: dict[str, set[str]] = {}
+            for row in rows:
+                guid = row['rhino_guid']
+                if guid not in missing_set:
+                    continue
+                connection.execute(
+                    'DELETE FROM scene_object_membership WHERE scene_id=? AND file_name=? AND rhino_guid=?',
+                    (row['scene_id'], row['file_name'], guid),
+                )
+                by_scene.setdefault(row['scene_id'], set()).add(guid)
+            revisions = {
+                target_scene: self._record_revision(
+                    connection, target_scene, 'prune_missing_objects',
+                    {'pruned_object_ids': sorted(guids)},
+                )
+                for target_scene, guids in sorted(by_scene.items())
+            }
+        return {'pruned_object_ids': sorted(missing_set), 'scene_revisions': revisions}
 
     def _indexed_scene_ids(self, ids, limit, field):
         if not isinstance(ids, list) or len(ids) > limit:

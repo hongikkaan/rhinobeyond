@@ -89,6 +89,7 @@ class StructureStore:
         passed = None if status == "indicative" else int(status == "pass")
         results = result.get("results") or {}
         with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
             cursor = connection.execute(
                 """
                 INSERT INTO validation_runs(

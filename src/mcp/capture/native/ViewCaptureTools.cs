@@ -21,6 +21,7 @@ namespace RhinoAlmondBridge
                 ObjectObservation.ValidateDocument(doc, request);
                 int scale = Integer(request, "scale_percent", 75, 1, 100);
                 int depth = Integer(request, "depth", 1, 1, 8);
+                int maxLabels = Integer(request, "max_labels", ObservationEntities.DefaultMaxLabels, 1, ObservationEntities.MaxAllowedLabels);
                 int width = Integer(request, "width", 0, 128, 2048);
                 int height = Integer(request, "height", 0, 128, 2048);
                 if ((width == 0) != (height == 0) || (width != 0 && scale != 100))
@@ -38,7 +39,7 @@ namespace RhinoAlmondBridge
                     do
                     {
                         capture = DocumentObservation.GetViewportImage(doc, id.ToString(), actualScale, displayMode, labels, depth,
-                            "view", "", width, height, kind);
+                            "view", "", width, height, kind, maxLabels);
                         if ((string)capture["error_code"] != "image_too_large" || width != 0 || actualScale == 1) break;
                         actualScale = Math.Max(1, actualScale / 2);
                     } while (true);
@@ -95,7 +96,7 @@ namespace RhinoAlmondBridge
                     }
                     doc.Views.Redraw();
                 }
-                var result = DocumentObservation.GetViewportImage(doc, "", scale, "", labels, depth, "view", "", width, height);
+                var result = DocumentObservation.GetViewportImage(doc, "", scale, "", labels, depth, "view", "", width, height, "", maxLabels);
                 if (ids.Length != 0 || displayMode != "") result["mutation_applied"] = started;
                 if (started)
                 {

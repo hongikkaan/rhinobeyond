@@ -3,12 +3,14 @@
     "properties": {
       "Floor": { "UserDictionary": "string[]" },
       "material_id": { "UserText": "string" },
-      "structural_role": {"UserText": "string"}
+      "structural_role": { "UserText": "string" }
     },
     "tectonic": {
       "category": { "UserText": "string" },
-      "systems.name": { "UserText": "string" },
-      "system_id": { "UserText": "string" }
+      "construction_system": { "UserText": "string" },
+      "construction_detail": { "UserText": "string" },
+      "system_id": { "UserText": "string" },
+      "systems.name": { "UserText": "string" }
     },
     "structural_analysis": {
       "section": { "UserText": "string" },
@@ -37,22 +39,53 @@
       "Scale": { "UserText": "number" }
     },
     "Extracted_drawings": {
-      "ps.placement": { "UserDictionary": "Point3d", "UserText": "object" },
-      "ps.source_layer": { "UserText": "string" },
-      "ps.sources.guid": { "UserText": "string[]" },
-      "ps.include_attachments": { "UserText": "boolean" },
-      "ps.generator": { "UserText": "string" },
-      "ps.clip": { "UserText": "string" },
-      "ps.role": { "UserText": "string" }
+      "ps:placement": { "UserDictionary": "Point3d", "UserText": "object" },
+      "ps:source_layer": { "UserText": "string" },
+      "ps:sources": { "UserDictionary": "string[]" },
+      "ps:include_attachments": { "UserText": "boolean" },
+      "ps:generator": { "UserText": "string" },
+      "ps:clip": { "UserText": "string" },
+      "ps:role": { "UserText": "string" }
     },
     "drawing_layer": {
       "ps:clip:<clipping_guid>": { "UserText": "string[]" }
     },
     "processing": {
-      "ps.depth": { "UserText": "number" },
-      "ps.hatch_fallback": { "UserText": "integer" },
-      "ps.style": { "UserText": "array" }
+      "ps:depth": { "UserText": "number" },
+      "ps:hatch_fallback": { "UserText": "integer" },
+      "ps:style": { "UserText": "array" }
     }
   },
-  "construction_layer_root": "M"
+  "construction_layer_root": "M",
+  "query_recipes": {
+    "description": "Use inspect_02-get_objects filters.user_text with value_state='populated' or 'missing' to partition elements by actual modeling/detail stage.",
+    "architectural_elements_material_only": {
+      "meaning": "Elements modeled and assigned a material via model_01-assign_material, without construction detail system applied.",
+      "user_text": [
+        { "key": "material_id", "value_state": "populated" },
+        { "key": "construction_system", "value_state": "missing" },
+        { "key": "system_id", "value_state": "missing" }
+      ]
+    },
+    "architectural_elements_with_detail_system": {
+      "meaning": "Elements with a registered construction detail/system applied.",
+      "user_text_any_of": [
+        { "key": "construction_system", "value_state": "populated" },
+        { "key": "system_id", "value_state": "populated" }
+      ]
+    },
+    "plansection_extracted_geometry": {
+      "meaning": "2D curves/hatches extracted by PlanSection with traceable 3D source GUIDs.",
+      "user_text": [
+        { "key": "ps:generator", "value_state": "populated" }
+      ],
+      "user_dictionary": [
+        { "source": "attributes", "key": "ps:sources" }
+      ]
+    }
+  },
+  "audit_rules": [
+    "Always verify visually in viewport/drawings whether an object carrying construction_detail, construction_system, or system_id is actually modeled as a construction detail.",
+    "If simple massing or material-only geometry erroneously carries detail metadata, clear the invalid detail keys via model_02-update_metadata(clear_keys=[...]) rather than trusting the tag."
+  ]
 }

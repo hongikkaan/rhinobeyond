@@ -10,9 +10,13 @@ Keep the user's critical decisions with the user; own the investigation, reasoni
 
 ## Procedure
 
-### 1. Establish the starting position
+### 1. Establish the starting position (Grounding)
 
 Use the current request, relevant conversation history, established decisions, and available project evidence. Distinguish confirmed facts, earlier proposals, superseded decisions, assumptions, and unresolved issues.
+
+Before jumping to a design direction when the current spatial state is unsettled or scattered across drawings/models, align the **Grounding** first: describe how the target Scene's existing spaces, circulation, thresholds, and assemblies currently work (or fail) so that this verified state serves as the shared source for subsequent design development. Inspect existing **Named Views** alongside Layouts—a Named View is the spatial-reasoning counterpart to a drawing (fixed projection, clipping, and viewpoint) and should be selected or defined here so spatial evolution is evaluated on a stable frame. Confirm this Grounding with the user before advancing to Goal formulation when requested or when the starting baseline is disputed.
+
+When user feedback mixes **mechanical/tectonic chores** (e.g., X-marked geometry cleanup, broken slabs/walls, coplanar face cleanup, explicit fixed edits) with **open spatial development** issues, separate them explicitly: confirm or complete the mechanical chores cleanly so they are never forgotten while developing the open spatial question.
 
 Investigate facts that can reasonably be established through available sources before asking the user to choose a technical scope or boundary that depends on them. Do not make the user repeat known facts or perform your investigative work. Read only materials relevant to defining the assignment. Do not modify the subject project during this skill without separate authorization.
 
@@ -56,7 +60,7 @@ For multi-mode work, identify relevant phase transitions and what each transitio
 
 Discuss any material uncertainty concerning scope, mode choice, allowed changes, or authority with the user. Be especially clear about whether the task is limited to investigation/recommendation or extends to changing the subject.
 
-Choose a Plan template by the result the user needs. Develop spatial alternatives with spatial development; develop the design through drawings with drawing development; correct existing geometry with model revision; produce already-decided sheets with drawing. A distinct design question or deliverable can justify a separate Plan. When continuing an existing Plan, read its actual Steps, applicable dependencies, and project-file scope; a project may remap a named template.
+Choose a Plan workflow by the result the user needs (spatial development, drawing development, model revision, or drawing production). A distinct design question or deliverable can justify a separate Plan. When continuing an existing Plan, read its current version (`grounding`, `goal`, `takeaways`, `design_rationale`, `input_refs`, `output_refs`), dependencies, and project-file scope.
 
 Keep the current review question and feedback outside the Plan Goal. Update a previously agreed outcome, scope, or fixed condition only after the user confirms the change.
 
@@ -78,9 +82,9 @@ Revise with the user as needed. A consequential unresolved user-owned decision r
 
 ### 7. Record the Goal and carry it into the design work
 
-Record the agreed outcome, scope, fixed conditions, and choices left open for exploration. Keep the reason for significant decisions in the decision record.
+Record the agreed **grounding** (current spatial/scene baseline) and **goal** (agreed direction, scope, fixed conditions, and choices left open for exploration) on the Plan Version. As work progresses, populate **takeaways** (actual design developments evolved from `grounding`—not a `"~했다"` work log), **design_rationale** (the inspiration and trade-off reasoning behind those developments), and **output_refs** (this version's concrete deliverables such as submitted PDF/review drawings—never active `.3dm` model files, which belong in `file_name`); **feedback** records the user's critique on those outputs and bridges into the next version's `grounding`.
 
-Carry the reasoning into the drawing and modeling. The Goal sets a direction to test, not an answer to implement unchanged. Revisit relevant choices when work or critique uncovers evidence that changes the direction. Discuss consequential changes to user-set conditions with the user and record what prompted the change. Do not restart the whole interview for an unaffected decision.
+Carry the reasoning into the drawing and modeling. The Goal sets a direction to test and develop through modeling, not a pre-locked answer to print unchanged. Revisit relevant choices when modeling or critique uncovers evidence that changes the direction. Discuss consequential changes to user-set conditions with the user and record what prompted the change. Do not restart the whole interview for an unaffected decision.
 
 ## Completion check
 

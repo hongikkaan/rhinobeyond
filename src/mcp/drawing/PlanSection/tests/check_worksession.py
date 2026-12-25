@@ -120,7 +120,8 @@ def drawing_check(drawing, active_ids, tol):
         assert bounds.IsValid and abs(bounds.Min.Z) <= tol and abs(bounds.Max.Z) <= tol, 'Output is not Z=0'
         box.Union(bounds)
         counts[item['role']] += 1
-        sources = json.loads(item['attributes'].GetUserString('ps:sources') or '[]')
+        assert item['attributes'].GetUserString('ps:sources') is None, 'ps:sources should not be in UserString'
+        sources = list(item['attributes'].UserDictionary['ps:sources'] or []) if item['attributes'].UserDictionary.ContainsKey('ps:sources') else []
         assert roots(sources) <= active_ids, 'Attached source entered output'
         if sources:
             traced.add(item['role'])
@@ -143,8 +144,11 @@ def check_ownership(doc, cp, drawing, ids, moved):
     assert replacement and not set(replacement).intersection(ids)
     assert set(o.Id for o in ps.drawing_objects(doc,cp)) == set(replacement)
     for guid, item in zip(replacement, drawing['objects']):
-        text = doc.Objects.FindId(guid).Attributes.GetUserString('ps:sources')
-        assert text == item['attributes'].GetUserString('ps:sources'), 'Baked source paths changed'
+        attrs = doc.Objects.FindId(guid).Attributes
+        assert attrs.GetUserString('ps:sources') is None
+        baked_sources = list(attrs.UserDictionary['ps:sources'] or []) if attrs.UserDictionary.ContainsKey('ps:sources') else []
+        expected_sources = list(item['attributes'].UserDictionary['ps:sources'] or []) if item['attributes'].UserDictionary.ContainsKey('ps:sources') else []
+        assert baked_sources == expected_sources, 'Baked source paths changed'
     assert doc.Undo(), 'Replacement Undo unavailable'
     assert set(o.Id for o in ps.drawing_objects(doc,cp)) == ids, 'Registry did not follow Undo'
     assert ps.saved_placement(cp,ps.drawing_objects(doc,cp)) == moved

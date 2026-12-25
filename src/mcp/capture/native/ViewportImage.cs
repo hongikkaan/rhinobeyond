@@ -21,10 +21,11 @@ namespace RhinoAlmondBridge
 
         internal static string HandleViewportImage(RhinoDoc doc, JObject request)
         {
-            int scalePercent, depth, width, height;
+            int scalePercent, depth, width, height, maxLabels;
             bool labels;
             if (!ReadInteger(request, "scale_percent", 75, 1, 100, out scalePercent) ||
                 !ReadInteger(request, "depth", 1, 1, 8, out depth) ||
+                !ReadInteger(request, "max_labels", ObservationEntities.DefaultMaxLabels, 1, ObservationEntities.MaxAllowedLabels, out maxLabels) ||
                 !ReadInteger(request, "width", 0, 128, 2048, out width) ||
                 !ReadInteger(request, "height", 0, 128, 2048, out height) ||
                 !ReadBoolean(request, "labels", true, out labels) ||
@@ -36,7 +37,7 @@ namespace RhinoAlmondBridge
                 return Error("invalid_arguments", "Explicit width and height require both dimensions and scale_percent=100.").ToString(Formatting.None);
             return GetViewportImage(doc, (string)request["view"] ?? "", scalePercent,
                 (string)request["display_mode"] ?? "", labels, depth,
-                (string)request["target_kind"] ?? "view", (string)request["target_id"] ?? "", width, height).ToString(Formatting.None);
+                (string)request["target_kind"] ?? "view", (string)request["target_id"] ?? "", width, height, "", maxLabels).ToString(Formatting.None);
         }
 
         /// <summary>
@@ -46,12 +47,14 @@ namespace RhinoAlmondBridge
         /// </summary>
         public static JObject GetViewportImage(RhinoDoc doc, string selector = "", int scalePercent = 75,
             string displayMode = "", bool labels = true, int depth = 1,
-            string targetKind = "view", string target = "", int width = 0, int height = 0, string definedKind = "")
+            string targetKind = "view", string target = "", int width = 0, int height = 0, string definedKind = "",
+            int maxLabels = ObservationEntities.DefaultMaxLabels)
         {
             selector = (selector ?? "").Trim().ToLowerInvariant();
             Guid targetId = Guid.Empty;
             Guid entityId;
             if (scalePercent < 1 || scalePercent > 100 || depth < 1 || depth > 8 ||
+                maxLabels < 1 || maxLabels > ObservationEntities.MaxAllowedLabels ||
                 displayMode == null || displayMode.Length > 512 ||
                 (targetKind != "view" && targetKind != "group" && targetKind != "block") ||
                 (targetKind == "view" ? !String.IsNullOrEmpty(target) : selector != "" || !Guid.TryParse(target, out entityId)) ||
@@ -140,8 +143,9 @@ namespace RhinoAlmondBridge
                     return Error("image_too_large", "The requested image exceeds 16 megapixels. Use a lower scale_percent.");
                 stage = "capture_failed";
                 var warnings = new JArray();
+                JObject labelsLegend;
                 using (var bitmap = CaptureImage(doc, view, namedView, size, scalePercent,
-                    mode, labels, depth, entities, warnings))
+                    mode, labels, depth, maxLabels, entities, warnings, out labelsLegend))
                 {
                     if (bitmap == null)
                         return Error("capture_failed", "Rhino did not produce a viewport bitmap.");
@@ -172,7 +176,7 @@ namespace RhinoAlmondBridge
                         if (stream.Length > MaxImageBytes)
                             return Error("image_too_large", "The PNG exceeds the 4 MiB limit. Use a lower scale_percent.");
                         byte[] bytes = stream.ToArray();
-                        return new JObject
+                        var response = new JObject
                         {
                             ["status"] = "success",
                             ["image"] = new JObject
@@ -186,6 +190,9 @@ namespace RhinoAlmondBridge
                             },
                             ["warnings"] = warnings
                         };
+                        if (labelsLegend != null)
+                            response["labels_legend"] = labelsLegend;
+                        return response;
                     }
                 }
             }
@@ -231,8 +238,10 @@ namespace RhinoAlmondBridge
 
         private static Bitmap CaptureImage(RhinoDoc doc, RhinoView view, ViewInfo namedView,
             Size size, int scalePercent, DisplayModeDescription mode,
-            bool labels, int depth, List<ObservationEntities.Entity> entities, JArray warnings)
+            bool labels, int depth, int maxLabels, List<ObservationEntities.Entity> entities,
+            JArray warnings, out JObject labelsLegend)
         {
+            labelsLegend = null;
             var page = view as RhinoPageView;
             if (page != null)
             {
@@ -242,8 +251,9 @@ namespace RhinoAlmondBridge
             if (namedView == null && entities == null)
             {
                 var bitmap = mode == null ? CaptureModelImage(doc, view, size) : view.CaptureToBitmap(size, mode);
-                if (bitmap != null && labels) ObservationEntities.DrawLabels(doc, bitmap, view.MainViewport,
-                    ObservationEntities.Roots(doc, ObservationEntities.ModelObjects(doc)), depth, warnings);
+                if (bitmap != null && labels)
+                    labelsLegend = ObservationEntities.DrawLabels(doc, bitmap, view.MainViewport,
+                        ObservationEntities.Roots(doc, ObservationEntities.ModelObjects(doc)), depth, warnings, maxLabels);
                 return bitmap;
             }
             if (RhinoDoc.ActiveDoc == null || RhinoDoc.ActiveDoc.RuntimeSerialNumber != doc.RuntimeSerialNumber)
@@ -280,8 +290,9 @@ namespace RhinoAlmondBridge
                         throw new InvalidOperationException("Could not initialize the independent capture pipeline.");
                     if (mode != null) DisplayModeMenu.VerifyApplied(viewport, mode);
                     var bitmap = DisplayPipeline.DrawToBitmap(viewport, size.Width, size.Height);
-                    if (bitmap != null && labels) ObservationEntities.DrawLabels(doc, bitmap, viewport,
-                        entities ?? ObservationEntities.Roots(doc, ObservationEntities.ModelObjects(doc)), depth, warnings);
+                    if (bitmap != null && labels)
+                        labelsLegend = ObservationEntities.DrawLabels(doc, bitmap, viewport,
+                            entities ?? ObservationEntities.Roots(doc, ObservationEntities.ModelObjects(doc)), depth, warnings, maxLabels);
                     return bitmap;
                 }
                 finally { if (pipeline != null) pipeline.Close(); }

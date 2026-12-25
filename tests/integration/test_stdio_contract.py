@@ -57,14 +57,14 @@ def check_inspect_and_view_inputs(tools, route):
         ("asset_00-search_list",
          ({"query": "stair", "max_width_mm": 600.5}, {"asset_id": "door"}),
          ({"asset_id": "door", "max_width_mm": 600.5}, {"max_width_mm": "600"})),
-        ("capture_05-manipulate_view",
+        ("view_01-manipulate",
          ({"operation": "rotate", "mode": "orbit", "yaw_deg": 12.5}, {"operation": "zoom", "factor": 0.5}),
          ({"operation": "rotate", "yaw_deg": 12.5}, {"operation": "rotate", "mode": "orbit", "factor": 1},
           {"operation": "rotate", "mode": "orbit", "yaw_deg": "12.5"},
           {"operation": "zoom", "factor": 0.5, "pitch_deg": 12.5}, {"operation": "zoom", "factor": "0.5"})),
     ):
         schema = tools[name]["inputSchema"]
-        if name in {"asset_00-search_list", "capture_05-manipulate_view"}:
+        if name in {"asset_00-search_list", "view_01-manipulate"}:
             # Codex needs the shared fields on one root object.
             assert schema["type"] == "object" and "anyOf" not in schema, name
         validator = Draft202012Validator(schema)
@@ -184,7 +184,7 @@ def test_catalog_tools_reject_in_structured_json(tmp_path, route):
         async with open_stdio(stdio_parameters(route, tmp_path)) as (client, _):
             listed = (await client.list_tools()).tools
             names = {tool.name for tool in listed}
-            assert len(listed) == len(names) == (72 if route == "beyond" else 67)
+            assert len(listed) == len(names) == (77 if route == "beyond" else 72)
             # Never dispatch a valid call: reject at the schema or missing-connection gate.
             arguments = {"unexpected_response_audit_field": True}
             for tool in listed:

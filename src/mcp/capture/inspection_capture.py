@@ -10,6 +10,11 @@ from fastmcp.tools import ToolResult
 from mcp.types import ImageContent, TextContent
 from PIL import Image
 from almond_mcp.capture.capture_artifacts import save_png
+from almond_mcp.capture.scope_resolution import (
+    resolve_group_object_ids,
+    resolve_holon_object_ids,
+    resolve_scene_object_ids,
+)
 from almond_mcp.inspect.context_query import display_mode_menu_error
 from almond_mcp.tool_response import script_result
 
@@ -134,11 +139,86 @@ def _verify_display_mode(tile, selector):
         raise ValueError("The applied display mode differs from the requested GUID.")
 
 
-def execute(send, payload, path):
+def _prepare_payload(payload, path):
+    if not isinstance(payload, dict):
+        raise ValueError("Inspection capture payload must be a JSON object.")
+    allowed = {
+        "views", "width", "height", "columns", "model_view_id", "object_ids",
+        "scene_id", "holon_ids", "group_ids", "preset", "display_mode",
+    }
+    if set(payload) - allowed:
+        raise ValueError(
+            "Use views or preset='iso_4', width, height, optional columns, model_view_id, "
+            "display_mode, and at most one of object_ids/scene_id/holon_ids/group_ids."
+        )
+    scopes = [
+        key for key in ("object_ids", "scene_id", "holon_ids", "group_ids")
+        if (payload.get(key) not in (None, "") if key == "scene_id" else key in payload and payload[key] is not None)
+    ]
+    if len(scopes) > 1:
+        raise ValueError("Specify at most one of object_ids, scene_id, holon_ids, or group_ids.")
+
+    display_mode = payload.get("display_mode", "")
+    if not isinstance(display_mode, str) or len(display_mode) > 512:
+        raise ValueError("display_mode is a name/GUID up to 512 characters.")
+
+    preset = payload.get("preset")
+    views = payload.get("views")
+    columns = payload.get("columns")
+    if preset is not None:
+        if preset != "iso_4":
+            raise ValueError("Unsupported capture preset; only 'iso_4' is supported.")
+        if views is not None:
+            raise ValueError("Omit views when using preset='iso_4'.")
+        views = [
+            {"direction": direction, **({"display_mode": display_mode} if display_mode else {})}
+            for direction in ("iso_ne", "iso_nw", "iso_se", "iso_sw")
+        ]
+        if columns is None:
+            columns = 2
+    else:
+        if not isinstance(views, list):
+            raise ValueError("views must contain 1..16 explicitly chosen tiles unless preset='iso_4' is used.")
+        if display_mode:
+            views = [
+                ({**view, "display_mode": display_mode} if isinstance(view, dict) and not view.get("display_mode") else view)
+                for view in views
+            ]
+
+    resolved_scope = None
+    for key in ("scene_id", "holon_ids", "group_ids"):
+        if key in scopes:
+            resolved_scope = (key, payload[key])
+
+    base = {
+        key: value for key, value in payload.items()
+        if key in {"width", "height", "model_view_id", "object_ids"} and value is not None
+    }
+    base["views"] = views
+    if columns is not None:
+        base["columns"] = columns
+    if resolved_scope is not None:
+        # Validate per-tile/view syntax before touching the store or bridge.
+        probe = _request({**base, "object_ids": [str(uuid.UUID(int=1))]}, path)
+        del probe
+        return base, resolved_scope
+    return base, None
+
+
+def execute(send, payload, path, *, retrieval_store=None):
     """Validate before dispatch, gate the native capability, and return metadata plus PNG."""
     try:
-        request = _request(payload, path)
-    except (TypeError, ValueError) as exc:
+        base_payload, scope = _prepare_payload(payload, path)
+        if scope is not None:
+            kind, value = scope
+            if kind == "scene_id":
+                base_payload["object_ids"] = resolve_scene_object_ids(send, retrieval_store, path, value)
+            elif kind == "holon_ids":
+                base_payload["object_ids"] = resolve_holon_object_ids(send, retrieval_store, path, value)
+            elif kind == "group_ids":
+                base_payload["object_ids"] = resolve_group_object_ids(send, path, value)
+        request = _request(base_payload, path)
+    except (TypeError, ValueError, KeyError) as exc:
         return _result(_error("invalid_arguments", str(exc)))
     try:
         capabilities = json.loads(send(b'{"type":"get_rhino_context","sections":[],"selection_limit":0}'))
@@ -163,6 +243,20 @@ def execute(send, payload, path):
         return _result(_error("invalid_capture_response", "Expected an inspection response object."))
     if response.get("status") != "success":
         response.pop("image", None)
+        if response.get("error_code") == "layout_not_supported":
+            try:
+                vp_reply = json.loads(send(b'{"type":"get_rhino_context","sections":["viewports"],"selection_limit":0}'))
+                viewports = vp_reply.get("viewports") if isinstance(vp_reply, dict) else None
+                if isinstance(viewports, list):
+                    available = [
+                        {"id": item["id"], "name": item["name"]}
+                        for item in viewports
+                        if isinstance(item, dict) and isinstance(item.get("id"), str) and isinstance(item.get("name"), str)
+                    ]
+                    if available:
+                        response["available_model_views"] = available
+            except Exception:
+                pass
         return _result(response)
     try:
         tiles = response.get("tiles")

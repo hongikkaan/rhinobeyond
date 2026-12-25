@@ -198,7 +198,7 @@ def resolved_attributes(doc, original, parents=()):
         style = doc.Layers[section.LayerIndex].GetCustomSectionStyle()
     if style is not None:
         style = D.SectionStyle(style)
-        if style.HatchIndex != R.RhinoMath.UnsetIntIndex:
+        if has_hatch_pattern(style):
             pattern = hatch_pattern(doc, style.HatchIndex)
             if pattern.Index != style.HatchIndex:
                 a.SetUserString('ps:hatch_fallback', str(style.HatchIndex))
@@ -206,6 +206,11 @@ def resolved_attributes(doc, original, parents=()):
         a.SetCustomSectionStyle(style)
     a.SectionAttributesSource = D.ObjectSectionAttributesSource.FromObject
     return a
+
+
+def has_hatch_pattern(style):
+    """Rhino 8 uses both UnsetIntIndex and -1 for SectionStyle Pattern=None."""
+    return style is not None and style.HatchIndex != R.RhinoMath.UnsetIntIndex and style.HatchIndex >= 0
 
 
 def hatch_pattern(doc, index):
@@ -318,7 +323,7 @@ def model_objects(doc, clip, issues, model_cache=None):
     records = []
 
     def walk(obj, transform, matrix, path, inherited, definitions, parents):
-        if obj.Attributes.GetUserString('ps:generator') == OWNER:
+        if obj.Attributes.GetUserString('ps:generator'):
             return
         match = inherited or obj.Id in clip['ids'] or obj.Attributes.LayerIndex in clip['layers']
         if clip['enabled'] and clip['exclude'] and match:
@@ -716,7 +721,7 @@ def sections(doc, records, plane, hatch_on, progress=None):
                 group['region_sources'].extend((region, record['source']) for region in regions)
                 if hatch_on and regions:
                     style = group['style']
-                    if (style is not None and (style.HatchIndex != R.RhinoMath.UnsetIntIndex
+                    if (style is not None and (has_hatch_pattern(style)
                             or str(style.BackgroundFillMode) == 'SolidColor')
                             and (style.SectionFillRule == D.ObjectSectionFillRule.ClosedCurves or geo.IsSolid)):
                         group['fill'].extend(regions)
@@ -769,7 +774,7 @@ def sections(doc, records, plane, hatch_on, progress=None):
         if str(style.BackgroundFillMode) == 'SolidColor':
             patterns.append((hatch_pattern(doc, -1).Index, 0., 1.,
                              style.BackgroundFillColor))
-        if style.HatchIndex != R.RhinoMath.UnsetIntIndex:
+        if has_hatch_pattern(style):
             pattern = hatch_pattern(doc, style.HatchIndex)
             patterns.append((pattern.Index, style.HatchRotationRadians, style.HatchScale,
                              style.HatchPatternColor))
@@ -1184,9 +1189,7 @@ def generate(doc, cp, hatch=True, elevation=True, target=None,
             move_drawing(dict(objects=items), clip['plane'], clip['target'])
         for item in items:
             # Write provenance after the joins, splits and overlap cleanup have finished.
-            sources = json.dumps(sorted(item['contributors']))
-            if item['attributes'].SetUserString(SOURCE_PATHS_KEY, sources) is False:
-                raise ValueError('Cannot record drawing source paths')
+            write_source_paths(item['attributes'], item['contributors'])
             if item['attributes'].SetUserString(ATTACHMENT_SCOPE_KEY, scope_marker) is False:
                 raise ValueError('Cannot record drawing attachment scope')
         report = dict(sources=len(records), skipped=issues, cleanup=cleanup,
@@ -1215,8 +1218,12 @@ def drawing_objects(doc, cp):
             if text is not None: break
     ids = set(System.Guid(value) for value in json.loads(text or '[]'))
     return [o for o in objects(doc) if not o.IsReference and (o.Id in ids
-            or (o.Attributes.GetUserString('ps:generator') == OWNER
-                and o.Attributes.GetUserString('ps:clip') == str(cp.Id)))]
+            or o.Attributes.GetUserString('ps:clip') == str(cp.Id))]
+
+
+def stale_version_objects(doc):
+    return [o for o in objects(doc) if not o.IsReference
+            and (lambda gen: bool(gen) and gen != OWNER)(o.Attributes.GetUserString('ps:generator'))]
 
 
 def saved_placement(cp, existing):
@@ -1244,9 +1251,20 @@ def saved_include_attachments(existing):
     return 'true' in scopes
 
 
+def write_source_paths(attributes, paths):
+    ordered = sorted(paths)
+    array_ctor = getattr(System, 'Array', None)
+    string_type = getattr(System, 'String', str)
+    typed = array_ctor[string_type](ordered) if array_ctor is not None else list(ordered)
+    if attributes.UserDictionary.Set(SOURCE_PATHS_KEY, typed) is False:
+        raise ValueError('Cannot record drawing source paths')
+    if attributes.GetUserString(SOURCE_PATHS_KEY) is not None and hasattr(attributes, 'DeleteUserString'):
+        attributes.DeleteUserString(SOURCE_PATHS_KEY)
+
+
 def output_attributes(original, role=None, section_width_source='source'):
     attrs = original.Duplicate()
-    selected = (SOURCE_PATHS_KEY, 'ps:source_layer', 'ps:placement', ATTACHMENT_SCOPE_KEY)
+    selected = ('ps:source_layer', 'ps:placement', ATTACHMENT_SCOPE_KEY)
     values = [(key, attrs.GetUserString(key)) for key in selected]
     attrs.DeleteAllUserStrings()
     # Only cut geometry takes layer colors; elevation keeps its resolved display and print styles.
@@ -1412,18 +1430,14 @@ def add_drawing_objects(doc, items, view, width_source, added, patterns, recover
             style = attrs.GetCustomSectionStyle()
             geometry = item['geometry']
             # A document without Solid can compute with the system pattern (-1).
-            # Materialize it only when output is actually added to that document.
-            if (style is not None and style.HatchIndex == -1) or (item['role']=='hatch' and geometry.PatternIndex == -1):
+            # Materialize it only for hatch geometry carrying that sentinel.
+            if item['role']=='hatch' and geometry.PatternIndex == -1:
                 solid = doc.HatchPatterns.FindName('Solid')
                 index = solid.Index if solid else doc.HatchPatterns.Add(D.HatchPattern.Defaults.Solid)
                 if index < 0: raise ValueError('Cannot add Solid hatch pattern')
                 if not solid: patterns.append(index)
-                if style is not None and style.HatchIndex == -1:
-                    style.HatchIndex = index
-                    attrs.SetCustomSectionStyle(style)
-                if item['role']=='hatch' and geometry.PatternIndex == -1:
-                    geometry = geometry.Duplicate()
-                    geometry.PatternIndex = index
+                geometry = geometry.Duplicate()
+                geometry.PatternIndex = index
             try:
                 guid = doc.Objects.Add(geometry, attrs)
                 if guid == System.Guid.Empty:
@@ -1441,6 +1455,11 @@ def bake(doc, cp, drawing, target=None, is_cancelled=None):
         raise ValueError('An existing model viewport is required for drawing output')
     # Read owners again after extraction, which can process Rhino document events.
     old = drawing_objects(doc, cp)
+    seen_old = {obj.Id for obj in old}
+    for obj in stale_version_objects(doc):
+        if obj.Id not in seen_old:
+            old.append(obj)
+            seen_old.add(obj.Id)
     original = cp.Attributes.Duplicate() if target is not None and not cp.IsReference else None
     added, removed, added_patterns = [], [], []
     recovery = DrawingRecovery()
@@ -1662,7 +1681,7 @@ def export_drawing(doc, drawing, folder, name):
             attrs.LayerIndex = layer(item['role'])
             attrs.LinetypeIndex = linetype(attrs.LinetypeIndex)
             style = attrs.GetCustomSectionStyle()
-            if style is not None and style.HatchIndex != R.RhinoMath.UnsetIntIndex:
+            if has_hatch_pattern(style):
                 style.HatchIndex = pattern(style.HatchIndex)
                 attrs.SetCustomSectionStyle(style)
             attrs.MaterialIndex = -1

@@ -15,6 +15,7 @@ class GrasshopperStore:
         now = _utc_now()
         seen: list[str] = []
         with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
             for manifest in manifests:
                 if not isinstance(manifest, dict):
                     raise ValueError("Each capsule manifest must be a dict.")

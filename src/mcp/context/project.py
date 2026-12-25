@@ -1,4 +1,5 @@
 """Project discovery for an explicitly selected Rhino connection."""
+import ntpath
 from pathlib import Path
 
 from pydantic import StrictBool, StrictInt
@@ -11,35 +12,66 @@ from almond_mcp.inspect.context_query import (
     observe,
     project_discovery_section,
 )
-from almond_mcp.plan.output import STEP_HANDOFF_FIELDS
+from almond_mcp.plan.output import PLAN_HANDOFF_FIELDS
 from almond_mcp.managed_paths import relative_path
 from almond_mcp.query_output import project_query
 from almond_mcp.tool_declarations import public_tool
 from almond_mcp.tool_response import error_payload
 
 
-CURRENT_WORK = "current_plan_loop_step"
+CURRENT_WORK = "current_working_plan"
 DEFAULT_OPTIONS = ("project", *DISCOVERY_SECTIONS, CURRENT_WORK)
 OPTIONS = (*DEFAULT_OPTIONS, "runtime")
 
 
 def _current_work(store, work, database, include_ids):
-    result = {"database": database, "plan": None, "step": None,
-              "produced_location": {key: work.get(key) or None for key in ("plan_artifact_dir", "artifact_dir")}}
+    result = {
+        "database": database,
+        "plan": None,
+        "produced_location": {key: work.get(key) or None for key in ("plan_artifact_dir", "artifact_dir")},
+    }
     if not work.get("plan_id"):
         return result
 
-    # Read the selected Loop once so the Plan and Step use the same snapshot.
-    plan = store.get_plan(work["plan_id"], loop_no=work["loop_no"])
+    plan = store.get_plan(work["plan_id"], version_no=work.get("version_no"))
     if plan is None:
-        raise ValueError("The selected Plan or Loop no longer exists; select current work again.")
-    step = next((item for item in plan["steps"] if item["step_id"] == work["step_id"]), None)
-    result.update(loop_no=plan["loop_no"], read_only=plan["read_only"],
-                  plan={"name": plan["title"], "id": plan["plan_id"], "goal": plan["goal"]})
-    if step is not None:
-        result["step"] = {"name": step["name"], "id": step["step_id"], "goal": step.get("goal") or "",
-                          **{key: step[key] for key in STEP_HANDOFF_FIELDS}}
-    return project_query(result, include_ids=include_ids)
+        raise ValueError("The selected Plan or version no longer exists; select current work again.")
+    result.update(
+        version_no=plan["version_no"],
+        read_only=plan["read_only"],
+        plan={
+            "name": plan["title"],
+            "id": plan["plan_id"],
+            "grounding": plan["grounding"],
+            "goal": plan["goal"],
+            "takeaways": plan["takeaways"],
+            "design_rationale": plan["design_rationale"],
+            "feedback": plan["feedback"],
+        },
+    )
+    return project_query(result, include_ids=include_ids, verbatim_fields=PLAN_HANDOFF_FIELDS)
+
+
+def _missing_required_attachments(required, worksession_files):
+    if worksession_files is None:
+        return None
+    if not required:
+        return []
+    attached_paths = set()
+    attached_names = set()
+    for row in worksession_files:
+        norm = row["file_path"].replace("\\", "/").casefold()
+        attached_paths.add(norm)
+        attached_names.add(ntpath.basename(norm).casefold())
+    missing = []
+    for item in required:
+        norm = item.replace("\\", "/").casefold()
+        if "/" in norm:
+            if norm not in attached_paths:
+                missing.append(item)
+        elif norm not in attached_names:
+            missing.append(item)
+    return missing
 
 
 def _query_project_info(option, include_ids, files_limit, files_offset, *,
@@ -90,11 +122,22 @@ def _query_project_info(option, include_ids, files_limit, files_offset, *,
                 for row in attachments]
         elif not any(str(warning).startswith("worksession_files:") for warning in warnings):
             warnings.append("worksession_files: Rhino did not return the attachment list.")
-        result["project"] = {"project_root": project_root, "file_name": document.get("name"),
+        doc_name = document.get("name")
+        current_record = store.get_project_file(doc_name) if isinstance(doc_name, str) and doc_name.strip() else None
+        missing_required = _missing_required_attachments(
+            current_record["required_attachments"] if current_record else [],
+            worksession_files,
+        )
+        if missing_required:
+            warnings.append(
+                f"missing_required_attachments: required worksession file(s) not attached: {', '.join(missing_required)}"
+            )
+        result["project"] = {"project_root": project_root, "file_name": doc_name,
             "file_path": relative_path(path, project_root),
             "is_bound_document": is_bound_document,
             "files": page["files"],
             "worksession_files": worksession_files,
+            "missing_required_attachments": missing_required,
             "files_page": {key: page[key] for key in ("total", "offset")}}
     if "document" in options:
         result["document"] = document_metadata(document, angle_key="angle_tolerance_radians")
@@ -135,13 +178,23 @@ def register(mcp, *, binding_check, project_root, model_path, state_db, send,
                                    get_store=get_store, get_selection=get_selection, runtime_info=runtime_info)
 
     @public_tool(mcp, "context_05-upsert_project_file", annotations={'readOnlyHint': False, 'destructiveHint': False})
-    def upsert_project_file(file_name: str, description: str | None = None) -> dict:
+    def upsert_project_file(
+        file_name: str,
+        description: str | None = None,
+        required_attachments: list[str] | None = None,
+        notes: str | None = None,
+    ) -> dict:
         try:
             binding_check()
             store = get_store()
             if store is None:
                 raise RuntimeError("The project workspace is not connected.")
-            record = store.upsert_project_file(file_name, description)
+            record = store.upsert_project_file(
+                file_name,
+                description,
+                required_attachments=required_attachments,
+                notes=notes,
+            )
             return {"status": "success", **record}
         except (ValueError, RuntimeError) as exc:
             return error_payload(str(exc))

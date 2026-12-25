@@ -1,10 +1,16 @@
 """Page and display public execution results without changing their completion evidence."""
 import json
+import os
+from pathlib import Path
+import tempfile
+from uuid import uuid4
 
 
 RESULT_FIELD_LIMIT = 128
 PAGE_INFO_BYTES = 8192
 RESULT_PAGE_BYTES = 65536
+STDOUT_COMPACT_THRESHOLD = 4096
+STDOUT_PREVIEW_CHARS = 512
 _EXECUTION_DIAGNOSTICS = frozenset({
     "operation_id", "language", "exit_code", "native_status", "not_dispatched", "error",
     "execution_complete", "user_code_started", "user_code_completed", "undo", "runtime_completion",
@@ -65,18 +71,92 @@ def execution_summary(value):
     if value.get("completed") is not True or value.get("status") != "executed":
         return value
     keys = {"status", "completed", "request_id", "mutation_state", "result",
-            "result_error", "result_display_error", "diagnostics_truncated"}
+            "result_error", "result_display_error", "diagnostics_truncated",
+            "stdout_preview", "truncated"}
     summary = {key: item for key, item in value.items() if key in keys}
+    stdout = value.get("stdout")
+    if isinstance(stdout, str) and (len(stdout) > STDOUT_COMPACT_THRESHOLD or value.get("truncated")):
+        summary["stdout_preview"] = stdout[:STDOUT_PREVIEW_CHARS]
+        summary["truncated"] = True
     page = value.get("result_page", {})
     has_more = any(item.get("next_offset") is not None for item in page.get("pages", {}).values())
     show_page = has_more or page.get("metadata_truncated")
     if show_page:
         summary["result_page"] = page
-    if show_page or "result_display_error" in value:
+    if show_page or "result_display_error" in value or summary.get("truncated") or "stdout_preview" in summary:
         for key in ("result_file", "result_bytes", "result_sha256"):
             if key in value:
                 summary[key] = value[key]
     return summary
+
+
+def _persist_full_output(value: dict) -> str:
+    root = os.environ.get("ALMOND_PROJECT_ROOT", "")
+    artifact_dir = os.environ.get("ALMOND_ARTIFACT_DIR", "")
+    if root and artifact_dir:
+        target_dir = Path(root).resolve() / artifact_dir
+        target_dir.mkdir(parents=True, exist_ok=True)
+    else:
+        target_dir = Path(tempfile.gettempdir()).resolve()
+    filename = f"rhino-result-{uuid4().hex[:12]}"
+    stdout = value.get("stdout")
+    if isinstance(stdout, str) and "result" not in value:
+        target = target_dir / (filename + ".txt")
+        target.write_text(stdout, encoding="utf-8")
+    else:
+        target = target_dir / (filename + ".json")
+        payload = {k: value[k] for k in ("result", "stdout", "stderr") if k in value}
+        target.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    return str(target)
+
+
+def format_rhino_execution(
+    value,
+    *,
+    compact_output: bool = False,
+    stdout_threshold: int = STDOUT_COMPACT_THRESHOLD,
+    preview_chars: int = STDOUT_PREVIEW_CHARS,
+):
+    """Apply output-diet compaction when compact_output=True or stdout exceeds threshold."""
+    if not isinstance(value, dict):
+        return value
+    stdout = value.get("stdout")
+    exceeds_stdout = isinstance(stdout, str) and len(stdout) > stdout_threshold
+    if not compact_output and not exceeds_stdout:
+        return value
+
+    out = dict(value)
+    if not out.get("result_file") and (
+        isinstance(stdout, str) or "result" in out
+    ):
+        out["result_file"] = _persist_full_output(out)
+
+    if out.get("status") == "error" or out.get("completed") is False:
+        if isinstance(stdout, str) and (compact_output or exceeds_stdout):
+            out.pop("stdout", None)
+            out["stdout_preview"] = stdout[:preview_chars]
+            out["truncated"] = True
+        return out
+
+    if isinstance(stdout, str):
+        out.pop("stdout", None)
+        out["stdout_preview"] = stdout[:preview_chars]
+        if compact_output or len(stdout) > preview_chars:
+            out["truncated"] = True
+    elif compact_output:
+        if "result" in out:
+            raw_result = out["result"]
+            preview_source = (
+                raw_result if isinstance(raw_result, str)
+                else json.dumps(raw_result, ensure_ascii=False)
+            )
+            out.setdefault("stdout_preview", preview_source[:preview_chars])
+            if len(preview_source) > preview_chars:
+                out.pop("result", None)
+        else:
+            out.setdefault("stdout_preview", "")
+        out["truncated"] = True
+    return out
 
 
 def _with_diagnostics(value):

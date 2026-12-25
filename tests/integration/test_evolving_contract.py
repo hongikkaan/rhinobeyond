@@ -71,59 +71,47 @@ async def _place(call, native_log):
 
 
 async def _plan(call):
+    grounding = "Entrance vestibule wall meets east corridor."
     goal = "Review the entrance"
     file_name = "disposable.3dm"
     await call("context_05-upsert_project_file", file_name=file_name)
     result = await call("plan_02-create", request={
-        "target": "plan", "title": "Entrance", "goal": goal, "file_name": [file_name], "scope": "spatial_development",
+        "target": "plan", "title": "Entrance", "grounding": grounding, "goal": goal, "file_name": [file_name],
     })
     assert "plan" in result, result
     plan = {"plan_id": result["plan"]["plan_id"]}
-    first_loop = await call("plan_03-execute_looping", **plan)
-    current = {**plan, "loop_no": first_loop["loop_no"]}
-    steps = [{**current, "step_id": item["step_id"]} for item in first_loop["steps"][:3]]
-    assert first_loop["current_step"]["step_id"] == steps[0]["step_id"]
-    blocked = await call("plan_12-update", request={"target": "step", **steps[1], "status": "running"})
-    assert blocked["error_code"] == "step_predecessor_incomplete"
-    observed = await call("context_04-get_project_info", option=["current_plan_loop_step"], include_ids=True)
-    assert observed["current_plan_loop_step"]["step"]["id"] == steps[0]["step_id"]
-    before = await call("plan_05-get", request={"target": "step", **steps[1]})
-    assert before["revision"] == first_loop["revision"] and before["status"] == "pending"
+    v1 = await call("plan_03-set_working", **plan)
+    assert v1["working"] is True and v1["version_no"] == 1
+    assert v1["artifact_dir"].endswith("/Version_01") or v1["artifact_dir"].endswith("\\Version_01")
+    observed = await call("context_04-get_project_info", option=["current_working_plan"], include_ids=True)
+    assert observed["current_working_plan"]["plan"]["id"] == plan["plan_id"]
+    assert observed["current_working_plan"]["version_no"] == 1
+    before = await call("plan_05-get", request={"target": "plan", **plan, "include_details": True})
+    assert before["plan"]["grounding"] == grounding and before["plan"]["goal"] == goal
 
     notes = {"takeaways": "  볼트 M16\n ", "design_rationale": "Existing wall.\n\tKeep."}
-    await call("plan_12-update", request={"target": "step", **steps[0], **notes})
-    advanced = await call("plan_11-next_step")
-    assert notes.items() <= advanced["completed_step"].items()
-    assert advanced["current_step"]["step_id"] == steps[1]["step_id"]
-    stale = await call("plan_12-update", request={"target": "step", **steps[1], "status": "running",
-                                                  "expected_revision": before["revision"]})
-    assert stale["status"] == "error"
-    still_blocked = await call("plan_12-update", request={"target": "step", **steps[2], "status": "running"})
-    assert steps[1]["step_id"] in still_blocked["message"]
+    updated = await call("plan_12-update", request={"target": "plan", **plan, **notes})
+    assert updated["status"] == "updated"
 
     feedback = "Correct the entrance labels"
-    for _ in first_loop["steps"][1:]:
-        advanced = await call("plan_11-next_step")
-    assert advanced["loop_finished"]
-    next_loop = await call("plan_03-execute_looping", **plan, feedback=feedback)
-    assert next_loop["goal"] == goal and next_loop["feedback"] == feedback
-    old = await call("plan_05-get", request={"target": "step", **steps[0], "include_details": True})
-    assert old["read_only"] and all(old["step"][key] == value for key, value in notes.items())
-    blocked = await call("plan_12-update", request={"target": "step", **steps[1], "loop_no": next_loop["loop_no"],
-                                                   "status": "running"})
-    assert blocked["error_code"] == "step_predecessor_incomplete"
+    v2 = await call("plan_03-set_working", **plan, mode="next_version", feedback=feedback)
+    assert v2["version_no"] == 2 and v2["goal"] == goal and v2["feedback"] == ""
+    old = await call("plan_05-get", request={"target": "plan", **plan, "version_no": 1, "include_details": True})
+    assert old["read_only"] is True
+    assert old["plan"]["feedback"] == feedback
+    assert all(old["plan"][key] == value for key, value in notes.items())
 
-    # The client records an agreed change before asking the server for another Loop.
+    # The client records an agreed change on the current version before opening v3.
     updated_goal = "Review accessible approaches to both entrances"
     changed = await call("plan_12-update", request={"target": "plan", **plan, "goal": updated_goal})
     assert changed["status"] == "updated"
-    for _ in next_loop["steps"]:
-        await call("plan_11-next_step")
-    revised = await call("plan_03-execute_looping", **plan, feedback="Include the east entrance")
-    assert revised["goal"] == updated_goal and revised["loop_no"] == next_loop["loop_no"] + 1
-    assert revised["plan_artifact_dir"] == next_loop["plan_artifact_dir"]
+    v3 = await call("plan_03-set_working", **plan, mode="next_version", feedback="Include the east entrance")
+    assert v3["goal"] == updated_goal and v3["version_no"] == 3
+    assert v3["plan_artifact_dir"] == v2["plan_artifact_dir"]
     saved = await call("plan_05-get", request={"target": "plan", **plan})
     assert saved["file_name"] == [file_name]
+    versions = await call("plan_08-list", request={"target": "version", **plan})
+    assert [item["version_no"] for item in versions["versions"]] == [1, 2, 3]
 
 
 @pytest.mark.parametrize("route", ["terminal", "beyond_asset_fixture"])
@@ -146,7 +134,7 @@ def test_evolving_contract_roundtrip(tmp_path, route, bound_stdio):
             tools = {tool.name: tool for tool in (await client.list_tools()).tools}
             for name in ("plan_02-create", "plan_12-update"):
                 schema = json.dumps(tools[name].input_schema, ensure_ascii=False)
-                assert "이 Plan에서 무엇이 어디까지 성립하거나 확인되면 끝낼 수 있는지" in schema
+                assert "이 Plan에서 합의된 설계 방향·범위·고정 조건" in schema
 
             async def call(name, /, **args):
                 response = await client.call_tool(name, {**args, **connection})
@@ -167,7 +155,7 @@ def test_evolving_contract_roundtrip(tmp_path, route, bound_stdio):
             assert "생략 시 기존 값을 유지하고 없는 키는 만들지 않음" in json.dumps(material, ensure_ascii=False)
             rejected = await client.call_tool("model_01-assign_material", {
                 **connection, "material_id": "wood-oak", "guids": [ASSET_INSTANCE],
-                "floor": "L1", "structural_role": "", "construction_reference": "legacy",
+                "floor": "L1", "structural_role": "preserve_existing", "construction_reference": "legacy",
             })
             assert rejected.is_error and rejected.content == []
             error = rejected.structured_content
@@ -182,8 +170,8 @@ def test_evolving_contract_roundtrip(tmp_path, route, bound_stdio):
                 result = await call("model_04-list_materials", query=query)
                 assert "status" not in result
                 assert [row["material_id"] for row in result["materials"]] == expected
-                guide = result["next_step_guide"]
-                assert str(manifest) in guide and "materials[]" in guide and "UTF-8" not in guide
+                assert "next_step_guide" not in result
+                assert "library_dir" not in result
             display = await call("inspect_03-get_document_context", sections=["display_modes"])
             mode, = display["display_modes"]
             assert mode["id"] == DISPLAY_MODE_ID and mode["name"] and "대표 뷰" in mode["description"]
@@ -224,16 +212,12 @@ def test_first_material_guide(tmp_path, route, manifest_state, bound_stdio):
             assert response.content == []
             body = response.structured_content
             assert body["library_dir"] == directory.name, body
-            guide = body["next_step_guide"]
-            assert str(manifest) in guide and "materials[]" in guide
-            assert all(text in guide for text in ("connect_02-session tool", "almond", "정확히 일치"))
+            assert "next_step_guide" not in body
             expected = [{key: material[key] for key in ("material_id", "name", "category")}] if registered else []
             assert body["total"] == len(expected) and body["materials"] == expected
             if manifest_state == "missing":
-                assert 'UTF-8' in guide and '{"materials": []}' in guide
                 assert not manifest.exists()
             else:
-                assert "UTF-8" not in guide
                 assert manifest.read_text(encoding="utf-8") == original
 
     asyncio.run(check())

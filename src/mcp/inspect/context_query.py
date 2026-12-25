@@ -10,8 +10,8 @@ from almond_mcp.tool_response import error_payload, wrapped_json_result
 VIEW_CATALOGUES = ("named_views", "layouts")
 DISCOVERY_SECTIONS = ("document", *VIEW_CATALOGUES, "layer_tree")
 DEFAULT_SECTIONS = (*DISCOVERY_SECTIONS, "display_modes")
-SECTIONS = (*DEFAULT_SECTIONS, "viewport", "editor", "viewports")
-ALWAYS_IDENTIFIED = (*VIEW_CATALOGUES, "display_modes")
+SECTIONS = (*DEFAULT_SECTIONS, "layout_details", "viewport", "editor", "viewports")
+ALWAYS_IDENTIFIED = (*VIEW_CATALOGUES, "layout_details", "display_modes")
 VIEW_LIST_LIMIT = 128
 
 
@@ -110,7 +110,26 @@ def project_discovery_section(section, value, warnings, *, format_layers=_format
         # Older menu-capable Bridges return identities only. Keep their modes selectable.
         fallback = "이 Bridge가 표시 설정을 반환하지 않아 대표 뷰에서 선과 면의 표현을 확인한다."
         return [{"description": fallback, **row} for row in rows]
+    if section == "layouts":
+        return [_compact_layout_summary(row) for row in rows]
     return rows
+
+
+def _compact_layout_summary(row):
+    """Keep Layout overview compact by replacing repetitive clipping_plane_ids arrays with counts."""
+    if not isinstance(row, dict) or not isinstance(row.get("details"), list):
+        return row
+    compact_details = []
+    for detail in row["details"]:
+        if not isinstance(detail, dict):
+            compact_details.append(detail)
+            continue
+        item = {k: v for k, v in detail.items() if k != "clipping_plane_ids"}
+        if "clipping_plane_count" not in item:
+            clips = detail.get("clipping_plane_ids")
+            item["clipping_plane_count"] = len(clips) if isinstance(clips, list) else 0
+        compact_details.append(item)
+    return {**row, "details": compact_details}
 
 
 def _observe(send, sections):
@@ -145,7 +164,7 @@ def query(send, sections=None, include_ids=False, include_editor_details=False):
             value = response[section]
             if section == "document":
                 value = document_metadata(value, angle_key="angle_tolerance")
-            elif section in (*VIEW_CATALOGUES, "layer_tree", "display_modes"):
+            elif section in (*VIEW_CATALOGUES, "layout_details", "layer_tree", "display_modes"):
                 value = project_discovery_section(section, value, warnings)
             elif section == "editor" and isinstance(value, dict) and not include_editor_details:
                 value = {k: value.get(k) for k in ("mode", "target", "stable", "warnings")}

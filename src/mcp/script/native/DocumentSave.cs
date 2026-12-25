@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using Newtonsoft.Json.Linq;
 using Rhino;
+using Rhino.ApplicationSettings;
 using Rhino.FileIO;
 
 namespace RhinoAlmondBridge
@@ -36,6 +37,9 @@ namespace RhinoAlmondBridge
                     reply["editing"] = editing;
                     return reply;
                 }
+                string backupPath = path + "bak";
+                bool createBackupFiles = FileSettings.CreateBackupFiles;
+                bool hadBackupBeforeSave = File.Exists(backupPath);
                 using (var options = new FileWriteOptions
                 {
                     SuppressDialogBoxes = true,
@@ -54,7 +58,19 @@ namespace RhinoAlmondBridge
                             ["message"] = "Rhino did not confirm a successful file write.",
                             ["saved"] = false, ["modified"] = doc.Modified };
                 }
-                return new JObject { ["status"] = "success", ["saved"] = true, ["modified"] = doc.Modified };
+                var response = new JObject { ["status"] = "success", ["saved"] = true, ["modified"] = doc.Modified };
+                if (!createBackupFiles && !hadBackupBeforeSave && File.Exists(backupPath))
+                {
+                    try
+                    {
+                        File.Delete(backupPath);
+                    }
+                    catch (Exception cleanupError)
+                    {
+                        response["warnings"] = new JArray($"CreateBackupFiles is disabled, but the newly created .3dmbak could not be removed: {cleanupError.Message}");
+                    }
+                }
+                return response;
             }
             catch (Exception error)
             {

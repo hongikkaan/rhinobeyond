@@ -87,8 +87,9 @@ async def inspect_analysis(route, directory):
 
         created = await plan("plan_02-create", request={"target": "plan", "title": "Frame", "goal": "Review frame"})
         plan_id = created["plan"]["plan_id"]
-        loop = await plan("plan_03-execute_looping", plan_id=plan_id, artifact_name="frame")
-        assert loop["current_step"]["status"] == "running"
+        working = await plan("plan_03-set_working", plan_id=plan_id, artifact_name="frame")
+        assert working["working"] is True
+        assert working["version_no"] == 1
         exported = await call(REPORT, run_id=structural["run_id"])
         assert exported["runs"] == 1 and exported["latest_method"] == "native"
         report, = directory.rglob("structural-validation.md")

@@ -107,11 +107,6 @@ def initialize_semantics(store, connection):
         plan_id TEXT NOT NULL REFERENCES generation_plans(plan_id) ON DELETE CASCADE,
         ontological_id TEXT NOT NULL REFERENCES ontological_holons(ontological_id) ON DELETE RESTRICT,
         position INTEGER NOT NULL,PRIMARY KEY(plan_id,ontological_id),UNIQUE(plan_id,position))''')
-    connection.execute('''CREATE TABLE IF NOT EXISTS generation_step_ontological(
-        plan_id TEXT NOT NULL,step_id TEXT NOT NULL,
-        ontological_id TEXT NOT NULL REFERENCES ontological_holons(ontological_id) ON DELETE RESTRICT,
-        position INTEGER NOT NULL,PRIMARY KEY(plan_id,step_id,ontological_id),UNIQUE(plan_id,step_id,position),
-        FOREIGN KEY(plan_id,step_id) REFERENCES generation_plan_steps(plan_id,step_id) ON DELETE CASCADE)''')
     if legacy:
         records = connection.execute('SELECT * FROM components').fetchall()
         for r in records:
@@ -127,8 +122,7 @@ def initialize_semantics(store, connection):
             connection.execute('UPDATE ontological_holons SET parent_ontological_id=? WHERE ontological_id=?',
                 (r['parent_component_id'],r['component_id']))
         for old,new,fields in [('scene_components','scene_ontological','scene_id,component_id'),
-                ('generation_plan_components','generation_plan_ontological','plan_id,component_id,position'),
-                ('generation_step_components','generation_step_ontological','plan_id,step_id,component_id,position')]:
+                ('generation_plan_components','generation_plan_ontological','plan_id,component_id,position')]:
             if old in tables:
                 connection.execute(f'INSERT INTO {new} SELECT {fields} FROM {old}')
                 connection.execute(f'DROP TABLE {old}')
@@ -151,8 +145,7 @@ def initialize_semantics(store, connection):
         FROM ontological_holons c JOIN project_files f ON f.file_id=c.project_file_id
         LEFT JOIN _project_file_locations l ON l.file_id=c.project_file_id''')
     for view,table,fields in [('_scene_component_refs','scene_ontological','scene_id,ontological_id AS component_id'),
-            ('_plan_component_refs','generation_plan_ontological','plan_id,ontological_id AS component_id,position'),
-            ('_step_component_refs','generation_step_ontological','plan_id,step_id,ontological_id AS component_id,position')]:
+            ('_plan_component_refs','generation_plan_ontological','plan_id,ontological_id AS component_id,position')]:
         connection.execute(f'CREATE VIEW IF NOT EXISTS {view} AS SELECT {fields} FROM {table}')
     initialize_parent_guards(connection, 'project_file_id')
     if connection.execute('PRAGMA foreign_key_check').fetchone():
@@ -275,7 +268,18 @@ def migrate_scene_file_keys(connection, replace):
         FROM ontological_holons c JOIN project_files f ON f.file_id=c.project_file_id""")
 
 
+def _initialize_project_file_columns(connection):
+    columns = {r['name'] for r in connection.execute('PRAGMA table_info(project_files)')}
+    if not columns:
+        return
+    if 'required_attachments_json' not in columns:
+        connection.execute("ALTER TABLE project_files ADD COLUMN required_attachments_json TEXT NOT NULL DEFAULT '[]'")
+    if 'notes' not in columns:
+        connection.execute('ALTER TABLE project_files ADD COLUMN notes TEXT')
+
+
 def initialize_file_views(connection):
+    _initialize_project_file_columns(connection)
     connection.execute("""CREATE TABLE IF NOT EXISTS scene_group_membership (
         scene_id TEXT NOT NULL REFERENCES scenes(scene_id) ON DELETE CASCADE,
         file_name TEXT NOT NULL REFERENCES project_files(file_name) ON DELETE RESTRICT,

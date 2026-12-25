@@ -128,7 +128,7 @@ namespace RhinoAlmondBridge
                     catch (Exception error)
                     {
                         failureMessage = error.Message;
-                        try { RhinoApp.WriteLine($"Almond Step temp cleanup failed before rollback: {error}"); }
+                        try { RhinoApp.WriteLine($"Almond temp cleanup failed before rollback: {error}"); }
                         catch { /* Undo is required even if the command log is unavailable. */ }
                         throw;
                     }

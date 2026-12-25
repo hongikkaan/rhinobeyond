@@ -52,7 +52,7 @@ namespace RhinoAlmondBridge
             bool recursive = false, int depth = 1, bool includeImage = false, bool selectionEntities = false, bool publicContext = false)
         {
             var requested = new HashSet<string>(sections ?? new[] { "document" });
-            if (requested.Except(new[] { "document", "selection", "viewport", "editor", "display_modes", "named_views", "layouts", "viewports", "worksession_files", "layer_tree" }).Any())
+            if (requested.Except(new[] { "document", "selection", "viewport", "editor", "display_modes", "named_views", "layouts", "layout_details", "viewports", "worksession_files", "layer_tree" }).Any())
                 return Error("invalid_arguments", "Unknown context section.");
             if (selectionLimit < 0 || selectionLimit > MaxSelectionLimit || depth < 1 || depth > 8)
                 return Error("invalid_arguments", "selection_limit must be 0..200 and depth 1..8.");
@@ -65,7 +65,8 @@ namespace RhinoAlmondBridge
                 ["status"] = "success",
                 ["capabilities"] = new JObject { ["block_analysis"] = 1, ["modeling_materials"] = 2, ["design_components"] = 1, ["component_registry"] = 2, ["component_group_inference"] = 1, ["scene_groups"] = 1,
                     ["component_operations"] = 1, ["component_scene_membership"] = 1, ["drawing_asset_extract"] = DrawingAssetExtractVersion, ["context_sections"] = 2, ["document_save"] = 1, ["editing_context"] = 1, ["capture_options"] = 1,
-                    ["object_observation"] = ObjectObservation.TextValueStateVersion, ["inspection_capture"] = 1, ["inspection_model_view"] = 1,
+                    ["object_observation"] = ObjectObservation.TextValueStateVersion, ["object_metadata_edit"] = 1, ["layout_management"] = 1,
+                    ["inspection_capture"] = 1, ["inspection_model_view"] = 1,
                     ["inspection_shared_scope"] = 1, ["inspection_editing_context"] = 1,
                     ["capture_output_size"] = 1, ["display_mode_menu"] = 1,
                     ["face_edit_batch"] = 2, ["intersection_queries"] = 2, ["intersection_tools"] = 1,
@@ -74,7 +75,8 @@ namespace RhinoAlmondBridge
                     ["view_manipulation"] = 1, ["drawing_style_protection"] = 1,
                     ["drawing_asset_linked"] = 1, [FurnitureAssetManager.FloorCapability] = 1, ["asset_placement_space"] = 1,
                     ["material_layer_assignment"] = ModelingMaterials.LayerAssignmentVersion, ["material_assignment_metadata"] = ModelingMaterials.AssignmentMetadataVersion, ["view_capture"] = 1, ["plan_section"] = 5,
-                    ["step_temp_cleanup"] = 1 },
+                    ["layout_pdf_export"] = 1, ["plan_section_sources"] = 1, ["named_view_management"] = 1,
+                    ["temp_cleanup"] = 1, ["step_temp_cleanup"] = 1 },
                 ["warnings"] = warnings
             };
             if (requested.Contains("document")) result["document"] = new JObject
@@ -113,7 +115,7 @@ namespace RhinoAlmondBridge
             }
             if (requested.Contains("display_modes"))
                 result["display_modes"] = Observe("display_modes", () => DisplayModeMenu.List(warnings), warnings);
-            foreach (var section in new[] { "named_views", "layouts", "viewports" })
+            foreach (var section in new[] { "named_views", "layouts", "layout_details", "viewports" })
                 if (requested.Contains(section)) result[section] = Observe(section, () => ListContextViews(doc, section), warnings);
             if (requested.Contains("viewport")) result["viewport"] = Observe("viewport", () =>
             {
@@ -148,13 +150,136 @@ namespace RhinoAlmondBridge
                 foreach (var view in doc.NamedViews)
                     entries.Add(new JObject { ["name"] = view.Name, ["id"] = view.NamedViewId.ToString() });
             }
+            else if (section == "layouts" || section == "layout_details")
+            {
+                CollectLayoutMetadata(doc, out var clippingPlanes, out var annotationCounts);
+                double pageMm = RhinoMath.UnitScale(doc.PageUnitSystem, UnitSystem.Millimeters);
+                if (!Double.IsFinite(pageMm) || pageMm <= 0) pageMm = Double.NaN;
+                foreach (var view in doc.Views.GetViewList(ViewTypeFilter.Page))
+                {
+                    var entry = new JObject { ["name"] = view.MainViewport.Name, ["id"] = view.MainViewport.Id.ToString() };
+                    if (view is RhinoPageView page)
+                    {
+                        bool includeClippingIds = section == "layout_details";
+                        var details = new JArray();
+                        foreach (var detail in page.GetDetailViews() ?? Array.Empty<DetailViewObject>())
+                        {
+                            details.Add(DescribeDetail(detail, pageMm, clippingPlanes, includeClippingIds));
+                        }
+                        entry["details"] = details;
+                        annotationCounts.TryGetValue(page.MainViewport.Id, out var counts);
+                        entry["page_annotation_counts"] = new JObject
+                        {
+                            ["text_count"] = counts.Text,
+                            ["dimension_count"] = counts.Dimension,
+                            ["curve_count"] = counts.Curve
+                        };
+                    }
+                    entries.Add(entry);
+                }
+            }
             else
             {
-                var filter = section == "layouts" ? ViewTypeFilter.Page : ViewTypeFilter.Model;
-                foreach (var view in doc.Views.GetViewList(filter))
+                foreach (var view in doc.Views.GetViewList(ViewTypeFilter.Model))
                     entries.Add(new JObject { ["name"] = view.MainViewport.Name, ["id"] = view.MainViewport.Id.ToString() });
             }
             return entries;
+        }
+
+        private static void CollectLayoutMetadata(
+            RhinoDoc doc,
+            out List<ClippingPlaneObject> clippingPlanes,
+            out Dictionary<Guid, (int Text, int Dimension, int Curve)> annotationCounts)
+        {
+            clippingPlanes = new List<ClippingPlaneObject>();
+            annotationCounts = new Dictionary<Guid, (int Text, int Dimension, int Curve)>();
+            var settings = new ObjectEnumeratorSettings
+            {
+                NormalObjects = true,
+                HiddenObjects = true,
+                LockedObjects = true,
+                ReferenceObjects = true,
+                DeletedObjects = false,
+                IdefObjects = false
+            };
+            foreach (var obj in doc.Objects.GetObjectList(settings))
+            {
+                if (obj == null || obj.IsDeleted) continue;
+                if (obj is ClippingPlaneObject clip)
+                    clippingPlanes.Add(clip);
+                if (obj.Attributes.Space != ActiveSpace.PageSpace) continue;
+                var vpId = obj.Attributes.ViewportId;
+                annotationCounts.TryGetValue(vpId, out var counts);
+                if (obj is TextObject)
+                    counts.Text++;
+                else if (obj is DimensionObject)
+                    counts.Dimension++;
+                else if (obj is CurveObject)
+                    counts.Curve++;
+                annotationCounts[vpId] = counts;
+            }
+        }
+
+        internal static JObject DescribeDetail(
+            DetailViewObject detail,
+            double pageMm,
+            IReadOnlyList<ClippingPlaneObject> clippingPlanes,
+            bool includeClippingIds = true)
+        {
+            var vp = detail.Viewport;
+            var dg = detail.DetailGeometry;
+            JToken scaleToken = JValue.CreateNull();
+            if (dg != null && dg.IsParallelProjection && Double.IsFinite(dg.PageToModelRatio) && dg.PageToModelRatio > 0)
+            {
+                scaleToken = Number(1.0 / dg.PageToModelRatio);
+            }
+            string projection = vp == null ? "unknown"
+                : vp.IsTwoPointPerspectiveProjection ? "two-point-perspective"
+                : vp.IsPerspectiveProjection ? "perspective"
+                : vp.IsParallelProjection ? "parallel"
+                : "unknown";
+            string displayMode = vp?.DisplayMode?.EnglishName;
+            bool locked = dg?.IsProjectionLocked ?? false;
+            var clipIds = new JArray();
+            if (vp != null && clippingPlanes != null)
+            {
+                foreach (var clip in clippingPlanes)
+                {
+                    if (clip != null && !clip.IsDeleted && clip.IsActiveInViewport(vp))
+                        clipIds.Add(clip.Id.ToString());
+                }
+            }
+            JToken boundsToken = JValue.CreateNull();
+            if (dg != null && Double.IsFinite(pageMm))
+            {
+                var box = dg.GetBoundingBox(true);
+                if (box.IsValid)
+                {
+                    boundsToken = new JArray(
+                        Number(box.Min.X * pageMm),
+                        Number(box.Min.Y * pageMm),
+                        Number(box.Max.X * pageMm),
+                        Number(box.Max.Y * pageMm));
+                }
+            }
+            JToken targetToken = vp != null && vp.CameraTarget.IsValid ? Coordinates(vp.CameraTarget) : JValue.CreateNull();
+            JToken dirToken = vp != null && vp.CameraDirection.IsValid ? Coordinates((Point3d)vp.CameraDirection) : JValue.CreateNull();
+            var obj = new JObject
+            {
+                ["detail_id"] = detail.Id.ToString(),
+                ["scale"] = scaleToken,
+                ["projection"] = projection,
+                ["display_mode"] = displayMode == null ? JValue.CreateNull() : new JValue(displayMode),
+                ["locked"] = locked,
+                ["bounds_mm"] = boundsToken,
+                ["camera_target"] = targetToken,
+                ["camera_direction"] = dirToken
+            };
+            if (includeClippingIds)
+                obj["clipping_plane_ids"] = clipIds;
+            else
+                obj["clipping_plane_count"] = clipIds.Count;
+            return obj;
         }
 
         private static bool ReadBoolean(JObject request, string name, bool fallback, out bool value)

@@ -67,6 +67,32 @@ namespace RhinoAlmondBridge
             return true;
         }
 
+        internal static bool Remove(ObjectAttributes attributes, IEnumerable<string> keys, ICollection<string> removedKeys = null)
+        {
+            var text = Read(attributes);
+            bool changed = false;
+            foreach (var key in keys)
+            {
+                var match = text.Keys.FirstOrDefault(k => String.Equals(k, key, StringComparison.OrdinalIgnoreCase));
+                if (match == null)
+                {
+                    continue;
+                }
+                if (!attributes.DeleteUserString(match))
+                {
+                    throw new InvalidOperationException("Rhino refused deleting User Text: " + match);
+                }
+                text.Remove(match);
+                removedKeys?.Add(key);
+                changed = true;
+            }
+            if (changed && !Matches(Read(attributes), text))
+            {
+                throw new InvalidOperationException("Rhino did not retain User Text deletion.");
+            }
+            return changed;
+        }
+
         internal static bool Matches(IDictionary<string, string> actual, IDictionary<string, string> expected) =>
             actual.Count == expected.Count &&
             expected.All(pair => actual.TryGetValue(pair.Key, out var value) && value == pair.Value);

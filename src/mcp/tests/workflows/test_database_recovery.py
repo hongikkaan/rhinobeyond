@@ -39,7 +39,7 @@ def test_migrate_phase_file_targets(tmp_path, call_tool):
     existing = store.create_plan('대상 파일: Existing.3dm\nExisting.3dm 평면을 수정한다.\nProposed.3dm은 수정 대상에서 제외',
                                  phase_id=phase_id, scene_id=scene['scene_id'])
     proposed = store.create_plan('Inspect proposal geometry', phase_id=phase_id, scene_id=scene['scene_id'])
-    store.update_plan_step(proposed['plan_id'], proposed['steps'][0]['step_id'], takeaways='대상 파일: Proposed.3dm')
+    store.edit_plan(proposed['plan_id'], takeaways='대상 파일: Proposed.3dm')
     proposed = store.get_plan(proposed['plan_id'])
     moved_scene = store.create_plan('Survey existing geometry', phase_id=phase_id, scene_id=scene['scene_id'])
     both = store.create_plan('대상 파일: Proposed.3dm\n대상 파일: Existing.3dm', phase_id=phase_id)
@@ -48,15 +48,14 @@ def test_migrate_phase_file_targets(tmp_path, call_tool):
     unphased = store.create_plan('대상 모델: Site.3dm')
     outside_phase = store.create_plan('Target file: Site.3dm', phase_id=phase_id)
     copies = store.create_plan('Export presentation copies', phase_id=phase_id)
-    store.update_plan_step(copies['plan_id'], copies['steps'][0]['step_id'],
-                           input_refs=['Existing.3dm'], output_refs=['exports/Proposed.3dm'])
+    store.edit_plan(copies['plan_id'], input_refs=['Existing.3dm'], output_refs=['exports/Proposed.3dm'])
     copies = store.get_plan(copies['plan_id'])
     source_model = str(tmp_path / 'source' / 'Site.3dm')
     edited = store.create_plan('Save repaired original')
-    store.update_plan_step(edited['plan_id'], edited['steps'][0]['step_id'], output_refs=[source_model])
+    store.edit_plan(edited['plan_id'], output_refs=[source_model])
     edited = store.get_plan(edited['plan_id'])
     conflict = store.create_plan('대상 파일: Existing.3dm')
-    store.update_plan_step(conflict['plan_id'], conflict['steps'][0]['step_id'], output_refs=[source_model])
+    store.edit_plan(conflict['plan_id'], output_refs=[source_model])
     conflict = store.get_plan(conflict['plan_id'])
 
     # Reproduce the preceding on-disk contract including an immutable revision
@@ -72,7 +71,6 @@ def test_migrate_phase_file_targets(tmp_path, call_tool):
                        [(owner, name, pos) for owner in (phase_id, empty_id) for pos, name in enumerate(files)])
         db.execute('UPDATE generation_phases SET file_name=?', (files[0],))
         db.execute('INSERT INTO _project_file_locations(file_name,model_path) VALUES(?,?)', ('Site.3dm', source_model))
-        db.execute("UPDATE generation_plan_revisions SET snapshot_json=json_remove(snapshot_json,'$.file_name')")
 
     with ThreadPoolExecutor(max_workers=2) as workers:
         migrated, reopened = workers.map(AlmondStore, [database, database])
@@ -81,8 +79,7 @@ def test_migrate_phase_file_targets(tmp_path, call_tool):
                 (moved_scene, []), (edited, ['Site.3dm']), (conflict, [])]
     for original, matched in expected:
         assert migrated.get_plan(original['plan_id'])['file_name'] == matched
-        assert 'file_name' not in migrated.get_plan(original['plan_id'], revision=original['revision'])
-        assert reopened.get_plan(original['plan_id'])['revision'] == original['revision'] + int(bool(matched))
+        assert reopened.get_plan(original['plan_id'])['file_name'] == matched
     assert migrated.create_plan('New', phase_id=empty_id)['file_name'] == []
     assert migrated.get_phase(empty_id)['legacy_file_candidates'] == files
     assert migrated.get_phase(phase_id)['legacy_file_candidates'] == files

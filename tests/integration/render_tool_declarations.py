@@ -101,7 +101,7 @@ async def read_catalog(params):
 
 
 if __name__ == "__main__":
-    scratch = ROOT / "data/t"
+    scratch = Path(os.environ.get("TEMP") or (ROOT / "data/t"))
     scratch.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=scratch, prefix="tools-") as temporary:
         _, beyond = asyncio.run(read_catalog(stdio_parameters("beyond", Path(temporary) / "beyond")))

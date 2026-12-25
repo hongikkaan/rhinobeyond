@@ -64,7 +64,7 @@ def test_default_server_requires_document(tmp_path):
 
     async def check():
         async with open_stdio(params) as (client, _):
-            assert len((await client.list_tools()).tools) == 60
+            assert len((await client.list_tools()).tools) == 66
             assert len((await client.list_resources()).resources) == 1
             assert len((await client.list_resource_templates()).resource_templates) == 6
             catalogue = await client.read_resource("almond://assets/catalogue")
@@ -96,7 +96,7 @@ def test_default_server_requires_document(tmp_path):
     assert not probe.exists()
 
 
-def test_step_cleanup_requires_document_before_save(tmp_path):
+def test_workspace_tools_require_document_connection(tmp_path):
     params = stdio_parameters("standalone", tmp_path)
     params.env["ALMOND_MODEL_PATH"] = str(tmp_path / "inherited.3dm")
 
@@ -106,16 +106,16 @@ def test_step_cleanup_requires_document_before_save(tmp_path):
 
     async def check():
         async with open_stdio(params) as (client, _):
+            names = {tool.name for tool in (await client.list_tools()).tools}
+            assert "plan_03-set_working" not in names and "plan_09-rename_artifact_folder" not in names
             plan = (await call(client, "plan_02-create", target="plan", title="Study", goal="Review"))["plan"]
-            steps = await call(client, "plan_08-list", target="step", plan_id=plan["plan_id"])
-            step = dict(target="step", plan_id=plan["plan_id"], step_id=steps["steps"][0]["step_id"])
-            before = await call(client, "plan_05-get", **step, include_details=True)
-            rejected = await call(client, "plan_12-update", **step, status="completed", takeaways="discard")
-            assert rejected.get("error_code") == "document_connection_required", rejected
-            assert rejected["changed"] is False
+            updated = await call(client, "plan_12-update", target="plan", plan_id=plan["plan_id"], takeaways="saved")
+            assert updated["changed"] is True
+            before = await call(client, "plan_05-get", target="plan", plan_id=plan["plan_id"], include_details=True)
+            assert before["plan"]["takeaways"] == "saved"
 
         async with open_stdio(params) as (reopened, _):
-            assert await call(reopened, "plan_05-get", **step, include_details=True) == before
+            assert await call(reopened, "plan_05-get", target="plan", plan_id=plan["plan_id"], include_details=True) == before
 
     asyncio.run(check())
 

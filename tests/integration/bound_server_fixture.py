@@ -104,7 +104,7 @@ def native_transport(model, token, session):
                     "drawing_asset_extract": 4, "drawing_asset_linked": 1, "drawing_asset_instance_floor": 1,
                     "component_operations": 1, "design_components": 1, "component_registry": 2, "component_scene_membership": 1,
                     "scene_groups": 1,
-                    "object_observation": 10, "asset_placement_space": 1, "step_temp_cleanup": 1,
+                    "object_observation": 10, "asset_placement_space": 1, "step_temp_cleanup": 1, "temp_cleanup": 1,
                     "inspection_capture": 1, "view_manipulation": 1, "block_analysis": 1,
                     "modeling_materials": 2, "material_assignment_metadata": 5, "material_layer_assignment": 2,
                 }}
@@ -171,7 +171,7 @@ def native_transport(model, token, session):
                     placed_definitions.add(key)
                     if layout is not None:
                         value["layout_id"] = LAYOUT["id"]
-            case "cleanup_step_temp":
+            case "cleanup_temp" | "cleanup_step_temp":
                 assert Path(operation["expected_model_path"]) == model
                 with (model.parent / "fixture-temp-cleanup.txt").open("a", encoding="utf-8") as log:
                     log.write("cleanup\n")
@@ -357,7 +357,8 @@ def native_transport(model, token, session):
         identity = {key: request[key] for key in ("token", "operation_id", "request_id", "storage_protocol")}
         write_json(session / "native.json", {**identity, "schema": "almond-native", "pending": 0,
                    "sequence": sequence, "completion_status": "completed"})
-        marker = {"cleanup_step_temp": "fixture-drop-temp-reply",
+        marker = {"cleanup_temp": "fixture-drop-temp-reply",
+                  "cleanup_step_temp": "fixture-drop-temp-reply",
                   "save_rhino_document": "fixture-drop-save-reply"}.get(operation["type"])
         if marker and (model.parent / marker).is_file():
             raise TimeoutError("Fixture lost the native reply after the effect.")
@@ -532,7 +533,7 @@ def attach_faults(worker, root, fault, worker_class):
         return value
 
     async def call(name, arguments, *, caller_request_id=None):
-        transition = name == "plan_11-next_step"
+        transition = name == "plan_03-set_working" and bool(arguments.get("cleanup_temp"))
         result = await worker_class.call(worker, name, arguments, caller_request_id=(
             None if transition and fault == "no_correlation" else caller_request_id))
         if transition and fault == "lost_worker_reply":

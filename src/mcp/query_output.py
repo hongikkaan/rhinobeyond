@@ -21,7 +21,7 @@ EVIDENCE_FIELDS = frozenset({
     "request_id", "operation_id", "conflict", "expected_revision", "actual_revision",
     "errors", "problems", "unverified", "uncertainty", "unsupported", "unsupported_objects",
     "unknown_pairs", "limitations", "coverage", "passed_scope",
-    "truncation_reason",
+    "truncation_reason", "missing_object_ids", "stale_membership_count",
 })
 
 

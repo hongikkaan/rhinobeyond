@@ -1,0 +1,280 @@
+"""Unit tests for Dec 14 evolving + Phase 3 improvements:
+zoom_image, layout_not_supported, 3-mode set_working, hierarchical plan_id/Version_NN folders,
+migrate_plan_folders, dashboard parent/child tree, and new policy guides.
+"""
+from __future__ import annotations
+
+import base64
+from contextlib import closing
+import io
+import json
+import sqlite3
+from types import SimpleNamespace
+
+from fastmcp import FastMCP
+from PIL import Image as PillowImage
+
+from almond_mcp.capture import tools as capture_tools
+from almond_mcp.context import policy as context_policy
+from almond_mcp.plan import workspace as plan_workspace
+from almond_mcp.plan.migrate_plan_folders import migrate_project_plans
+from almond_mcp.retrieval_store import AlmondStore
+from dashboard.database import Database
+
+
+def test_capture_05_zoom_image_crop_grid_and_guards(tmp_path, monkeypatch, call_tool):
+    monkeypatch.setenv("ALMOND_PROJECT_ROOT", str(tmp_path))
+    sample = tmp_path / "sheet.png"
+    img = PillowImage.new("RGB", (400, 200), (240, 240, 240))
+    for x in range(100):
+        for y in range(100):
+            img.putpixel((x, y), (200, 30, 30))
+    img.save(sample, format="PNG")
+
+    server = FastMCP("Zoom image")
+    capture_tools.register(server, SimpleNamespace(_send_and_receive=lambda _raw: "{}"))
+
+    # Default delivery returns path + native 100x100 crop without upscaling or base64 content.
+    reply, meta = call_tool(server, "capture_05-zoom_image", image_path="sheet.png", crop_box=[0.0, 0.0, 0.25, 0.5], grid_overlay=True)
+    assert not reply.is_error, meta
+    assert meta["status"] == "executed"
+    assert meta["source_size"] == [400, 200]
+    assert meta["crop_pixels"] == [0, 0, 100, 100]
+    assert meta["output_size"] == [100, 100]
+    assert meta["grid_overlay"] is True
+    assert reply.content == []
+    saved = meta["image_file"]
+    assert saved["status"] == "saved" and saved["lifetime"] == "temp"
+    with PillowImage.open(tmp_path / saved["path"]) as disk_img:
+        assert disk_img.size == (100, 100)
+
+    # Multi-region contact sheet + include_image=True packs regions into one PNG without upscaling.
+    sheet_reply, sheet_meta = call_tool(
+        server,
+        "capture_05-zoom_image",
+        image_path="sheet.png",
+        regions=[
+            {"crop_box": [0.0, 0.0, 0.25, 0.5], "label": "joint A"},
+            {"region": "bottom_right", "label": "corner"},
+        ],
+        include_image=True,
+    )
+    assert not sheet_reply.is_error, sheet_meta
+    assert len(sheet_reply.content) == 1 and sheet_reply.content[0].type == "image"
+    assert [t["label"] for t in sheet_meta["tiles"]] == ["#1 joint A", "#2 corner"]
+    assert [t["tile_size"] for t in sheet_meta["tiles"]] == [[100, 100], [220, 110]]
+    decoded = PillowImage.open(io.BytesIO(base64.b64decode(sheet_reply.content[0].data)))
+    assert decoded.size == tuple(sheet_meta["output_size"])
+
+    bad_both, err_both = call_tool(server, "capture_05-zoom_image", image_path="sheet.png", region="center", crop_box=[0.1, 0.1, 0.9, 0.9])
+    assert bad_both.is_error and err_both["error_code"] == "invalid_arguments"
+
+    bad_multi, err_multi = call_tool(server, "capture_05-zoom_image", image_path="sheet.png", region="center", regions=[{"region": "full"}])
+    assert bad_multi.is_error and err_multi["error_code"] == "invalid_arguments"
+
+    bad_escape, err_escape = call_tool(server, "capture_05-zoom_image", image_path="../outside.png")
+    assert bad_escape.is_error and err_escape["error_code"] == "invalid_path"
+
+
+def test_capture_02_layout_not_supported_includes_available_model_views(tmp_path, monkeypatch, call_tool):
+    model = tmp_path / "model.3dm"
+    model.write_bytes(b"")
+    monkeypatch.setenv("ALMOND_MODEL_PATH", str(model))
+
+    def bridge(raw):
+        req = json.loads(raw)
+        if req["type"] == "get_rhino_context":
+            if req.get("sections") == ["viewports"]:
+                return json.dumps({
+                    "status": "success",
+                    "viewports": [
+                        {"id": "11111111-1111-1111-1111-111111111111", "name": "Perspective"},
+                        {"id": "22222222-2222-2222-2222-222222222222", "name": "Top"},
+                    ],
+                })
+            return json.dumps({"status": "success", "capabilities": {"inspection_capture": 1}})
+        assert req["type"] == "capture_rhino_inspection"
+        return json.dumps({
+            "status": "error",
+            "error_code": "layout_not_supported",
+            "message": "Active viewport is a layout.",
+        })
+
+    server = FastMCP("Inspection error")
+    capture_tools.register(server, SimpleNamespace(_send_and_receive=bridge))
+    reply, meta = call_tool(server, "capture_02-inspection", preset="iso_4")
+    assert reply.is_error
+    assert meta["error_code"] == "layout_not_supported"
+    assert meta["available_model_views"] == [
+        {"id": "11111111-1111-1111-1111-111111111111", "name": "Perspective"},
+        {"id": "22222222-2222-2222-2222-222222222222", "name": "Top"},
+    ]
+
+
+def test_plan_03_three_modes_hierarchical_folders_and_version_guard(tmp_path, call_tool):
+    store = AlmondStore(tmp_path / "project.sqlite3")
+    artifacts = plan_workspace.PlanArtifacts(
+        store,
+        tmp_path,
+        tmp_path / "rename.json",
+        lambda path: json.loads(path.read_text(encoding="utf-8")),
+        lambda path, value: path.write_text(json.dumps(value), encoding="utf-8"),
+    )
+    runtime = SimpleNamespace(workspace=artifacts)
+    server = FastMCP("Plan workspace")
+    plan_workspace.register(server, runtime, None)
+
+    parent = store.create_plan(title="Grand Stair", grounding="B1F-1F baseline", goal="Develop grand stair")
+    child = store.create_plan(
+        title="1F Entry",
+        grounding="1F entry baseline",
+        goal="Develop 1F vestibule",
+        parent_plan=[parent["plan_id"]],
+    )
+    pid, cid = parent["plan_id"], child["plan_id"]
+
+    # Reject manual version numbers in artifact_name.
+    _, bad_name = call_tool(server, "plan_03-set_working", plan_id=pid, mode="start", artifact_name="v01")
+    assert bad_name["status"] == "error"
+
+    # Default hierarchical plan_id / Version_01 folders.
+    _, p_started = call_tool(server, "plan_03-set_working", plan_id=pid, mode="start")
+    assert p_started["status"] == "executed" and p_started["working"] is True
+    assert p_started["plan_status"] == "running"
+    assert p_started["plan_artifact_dir"] == f".almond/produced/{pid}"
+    assert p_started["artifact_dir"] == f".almond/produced/{pid}/Version_01"
+
+    _, c_started = call_tool(server, "plan_03-set_working", plan_id=cid, mode="start")
+    assert c_started["plan_artifact_dir"] == f".almond/produced/{pid}/{cid}"
+    assert c_started["artifact_dir"] == f".almond/produced/{pid}/{cid}/Version_01"
+
+    # next_version seals Version 1 (including feedback) and opens Version 2 with clean feedback.
+    _, v2 = call_tool(
+        server,
+        "plan_03-set_working",
+        plan_id=cid,
+        mode="next_version",
+        takeaways="1F vestibule expanded with clear side bench.",
+        design_rationale="Avoid blocking first stair tread.",
+        output_refs=[f"file: .almond/produced/{pid}/{cid}/Version_01/review.pdf", "저층부.3dm"],
+        feedback="Remove inner glass box and widen matte zone.",
+        grounding="Version 1 built vestibule; user requested removing inner glass box.",
+    )
+    assert v2["status"] == "executed"
+    assert v2["previous_version_no"] == 1
+    assert v2["version_no"] == 2
+    assert v2["feedback"] == ""
+    assert v2["grounding"].startswith("Version 1 built vestibule")
+    assert v2["artifact_dir"] == f".almond/produced/{pid}/{cid}/Version_02"
+    assert v2["warnings"] and ".3dm" in v2["warnings"][0]
+
+    v1_saved = store.get_plan(cid, version_no=1)
+    assert v1_saved["takeaways"].startswith("1F vestibule")
+    assert v1_saved["feedback"] == "Remove inner glass box and widen matte zone."
+
+    # complete seals final Version and returns cleanup guidance.
+    _, done = call_tool(
+        server,
+        "plan_03-set_working",
+        plan_id=cid,
+        mode="complete",
+        output_refs=[f"file: .almond/produced/{pid}/{cid}/Version_02/final.pdf"],
+    )
+    assert done["status"] == "executed"
+    assert done["plan_status"] == "completed"
+    assert done["working"] is False
+    assert "next_step_guide" in done
+
+
+def test_migrate_plan_folders_moves_files_and_syncs_refs(tmp_path):
+    db_path = tmp_path / ".almond" / "scene.sqlite3"
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    store = AlmondStore(db_path)
+    p1 = store.create_plan(title="Root Plan", goal="Root")["plan_id"]
+    p2 = store.create_plan(title="Second Parent", goal="Alt")["plan_id"]
+    child = store.create_plan(title="Child Plan", goal="Child", parent_plan=[p1, p2])["plan_id"]
+
+    # Simulate legacy dated flat folders + v01/v02 + legacy plan_revisions table.
+    legacy_root_v1 = ".almond/produced/261202_Root/v01"
+    legacy_child_v1 = ".almond/produced/261214_Child/v01"
+    legacy_child_v2 = ".almond/produced/261214_Child/v02"
+    for rel, content in (
+        (f"{legacy_root_v1}/root.pdf", b"root-v1"),
+        (f"{legacy_child_v1}/c1.pdf", b"child-v1"),
+        (f"{legacy_child_v2}/c2.pdf", b"child-v2"),
+        (".almond/produced/261202_Root/00_shared/note.txt", b"shared-note"),
+    ):
+        target = tmp_path / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(content)
+
+    with closing(sqlite3.connect(db_path)) as con, con:
+        con.execute("CREATE TABLE plan_revisions (plan_id TEXT, version_no INTEGER, revision INTEGER)")
+        con.execute("UPDATE generation_plans SET artifact_dir=? WHERE plan_id=?", (".almond/produced/261202_Root", p1))
+        con.execute("UPDATE generation_plans SET artifact_dir=?, version_no=2 WHERE plan_id=?", (".almond/produced/261214_Child", child))
+        con.execute(
+            "UPDATE plan_versions SET artifact_dir=?, output_refs_json=? WHERE plan_id=? AND version_no=1",
+            (legacy_root_v1, json.dumps([f"file: {legacy_root_v1}/root.pdf", "layout: 1F_PLAN"]), p1),
+        )
+        con.execute(
+            "UPDATE plan_versions SET artifact_dir=?, output_refs_json=?, artifact_refs_json=? WHERE plan_id=? AND version_no=1",
+            (legacy_child_v1, json.dumps([f"file: {legacy_child_v1}/c1.pdf", "named view: Entry"]), json.dumps([f"{legacy_child_v1}/c1.pdf"]), child),
+        )
+        con.execute(
+            "INSERT INTO plan_versions(plan_id, version_no, grounding, goal, artifact_dir, input_refs_json, output_refs_json, status, created_at, updated_at) "
+            "VALUES (?, 2, '', 'Child', ?, ?, ?, 'running', '2026-12-14T00:00+00:00', '2026-12-14T00:00+00:00')",
+            (child, legacy_child_v2, json.dumps([f"file: {legacy_root_v1}/root.pdf"]), json.dumps([f"file: {legacy_child_v2}/c2.pdf"])),
+        )
+
+    dry = migrate_project_plans(tmp_path, dry_run=True)
+    assert dry["dry_run"] is True and len(dry["version_dir_changes"]) == 3
+    assert (tmp_path / legacy_child_v2 / "c2.pdf").is_file()
+
+    result = migrate_project_plans(tmp_path, drop_legacy_revisions=True)
+    assert result["dropped_plan_revisions"] is True
+    assert result["moved_version_folders"] == 3
+    assert (tmp_path / f".almond/produced/{p1}/Version_01/root.pdf").read_bytes() == b"root-v1"
+    assert (tmp_path / f".almond/produced/{p1}/00_shared/note.txt").read_bytes() == b"shared-note"
+    assert (tmp_path / f".almond/produced/{p1}/{child}/Version_01/c1.pdf").read_bytes() == b"child-v1"
+    assert (tmp_path / f".almond/produced/{p1}/{child}/Version_02/c2.pdf").read_bytes() == b"child-v2"
+
+    c1 = store.get_plan(child, version_no=1)
+    c2 = store.get_plan(child, version_no=2)
+    assert c1["artifact_dir"] == f".almond/produced/{p1}/{child}/Version_01"
+    assert c1["output_refs"] == [f"file: .almond/produced/{p1}/{child}/Version_01/c1.pdf", "named view: Entry"]
+    assert c1["artifact_refs"] == [f".almond/produced/{p1}/{child}/Version_01/c1.pdf"]
+    assert c2["input_refs"] == [f"file: .almond/produced/{p1}/Version_01/root.pdf"]
+    assert c2["output_refs"] == [f"file: .almond/produced/{p1}/{child}/Version_02/c2.pdf"]
+
+
+def test_dashboard_plan_outline_includes_children_and_versions(tmp_path):
+    db_path = tmp_path / "tree.sqlite3"
+    store = AlmondStore(db_path)
+    store.upsert_project_file("Lower.3dm")
+    root_id = store.create_plan(title="Grand Stair", goal="Overall", file_name=["Lower.3dm"])["plan_id"]
+    child_id = store.create_plan(title="1F Entry", goal="Entry", parent_plan=[root_id])["plan_id"]
+    grandchild_id = store.create_plan(title="1F Vestibule", goal="Vestibule", parent_plan=[child_id])["plan_id"]
+
+    dashboard = Database(db_path)
+    opts = dashboard.domain_options(file="Lower.3dm")
+    outline = {item["id"]: item for item in opts["plan_outline"]["items"]}
+    # Filtering by Lower.3dm matches root_id and must include its descendants too.
+    assert {root_id, child_id, grandchild_id} <= set(outline)
+    assert outline[root_id]["version_no"] == 1
+    assert outline[root_id]["child_count"] == 1
+    assert outline[child_id]["parents"] == [root_id]
+    assert outline[grandchild_id]["parents"] == [child_id]
+
+
+def test_new_guides_registered_in_policy(call_tool):
+    server = FastMCP("Policy guides")
+    context_policy.register(server, SimpleNamespace())
+    for selector, name in (
+        ("framework", "glossary"),
+        ("workflow", "db_metadata_align"),
+        ("workflow", "document_align"),
+    ):
+        reply, data = call_tool(server, "context_01-get_policy", **{selector: name})
+        assert not reply.is_error, data
+        assert data["selected_guide"] == {selector: name}
+        assert len(data["text"].strip()) > 50

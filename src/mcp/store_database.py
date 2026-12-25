@@ -19,7 +19,7 @@ class StoreDatabase:
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
-        connection = sqlite3.connect(self.database_path, timeout=15)
+        connection = sqlite3.connect(self.database_path, timeout=30)
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA foreign_keys = ON")
         connection.execute("PRAGMA journal_mode = WAL")
@@ -39,6 +39,14 @@ class StoreDatabase:
             with closing(sqlite3.connect(self.database_path.as_uri() + "?mode=ro", uri=True)) as preflight:
                 preflight.row_factory = sqlite3.Row
                 check_file_name_collisions(preflight)
+                tables = {row[0] for row in preflight.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                if "generation_plans" in tables:
+                    cols = {row["name"] for row in preflight.execute("PRAGMA table_info(generation_plans)")}
+                    if "version_no" not in cols:
+                        raise ValueError(
+                            "Legacy generation_plans schema detected; existing tables were left untouched. "
+                            "Migrate the DB explicitly before opening."
+                        )
         with self.connect() as connection:
             connection.execute("PRAGMA foreign_keys = OFF")
             # executescript commits a pending transaction in legacy transaction mode.
@@ -127,24 +135,17 @@ class StoreDatabase:
 
                 CREATE TABLE IF NOT EXISTS generation_plans (
                     plan_id TEXT PRIMARY KEY,
+                    title TEXT NOT NULL DEFAULT '',
+                    phase_id TEXT REFERENCES generation_phases(phase_id) ON DELETE RESTRICT,
                     scene_id TEXT REFERENCES scenes(scene_id) ON DELETE SET NULL,
-                    scope TEXT NOT NULL,
-                    goal TEXT NOT NULL,
-                    status TEXT NOT NULL,
+                    version_no INTEGER NOT NULL DEFAULT 1 CHECK(version_no >= 1),
+                    artifact_dir TEXT NOT NULL DEFAULT '',
+                    depends_on_json TEXT NOT NULL DEFAULT '[]',
+                    previous_id TEXT,
+                    parent_plan_json TEXT NOT NULL DEFAULT '[]',
+                    child_plan_json TEXT NOT NULL DEFAULT '[]',
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
-                );
-
-                CREATE TABLE IF NOT EXISTS generation_plan_steps (
-                    plan_id TEXT NOT NULL REFERENCES generation_plans(plan_id) ON DELETE CASCADE,
-                    step_id TEXT NOT NULL,
-                    position INTEGER NOT NULL,
-                    kind TEXT NOT NULL,
-                    status TEXT NOT NULL,
-                    depends_on_json TEXT NOT NULL,
-                    input_refs_json TEXT NOT NULL,
-                    output_refs_json TEXT NOT NULL,
-                    PRIMARY KEY (plan_id, step_id)
                 );
 
                 CREATE TABLE IF NOT EXISTS capsules (
