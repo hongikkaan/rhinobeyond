@@ -25,7 +25,7 @@ sys.path.insert(0, str(installed))
 from almond_mcp import __file__ as package
 assert Path(package).is_relative_to(installed)
 distribution, = distributions(path=[str(installed)])
-entry, = (entry for entry in distribution.entry_points if entry.name == "almond-mcp")
+entry, = (entry for entry in distribution.entry_points if entry.name == "rhinobeyond")
 raise SystemExit(entry.load()())
 """
 
@@ -46,7 +46,7 @@ def wheel_install(tmp_path_factory):
     return installed
 
 
-def test_installed_wheel_policy(tmp_path, wheel_install):
+def test_installed_wheel_policy(tmp_path, wheel_install, standalone_tool_names):
     env = isolated_environment(tmp_path / "state")
     env.pop("PYTHONPATH")
     local_data = str(tmp_path / "local-data")
@@ -66,16 +66,16 @@ def test_installed_wheel_policy(tmp_path, wheel_install):
     # The installed feature must include the same Rhino sources and tool contracts as the checkout.
     for feature in ("inspect", "capture"):
         source = ROOT / "src/mcp" / feature
-        for artifact in [source / "tool-declarations.md", source / "SPEC.md", *source.glob("native/*.cs")]:
+        for artifact in [source / "SPEC.md", *source.glob("native/*.cs")]:
             shipped = package / feature / artifact.relative_to(source)
             assert shipped.read_text(encoding="utf-8") == artifact.read_text(encoding="utf-8")
 
+    assert not (package / "context/guides").exists()
+    assert not (package / "script/rhino3d-scripts").exists()
     metadata = package / "metadata_library.json"
-    scripts = package / "script/rhino3d-scripts"
-    script_files = [scripts / "INTEGRATION.md", scripts / "SKILL.md", *sorted((scripts / "references").glob("*.md"))]
     policy_files = {
         "metadata": [metadata],
-        "rhino_scripting": script_files,
+        "about-rhino": [package / "context/about-rhino.md"],
         "rhinocode": [package / "script/RHINOCODE-INSTRUCTIONS.md"],
     }
 
@@ -90,21 +90,21 @@ def test_installed_wheel_policy(tmp_path, wheel_install):
         async with open_stdio(params) as (client, initialized):
             assert initialized.instructions is None
             tools = {tool.name: tool for tool in (await client.list_tools()).tools}
-            assert len(tools) == 60
+            assert tools.keys() == standalone_tool_names
             assert len((await client.list_resources()).resources) == 1
             assert len((await client.list_resource_templates()).resource_templates) == 6
             catalogue = await client.read_resource("almond://assets/catalogue")
             assert json.loads(catalogue.contents[0].text)["library_id"] == "model_assets"
             rejected = await client.call_tool("inspect_03-get_document_context", {})
             assert rejected.is_error
-            assert json.loads(rejected.content[0].text)["error_code"] == "document_connection_required"
+            assert rejected.structured_content["error_code"] == "document_connection_required"
             assert {"script_01-run_project_python", "script_03-get_execution"}.isdisjoint(tools)
             for tool, args, evidence in (
                 ("script_02-run_rhino", {"script": "result = 1"}, {"mutation_state": "not_started"}),
                 ("script_04-save_document", {}, {"saved": False}),
             ):
                 response = await client.call_tool(tool, args)
-                error = json.loads(response.content[0].text)
+                error = response.structured_content
                 assert response.is_error and error["error_code"] == "document_connection_required"
                 assert evidence.items() <= error.items()
             name = "context_01-get_policy"
@@ -115,13 +115,13 @@ def test_installed_wheel_policy(tmp_path, wheel_install):
             validator.validate(guide)
             assert guide["selected_policy"] == "basic"
             assert set(guide["tools"]) == tools.keys()
-            assert {"context_04-get_project_info", "context_05-upsert_project_file"}.isdisjoint(tools)
+            assert {"context_04-get_project_info", "context_05-upsert_project_file", "context_06-attach_references"}.isdisjoint(tools)
 
             result = await client.call_tool("research_02-get_typology_narrative", {
                 "query": "Catal Huyuk", "field_groups": ["narrative", "source"],
             })
             assert not result.is_error, result.content
-            narrative = json.loads(result.structured_content["result"])
+            narrative = result.structured_content
             entry, = narrative["entries"]
             assert entry["typology_id"] == "dense-roof-access-settlement"
             assert "Catal Huyuk" in entry["narrative"]
@@ -138,27 +138,44 @@ def test_installed_wheel_policy(tmp_path, wheel_install):
             assert "source directories" in details["scope"]
 
             metadata.write_bytes(metadata_bytes)
+            restored_reply = await client.call_tool(name, {})
+            assert not restored_reply.is_error, restored_reply.content
+            restored_basic = restored_reply.structured_content
+            assert restored_basic["guide_version"] != guide["guide_version"]
             for policy, files in policy_files.items():
                 result = await client.call_tool(name, {"policy": policy})
                 assert not result.is_error, result.content
                 value = result.structured_content
                 validator.validate(value)
                 assert value["selected_policy"] == policy
-                assert value["guide_version"] == guide["guide_version"]
+                assert value["guide_version"] == restored_basic["guide_version"]
                 expected = {f"src/mcp/{path.relative_to(package).as_posix()}": path.read_text(encoding="utf-8-sig")
                             for path in files}
-                sources = value["scripting_skill"]["sources"] if policy == "rhino_scripting" else value["source_refs"]
-                assert {ref["path"]: ref["sha256"] for ref in sources} == {
+                assert {ref["path"]: ref["sha256"] for ref in value["source_refs"]} == {
                     path: sha256(content.encode("utf-8")).hexdigest() for path, content in expected.items()
                 }
                 if policy == "metadata":
                     assert value["policy"] == json.loads(next(iter(expected.values())))
-                elif policy == "rhino_scripting":
-                    assert set(value) == {"selected_policy", "guide_version", "scripting_skill"}
-                    assert {source["path"]: source["text"] for source in sources} == expected
                 else:
                     assert value["text"] == next(iter(expected.values())).strip()
                     assert value["text"]
+
+            batch_reply = await client.call_tool(name, {"policies": ["about-rhino", "rhinocode"]})
+            assert not batch_reply.is_error, batch_reply.content
+            batch = batch_reply.structured_content
+            validator.validate(batch)
+            assert batch["selected_policies"] == ["about-rhino", "rhinocode"]
+            assert batch["guide_version"] == restored_basic["guide_version"]
+            assert set(batch["policies"]) == {"about-rhino", "rhinocode"}
+            for args in (
+                {"policy": "basic", "policies": ["about-rhino"]},
+                {"policy": "rhino_scripting"},
+                {"fundamental": "drawing-meaning"},
+                {"framework": "about-rhino"},
+                {"workflow": "drawing"},
+            ):
+                rejected = await client.call_tool(name, args)
+                assert rejected.is_error and rejected.structured_content["error_code"] == "invalid_arguments"
 
     asyncio.run(inspect())
 
@@ -335,8 +352,8 @@ def test_installed_wheel_fetch_assets(tmp_path, wheel_install):
 
     package = wheel_install / "almond_mcp"
     source = package / "data/GeneratedAssetfiles"
-    version, = (p.name.removeprefix("almond_mcp-").removesuffix(".dist-info")
-                for p in wheel_install.glob("almond_mcp-*.dist-info"))
+    version, = (p.name.removeprefix("rhinobeyond-").removesuffix(".dist-info")
+                for p in wheel_install.glob("rhinobeyond-*.dist-info"))
     dest = local_data / "Almond/GeneratedAssetfiles/releases" / version
     if sys.platform == "darwin":
         dest = tmp_path / "generated"

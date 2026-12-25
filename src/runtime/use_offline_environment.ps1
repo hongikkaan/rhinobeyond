@@ -22,15 +22,40 @@ $env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
 $offlineSdk = $null
 if ($RequireDotNet -or $DotNet) {
     $candidates = if ($DotNet) { @($DotNet) } else {
-        @(Join-Path $offlineRepo 'src/rhp/RhinoTerminal/data/sdk/dotnet.exe') +
-        @(Get-Command dotnet.exe -All -CommandType Application -ErrorAction SilentlyContinue | ForEach-Object Source)
+        $sdkPaths = [System.Collections.Generic.List[string]]::new()
+        $sdkPaths.Add((Join-Path $offlineRepo 'src/rhp/RhinoTerminal/data/sdk/dotnet.exe'))
+        $commonGit = (& git -C $offlineRepo rev-parse --path-format=absolute --git-common-dir 2>$null)
+        if ($LASTEXITCODE -eq 0 -and $commonGit) {
+            $commonGitPath = ($commonGit | Select-Object -First 1).Trim()
+            $coreWorktree = (& git --git-dir $commonGitPath config --get core.worktree 2>$null)
+            if ($LASTEXITCODE -eq 0 -and $coreWorktree) {
+                $wt = ($coreWorktree | Select-Object -First 1).Trim()
+                $mainRoot = if ([IO.Path]::IsPathRooted($wt)) { [IO.Path]::GetFullPath($wt) } else { [IO.Path]::GetFullPath((Join-Path $commonGitPath $wt)) }
+            } else {
+                $mainRoot = Split-Path $commonGitPath -Parent
+            }
+            if ($mainRoot) {
+                $sdkPaths.Add((Join-Path $mainRoot 'src/rhp/RhinoTerminal/data/sdk/dotnet.exe'))
+            }
+        }
+        foreach ($cmd in (Get-Command dotnet.exe -All -CommandType Application -ErrorAction SilentlyContinue)) {
+            $sdkPaths.Add($cmd.Source)
+        }
+        $sdkPaths.ToArray()
     }
     foreach ($candidate in $candidates | Select-Object -Unique) {
         if (-not (Test-Path -LiteralPath $candidate -PathType Leaf)) { continue }
         # --list-sdks is only inventory; global.json must govern the actual selection.
         Push-Location $offlineRepo
-        try { $selectedVersion = & $candidate --version 2>$null }
-        finally { Pop-Location }
+        $prevErrorAction = $ErrorActionPreference
+        try {
+            $ErrorActionPreference = 'Continue'
+            $selectedVersion = & $candidate --version 2>$null
+        }
+        finally {
+            $ErrorActionPreference = $prevErrorAction
+            Pop-Location
+        }
         if ($LASTEXITCODE -eq 0 -and $selectedVersion -match '^8\.0\.\d+$') {
             $offlineSdk = [IO.Path]::GetFullPath($candidate)
             break
@@ -83,6 +108,16 @@ if ($offlineSdk) {
     $otherPaths = @($env:PATH -split ';' | Where-Object { $_ -and $_ -ne $sdkDirectory })
     $env:PATH = (@($sdkDirectory) + $otherPaths) -join ';'
     Write-Output "Offline test SDK: $offlineSdk ($selectedVersion)"
+}
+if (-not (Get-Command uv -CommandType Application -ErrorAction SilentlyContinue)) {
+    $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+    foreach ($dir in @($userPath -split ';' | Where-Object { $_ })) {
+        $uvCandidate = Join-Path $dir 'uv.exe'
+        if (Test-Path -LiteralPath $uvCandidate -PathType Leaf) {
+            $env:PATH = "$dir;$env:PATH"
+            break
+        }
+    }
 }
 $env:ALMOND_TEST_PYTHON = $offlinePython
 $env:FASTMCP_CHECK_FOR_UPDATES = 'off'

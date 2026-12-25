@@ -10,7 +10,6 @@
 - 번호로 조회할 때는 `gh issue view "$ticketNumber" --repo hongikkaan/almond-mcp --json number,title,body,labels,comments`를 쓴다. 목록은 `gh issue list --repo hongikkaan/almond-mcp`에 필요한 `--state`와 `--label`을 붙인다.
 - 분류는 `gh issue edit "$ticketNumber" --repo hongikkaan/almond-mcp --add-label needs-triage`처럼 기록한다. 분류를 바꿀 때는 `--remove-label`도 사용한다. [라벨 기준](triage-labels.md)
 - 닫기 전에 `gh issue comment "$ticketNumber" --repo hongikkaan/almond-mcp --body-file resolution.md`로 사유를 남긴다. 닫기는 `gh issue close "$ticketNumber" --repo hongikkaan/almond-mcp`로 한다.
-- Evolving 안건은 기존 `wip/` 합의와 승인 절차를 따른다. [협의 문서 규칙](../../AGENTS.md#협의-문서-wip)
 
 ## Wayfinding operations
 

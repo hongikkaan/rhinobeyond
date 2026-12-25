@@ -12,6 +12,8 @@ for ($key = $bridge.Key; $key; $key = Split-Path -Path $key -Parent) {
 }
 $initial[$bridge.Root].UserSetting = $unrelated
 $initial[$bridge.Key].FileName = $original
+$initial[$rhino.Root] = @{}
+$initial[$rhino.CommandKey] = @{ almondconnect = @{ Kind = 'String'; Value = '2;almondconnect' } }
 $initialKeys = @($initial.Keys)
 $fixtureStore = @{
     Keys = $initial
@@ -77,9 +79,13 @@ foreach ($entry in $entries) {
         throw "Unexpected registered path for $($entry.Name)."
     }
 }
-foreach ($command in 'almondconnect', 'almonddisconnect') {
-    if ($fixtureStore.Keys[$rhino.CommandKey][$command].Value -cne "2;$command") {
-        throw "Missing lazy-load registration for $command."
-    }
+if ($fixtureStore.Keys[$rhino.Root].LoadMode.Value -ne 1) {
+    throw "Expected AlmondRhino AtStartup LoadMode=1, got $($fixtureStore.Keys[$rhino.Root].LoadMode.Value)."
+}
+if ($fixtureStore.Keys[$rhino.CommandKey]['almonddisconnect'].Value -cne '2;almonddisconnect') {
+    throw 'Missing command registration for almonddisconnect.'
+}
+if ($fixtureStore.Keys[$rhino.CommandKey].ContainsKey('almondconnect')) {
+    throw 'Retired almondconnect command was not removed.'
 }
 Assert-RuntimeRegistration $entries $registry

@@ -1,5 +1,5 @@
 [project]
-name = "almond-mcp"
+name = "rhinobeyond"
 dynamic = ["version"]
 description = "Almond - MCP server for Rhino 8 with a semantic scene layer: curated furniture/drawing/diagram libraries, audited Karamba capsules, structured retrieval (SQLite FTS5 + R-tree scene ledger), and isolated document-bound Rhino sessions"
 readme = "README.md"
@@ -23,10 +23,12 @@ dependencies = [
     "shapely>=2.1,<3",
     "ezdxf>=1.4,<2",
     "pillow>=11,<13",
+    "pypdfium2>=4.30,<6",
     "contourpy>=1.3,<2",
 ]
 
 [project.scripts]
+rhinobeyond = "almond_mcp.cli:main"
 almond-mcp = "almond_mcp.cli:main"
 
 [dependency-groups]
@@ -51,7 +53,7 @@ path = "src/mcp/__init__.py"
 
 [tool.hatch.build.targets.wheel]
 include = [
-    "src/mcp/*.py", "src/mcp/QUERY_OUTPUT.md", "src/mcp/tool-types.ts",
+    "src/mcp/*.py", "src/mcp/QUERY_OUTPUT.md",
     "src/mcp/metadata_library.json", "src/mcp/public_contract_data.json",
     "src/mcp/*/**",
 ]

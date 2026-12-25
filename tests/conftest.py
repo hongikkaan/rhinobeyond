@@ -1,11 +1,25 @@
 """Offline integration fixtures for the public stdio routes and archive host."""
 from contextlib import asynccontextmanager
+import json
 import os
 from pathlib import Path
 
 import pytest
 
-from integration.render_tool_declarations import open_stdio, stdio_parameters
+from integration.render_tool_declarations import SCHEMA_BASELINE, open_stdio, stdio_parameters
+
+
+@pytest.fixture
+def standalone_tool_names():
+    # Both source and wheel expose the common catalog minus bound-only tools.
+    bound_only = {
+        "context_04-get_project_info", "context_05-upsert_project_file", "context_06-attach_references",
+        "plan_03-set_working", "plan_09-rename_artifact_folder",
+        "script_01-run_project_python", "script_03-get_execution",
+    }
+    terminal = set(json.loads(SCHEMA_BASELINE.read_text(encoding="utf-8")))
+    assert bound_only <= terminal
+    return terminal - bound_only
 
 
 @pytest.hookimpl(trylast=True)

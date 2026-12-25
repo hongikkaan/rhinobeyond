@@ -6,12 +6,13 @@
 - 사용자는 개발자가 아니다. 실제 사용할 때까지의 절차를 생략하지 말고, 바꾼 파일과 결과를 구체적으로 설명한다.
 - 개발 워크트리, GitHub main, 일상 폴더, 디스크의 RHP·의존 파일, Rhino 등록, 실행 중 로드된 assembly를 구분한다. 소스 수정은 설정 변경이라고 축소하지 않는다.
 - 빌드 성공·파일 배치·등록·실제 로드·모델링 검증은 각각 별도 증거다. 구현과 현재 상태를 확인하지 않고 재빌드·재시작을 단정하지 않는다.
-- 기존 사용자 변경·모델·DB를 보존한다. Rhino를 강제 종료하거나 로드된 RHP를 덮어쓰지 않는다.
+- 기존 사용자 변경·모델·DB를 보존한다. Rhino를 강제 종료하지 않는다. Rhino 실행이나 RHP 로드 사실만으로 빌드·일상 폴더 갱신을 중단하거나 종료를 요구하지 않는다. 이미 로드한 assembly는 해당 프로세스에서 유지된다. 디스크 교체 후 새로 시작한 Rhino는 등록 경로에서 갱신된 파일을 로드한다.
 - 개발 검사와 티켓별 검증은 오프라인으로 수행한다. 여러 개발 결과를 통합하는 오케스트레이터는 사용자와 대상·변경 범위를 협의하고 명시적으로 허가받은 경우에만 [실제 Rhino 통합 검수](tests/README.md#실제-rhino-통합-검수)를 수행한다.
 - 설정 완료 후 답변하라는 요청에는 일상적인 설명을 줄이고, 중요한 차단과 직접 질문에만 즉시 답한다.
 - 태스크는 세션을 기준으로 관리한다. 같은 세션에서 이어지는 작업은 기존 태스크의 범위·진행 내용·결정·검증 근거를 갱신하며 이어가고, 별도 후속 태스크로 분리해 진행 맥락을 끊지 않는다.
 - 세션에 위임할 때 질문은 질문 도구 대신 메시지로 하도록 전달한다. 질문과 각 선택지에 각각 번호를 붙이고, 답이 필요한 이유와 작업에 미치는 영향을 함께 설명한다.
 - 티켓 위임 직전과 일상 폴더의 squash 반영 후에는 [작업 워크트리와 squash 검증](tests/README.md#작업-워크트리와-squash-검증)의 검사기를 실행한다.
+- 사용 세션에서 `script_02-run_rhino` tool로 반복 실행된 원시 코드 패턴을 검토해, 재사용 가능한 패턴은 지침·프롬프트에 상용구로 남기지 않고 검증된 내장 C# `script_preset`(`src/mcp/script/presets/` 및 `src/mcp/script/presets/INDEX.md`)으로 승격한다.
 
 ## Agent skills
 
@@ -27,16 +28,12 @@
 
 도메인 용어와 결정 기록은 저장소 루트에서 관리한다. [도메인 문서](docs/agents/domain.md)
 
-## 협의 문서 (`wip/`)
-
-- Evolving은 별도 사용 세션 분석과 직접 실사용을 동등한 발견·고찰 경로로 둔다. 하나만 하거나 둘 다 할 수 있다. 발견·고찰의 마지막에 에이전트가 [`wip/FIXING.md`](wip/FIXING.md) 초안을 작성한다. 다음 단계에서 익환과 초안의 같은 안건을 구체화하고 합의한다. 그 결론을 확인한 뒤에만 확정 요구를 [`wip/to-do.md`](wip/to-do.md)의 `Fixed to-do list`에, 남겨 두기로 한 미결·보류·별도 범위를 [`wip/inbox.md`](wip/inbox.md)에 반영한다.
-- 세 파일에는 최신 상태만 남긴다. 중복 합의·작업 로그는 쓰지 말고 원문과 검수 근거는 링크한다. **Git stage는 익환이 직접 한다.** 에이전트는 익환이 명시적으로 지시한 범위만 stage하고, 그 외에는 기존 인덱스를 바꾸지 않는다. 문서 합의·stage는 착수·배정·커밋·머지 허가가 아니다.
-
 ## 구조와 변경 경계
 
 이름과 실행 경로는 [GLOSSARY.md](GLOSSARY.md)와 [연결 경로 안내](src/runtime/CONNECTION-SPEC.md)를 따른다. 구조는 [SPEC.md](SPEC.md), 기능별 사용법은 [README.md](README.md)의 링크를 필요할 때 읽는다.
 
 - `src/mcp`: 기능별 도구·선언·계산·라이브러리와 단독 CLI.
+- `src/jev`: OpenGateway 기반 독립 검수 도구. 최근 사례만으로 검수 범위를 단정하지 않고, [Jev 개발 원칙](src/jev/AGENTS.md)에 따라 작은 실험으로 검증하면서 기능을 하나씩 추가한다.
 - `src/runtime`: 문서 선택·시작·종료, 공유 저장소·실행기, beyond·Dot·RhinoTerminal. 외부 연결기는 문서 실행기의 공개 확장 훅을 사용한다.
 - `src/bridge`: 공유 Engine, Bridge·AlmondRhino 진입점과 빌드, 패널 웹 원본. Bridge는 MCP의 기능별 native 코드와 RhinoTerminal도 컴파일한다.
 - 기존 클라이언트·버튼·RHP 고정 출력·일상 Python 환경의 주소와 전환 조건은 [호환 목록](SPEC.md#기존-설치와-공개-진입점)에 둔다.
@@ -77,7 +74,7 @@ Codex에 이전 연결 주소나 중복 등록이 남았거나 기존 실행·�
 
 일반 시작은 의존성을 동기화하지 않는다. Python 공통 도구 변경 후에는 관련 beyond MCP 또는 Terminal의 almond 세션을 정상 종료하고 새로 시작한다. 시작 시 현재 등록과 생성된 공개 schema로 카탈로그를 구성한다. `uv.lock` 버전·세션 source fingerprint·실제 worker schema 검사를 유지한다. 기존 프로세스에 대한 hot reload/restart 도구는 제공하지 않는다.
 
-Rhino 실행 여부와 관계없이 개발 워크트리에서 RHP를 빌드할 수 있다. 빌드 스크립트는 대상 출력 파일의 사용 가능 여부를 확인하고 staging 후 교체한다. .NET 8 SDK와 Windows Rhino 8 SDK를 사용하며 기본 빌드는 설치된 SDK를 참조한다. 선택 SDK 위치는 `src/rhp/RhinoTerminal/data/sdk`다.
+Rhino 실행 여부와 관계없이 개발 워크트리에서 RHP를 빌드할 수 있다. 빌드 스크립트는 대상 출력 파일의 사용 가능 여부를 확인하고 staging 후 교체한다. 파일 잠금으로 교체가 막히면 기존 파일을 보존하고 실제로 막힌 경로와 단계를 확인한다. 빌드와 디스크 반영, 새 Rhino의 실제 로드 확인을 구분한다. .NET 8 SDK와 Windows Rhino 8 SDK를 사용하며 기본 빌드는 설치된 SDK를 참조한다. 선택 SDK 위치는 `src/rhp/RhinoTerminal/data/sdk`다.
 
 ```powershell
 ./src/bridge/build.ps1
@@ -90,15 +87,15 @@ Bridge와 AlmondRhino 출력은 위의 각 `plugin-runtime` 폴더다. Engine을
 
 검증 기록은 `src/bridge/RhinoAlmondBridge/runtime-manifest.json`과 `src/bridge/AlmondRhino/runtime-manifest.json`으로 나뉜다. 모듈별 빌드 후에는 `verify_runtime.py --record --component bridge` 또는 `--component beyond`로 자기 기록만 갱신한다. 통합 시 옵션 없이 검사하면 양쪽 기록과 Engine 바이너리 일치까지 확인한다.
 
-**개발 워크트리에서 구현·빌드·검증 → 소스와 실행 파일을 같은 commit → push·PR·merge → Rhino를 닫고 일상 폴더에서 pull → 사용자 Rhino 시작 시 새 런타임 로드**가 전체 전달 순서다. 실제 로드 검증은 별도 요청이 있을 때 수행한다. 사용자에게 빌드·바이너리 복사·등록 수정을 떠넘기는 소스만의 전달은 하지 않는다. commit, push, merge, 일상 파일 갱신과 실제 로드를 각각 구분해 보고한다.
+**개발 워크트리에서 구현·빌드·검증 → 소스와 실행 파일을 같은 commit → push·PR·merge → 일상 폴더에서 pull → 새 Rhino 시작 시 갱신된 런타임 로드**가 전체 전달 순서다. 실제 로드 검증은 별도 요청이 있을 때 수행한다. 사용자에게 빌드·바이너리 복사·등록 수정을 떠넘기는 소스만의 전달은 하지 않는다. commit, push, merge, 일상 파일 갱신과 실제 로드를 각각 구분해 보고한다.
 
 ## 데이터와 실행 안전
 
 기존 AppData 라이브러리와 명시적 `RHINO_MCP_*_DIR`을 보존한다. 저장소 `asset/`, wheel의 `almond_mcp/data/`, AppData의 이름은 서로 다른 배치다. Bridge와 Python의 라이브러리 경로를 일치시키고 원본 다운로드 URL·manifest 상대 경로·모델 바이트·해시를 임의로 바꾸지 않는다. 자산 준비·등록·갱신의 잠금 범위는 [자산 스펙](src/mcp/asset/SPEC.md)을 따른다.
 
-[공유 DB와 작업자료](src/runtime/CONNECTION-SPEC.md#공유-db와-작업자료)의 잠금·회수·이전 규칙을 따른다. 모델을 이동하거나 이름을 바꾸기 전에 연결을 정상 종료한다.
+[공유 DB와 작업자료](src/runtime/CONNECTION-SPEC.md#공유-db와-작업자료)의 잠금·회수·이전 규칙을 따른다. 모델을 이동하거나 이름을 바꾸기 전에 연결을 정상 종료한다. 기존 프로젝트 DB의 스키마 정합(DB align)이 필요할 때는 런타임에 자동 마이그레이션 코드를 추가하지 않고, 백업을 만든 뒤 에이전트가 대상 DB 스키마를 직접 정렬하고 무결성(`PRAGMA integrity_check`, `PRAGMA foreign_key_check`)을 검증한다.
 
-프로젝트 정보는 `context_04-get_project_info` tool에서 필요한 `option`만 고른다. 파일 작성 전 `plan_10-set_working` tool로 산출물 폴더를 선택하고 프로젝트 상대경로를 사용한다. 고정 조회와 수정 실행의 경계는 [Inspect](src/mcp/inspect/SPEC.md), [Capture](src/mcp/capture/SPEC.md), [Bridge](src/bridge/SPEC.md#문서-변경과-비동기-결과)를 따른다. 결과가 미확정인 수정을 자동으로 재시도하지 않는다.
+프로젝트 정보는 `context_04-get_project_info` tool에서 필요한 `option`만 고른다. 파일 작성에는 `plan_03-set_working` tool이 반환한 회차 산출물 폴더와 프로젝트 상대경로를 사용한다. 고정 조회와 수정 실행의 경계는 [Inspect](src/mcp/inspect/SPEC.md), [Capture](src/mcp/capture/SPEC.md), [Bridge](src/bridge/SPEC.md#문서-변경과-비동기-결과)를 따른다. 결과가 미확정인 수정을 자동으로 재시도하지 않는다.
 
 임시 개발 자료는 ignored `data/`에 두고 모델 데이터와 섞지 않는다. SPEC·AGENTS에는 현재 구조·계약·작업 규칙만 유지한다. 과거 설계안·진행 보고·커밋별 변경 내역·검증 실측은 누적하지 않는다. 사용자 모델·DB 삭제는 명시 요청이 있을 때만 한다.
 
@@ -106,7 +103,7 @@ Bridge와 AlmondRhino 출력은 위의 각 `plugin-runtime` 폴더다. Engine을
 
 공개 MCP 도구의 응답은 구조화된 객체로 반환한다. 성공한 읽기 조회에는 공통 `status`를 두지 않는다. 작업 상태를 전달할 때 완료 성공은 `status: "executed"`로 표기한다. 실패는 고정된 `error_code`와 읽기 쉬운 `message`를 반환한다. 후속 행동이 필요하면 `next_step_guide`에 방법을 적는다.
 
-공개 도구의 설명·인자·응답을 바꿀 때는 해당 기능의 `tool-declarations.md`와 실행 함수를 함께 수정한다. [이관·생성 절차](tests/README.md#공개-선언-이관과-생성)에 따라 전체 선언집과 패키지 계약을 생성하고 실제 stdio 응답과 대조한다. 코드 기반 예시와 실제 Rhino 검증 결과를 구분한다.
+공개 도구의 설명·인자·응답을 바꿀 때는 루트 [`TOOL-DECLARATIONS-CURRENT.md`](TOOL-DECLARATIONS-CURRENT.md)와 실행 함수를 함께 수정한다. 기능별 폴더에 `tool-declarations.md`를 분산해 두지 않는다. [편집·생성 절차](tests/README.md#공개-선언-편집과-생성)에 따라 패키지 계약을 생성하고 실제 stdio 응답과 대조한다. 코드 기반 예시와 실제 Rhino 검증 결과를 구분한다.
 
 커밋 전 현재 체크아웃에서 beyond·RhinoTerminal의 `initialize`와 `tools/list`를 수집한다. 공통 시작 안내와 도구 목록·설명·입출력 스키마를 확인하고 [런타임 선언 스냅샷](tests/integration/tool_catalogs.md)과 [공통 스키마 기준](tests/integration/tool_schemas.json)을 같은 변경에 반영한다.
 

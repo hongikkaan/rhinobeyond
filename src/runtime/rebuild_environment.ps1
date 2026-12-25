@@ -52,7 +52,7 @@ try {
             $env:UV_PROJECT_ENVIRONMENT=$runtime
             if (-not $VerifyOnly) {
                 # Refresh this checkout's editable metadata as well as pruning extras.
-                & $uv sync --project $repo --locked --python '3.12.12' --reinstall-package almond-mcp
+                & $uv sync --project $repo --locked --python '3.12.12' --reinstall-package rhinobeyond
                 if($LASTEXITCODE){throw "uv sync failed: $runtime. Do not start Almond until repaired."}
             }
             if (-not (Test-Path -LiteralPath $python -PathType Leaf)) { throw "Missing environment: $runtime" }
@@ -82,7 +82,7 @@ assert actual == expected, f"Editable source mismatch: {actual} != {expected}"
 distributions = list(metadata.distributions())
 names = [re.sub(r"[-_.]+", "-", d.metadata["Name"]).lower() for d in distributions]
 assert len(names) == len(set(names)), "Duplicate installed distributions"
-dist = metadata.distribution("almond-mcp")
+dist = metadata.distribution("rhinobeyond")
 direct = json.loads(dist.read_text("direct_url.json") or "{}")
 url = urlsplit(direct.get("url", ""))
 assert direct.get("dir_info", {}).get("editable") is True, "Expected an editable installation"

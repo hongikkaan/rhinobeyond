@@ -4,7 +4,7 @@
 
 | 사용 경로 | MCP 서버 이름 | 시작·진입점 | Rhino 쪽 플러그인 | 연결 방식 |
 |---|---|---|---|---|
-| RhinoTerminal | `Almond` | `RhinoTerminal On` → `almond` → `terminal_almond.ps1` → `codex.ps1` → `mcp_server.py` | `RhinoAlmondBridge` | 시작할 때 문서·슬롯·token이 정해짐. 문서 전용 `rhino_session` MCP 사용 |
+| RhinoTerminal | `beyond` (`rhinobeyond`) | `RhinoTerminal On` → `almond` / `almond agy` → `terminal_almond.ps1` → `codex.ps1` (`codex_host.py`) / `antigravity.ps1` (전역 `rhinobeyond` = `antigravity_host.py`) | `AlmondRhino` | `RhinoAlmondBridge` 슬롯을 별도 점유하지 않고 자동 로드된 `AlmondRhino` + `rhinobeyond` MCP를 그대로 사용 |
 | 외부 Codex 직접 연결 | `beyond` | 저장된 `rhino` 등록 또는 Codex CLI 실행별 설정 → `src/beyond/codex_host.py` | `AlmondRhino` | `connect_02-session` tool 또는 `connect_03-start_session` tool에서 받은 `connection_id`를 대화가 보관하고 문서 대상 호출마다 전달 |
 
 RhinoTerminal은 Codex `/exit`로 세션을 종료하고 `RhinoTerminal Off`로 터미널을 닫는다.
@@ -25,11 +25,11 @@ beyond에서 Rhino까지 종료할 때는 연결을 유지한 채 `connect_05-cl
 
 ## 공통 구현과 유지하는 계약
 
-`codex_host.py`는 클라이언트별 지연 시작과 연결별 worker 생명주기를 조정한다.
+`beyond_host.py`는 클라이언트별 지연 시작과 연결별 worker 생명주기를 조정하며, `codex_host.py`·`dot_host.py`·`antigravity_host.py`가 클라이언트별 응답 형식 wrapper를 제공한다.
 `mcp_server.py`는 CLI 진입점과 문서 전용 도구를 등록하며 Plan의 문서 전용 도구는 `../mcp/plan/workspace.py`에서 등록한다. `document_session.py`는 binding 재확인, 세션 lease, `worker.json` 기록과 MCP 실행·종료를 맡는다. 공유 DB gate 아래에서 이전 DB와 종료된 세션을 정리하고 `startup.create_server`를 호출한다. gate를 해제한 뒤 같은 저장소로 `Workspace`를 구성하고 문서 도구와 외부 구성 훅을 순서대로 적용한다. worker는 종료를 기록한 뒤 lease를 반납한다.
 외부 연결의 인자와 작업 수명은 [beyond 연결 계약](beyond/SPEC.md#의존연결-계약)을 따른다.
 
-공유 DB gate와 연결별 요청 직렬화 잠금은 획득을 최대 10초 기다린다. 대기 초과 호출은 operation·native 요청 생성 전 종료하며 소유자의 작업·잠금은 유지한다. 실행 제한과 cleanup·native 완료를 기다리는 시간은 이 10초와 구분한다.
+공유 DB gate(`store.lock`)는 worker 시작(이전 DB 이전·초기화·은퇴 세션 정리)과 종료(은퇴 세션 정리)에서만 배타적으로 잡는다. 일반 도구 호출에서는 `store.lock`을 잡지 않으며, 서로 다른 `.3dm` 세션의 병렬 호출 중 공유 SQLite 쓰기 직렬화는 WAL 모드와 `BEGIN IMMEDIATE`·busy timeout(30초)이 맡는다. 산출물 잠금(`artifacts.lock`)은 일반 파일 쓰기 도구(스크립트·캡처·PDF 출력·문서 저장 등)에 공유(`shared=True`) lease를 사용해 다른 `.3dm` 세션의 병렬 실행을 허용하고, `plan_09-rename_artifact_folder` tool과 중단된 폴더 이름 변경 복구(`workspace-rename.json`)만 배타(`shared=False`) lease를 잡아 진행 중인 파일 쓰기와 경합하지 않게 한다. `store.lock`, `artifacts.lock`과 연결별 요청 직렬화 잠금은 획득을 최대 10초 기다린다. 대기 초과 호출은 operation·native 요청 생성 전 종료하며 소유자의 작업·잠금은 유지한다. 실행 제한과 cleanup·native 완료를 기다리는 시간은 이 10초와 구분한다.
 
 Rhino 플러그인의 assembly·namespace·출력 폴더는 `AlmondRhino`, 클래스는 `RhinoPlugin`·`RhinoHost`다.
 플러그인 GUID는 `39eb74f6-8283-4e43-bf26-f0106d891b75`다.
@@ -44,32 +44,34 @@ RhinoTerminal의 Bridge 전송과 생명주기는 그대로 둔다. 다른 연�
 Bridge는 시작할 때 이 경로를 캐시하므로 worker와 실제 캐시가 다르면 native 요청을 거부한다.
 기존 라이브러리를 옮기거나 캐시를 호출 중에 바꾸지 않고, 같은 설정으로 시작한 두 쪽을 비교한다.
 
-Windows 패키지 앱의 AppData 가상화가 감지되면 `desktop_runtime.py`가 허용된 Almond 진입점만 일반 Windows 프로세스에서 다시 시작한다. 외부 직접 연결은 기존 `src/beyond/codex_host.py` 또는 `src/runtime/beyond/codex_host.py`를 사용한다. 문서 전용 MCP는 `src/runtime/mcp_server.py`를 사용한다. lease·DB·라이브러리 초기화 전에 전환하고 인증된 loopback 연결로 stdio·환경·종료 코드를 전달한다. 실제 worker의 PID와 기존 EOF 종료 절차를 유지하며, 제한된 토큰·AppContainer에서는 전환을 거부한다. stdin을 읽지 않는 라이브러리 HTTP 서버에는 중계 연결 종료를 별도 Windows 이벤트로 전달해 포트를 해제한다. 기존 AppData와 명시적 경로는 이동·병합하지 않고, 전환 실패를 빈 라이브러리로 처리하지 않는다.
+Windows 패키지 앱의 AppData 가상화가 감지되면 `desktop_runtime.py`가 허용된 Almond 진입점만 일반 Windows 프로세스에서 다시 시작한다. 외부 직접 연결은 `src/beyond/codex_host.py` 또는 `src/runtime/beyond/{codex_host,dot_host,antigravity_host}.py`를, 통합 검수용 Rhino 시작기는 `src/runtime/beyond/tools/launch_integration_rhino.py`를 사용한다. 문서 전용 MCP는 `src/runtime/mcp_server.py`를 사용한다. lease·DB·라이브러리 초기화 전에 전환하고 인증된 loopback 연결로 stdio·환경·종료 코드를 전달한다. 실제 worker의 PID와 기존 EOF 종료 절차를 유지하며, 제한된 토큰·AppContainer에서는 전환을 거부한다. stdin을 읽지 않는 라이브러리 HTTP 서버에는 중계 연결 종료를 별도 Windows 이벤트로 전달해 포트를 해제한다. 기존 AppData와 명시적 경로는 이동·병합하지 않고, 전환 실패를 빈 라이브러리로 처리하지 않는다.
 
 설계 용어는 `Ontological_Holon`이다. 공개 도구는 `scene_05-get_holon` tool 등과 `holon_id`·`holon_ids` 계열 키를 사용하며, DB 등록 테이블은 `ontological_holons`다. 기존 ID 값과 Rhino 내부 메타데이터 형식은 유지하고 공개 응답에서 키를 변환한다. 기존 클라이언트는 새 스키마로 다시 연결해야 한다.
 표현 변경을 데이터 이전이나 전체 도구 rename으로 취급하지 않는다.
 
 ## 문서 전용 Codex 실행
 
-- **RhinoTerminal**. 저장된 `.3dm`을 열고 Rhino 명령줄에서 `RhinoTerminal On`을 실행한다. 필요하면 `PanelToggle`로 패널을 연다. PowerShell에 `almond`를 입력하거나 패널의 almond 버튼을 누르면 현재 문서용 Codex가 시작된다. Rhino 시작과 패널 복원은 터미널 실행과 별개다. 패널을 숨겨도 프로세스와 최근 출력은 유지된다.
-- **이전 대화**. Codex가 열려 있다면 `/exit`로 PowerShell에 돌아온 뒤 `almond resume` 또는 패널의 resume 버튼을 쓴다. ID를 알면 `almond resume <대화 UUID>`로 직접 지정할 수 있다. 대화 목록은 Enter로 선택, Ctrl+C로 취소, Esc로 새 대화를 시작한다. 이 방법은 현재 문서의 연결·DB·작업 경로로 세션을 다시 만든다.
+- **RhinoTerminal**. 저장된 `.3dm`을 열고 Rhino 명령줄에서 `RhinoTerminal On`을 실행한다. 필요하면 `PanelToggle`로 패널을 연다. PowerShell에 `codex` 또는 `agy`를 입력하거나 같은 이름의 버튼을 누른다. 패널을 숨겨도 프로세스와 최근 출력은 유지된다.
+- **시작 폴더**. 모델 폴더부터 상위 5단계까지 가장 가까운 `PROJECT_CONTEXT` 폴더, `(data)`와 `Knowledge-Base` 폴더 쌍, 또는 `modeling`과 `orchestrate/status.json`이 있는 프로젝트를 찾는다. 찾지 못하면 모델 폴더, 미저장 문서이면 사용자 홈에서 시작한다. 이후 `cd`로 이동한 현재 위치는 PowerShell 프롬프트에서 확인한다. 모델 연결과 DB 위치는 그대로다.
+- **이전 대화**. 클라이언트에서 나와 PowerShell에서 `codex resume` 또는 `agy --continue`를 실행한다. 후자는 최근 대화를 이어 간다. 특정 대화는 `agy --conversation <UUID>`로 지정한다.
 - **별도 창**. 저장된 `.3dm`을 `Almond 시작.cmd`에서 선택하거나 버튼 위에 끌어다 놓으면 해당 모델의 Rhino와 문서 전용 Codex가 열린다. Terminal·별도 창·beyond는 A–J 슬롯(5501–5510)을 공유한다. 기본 연결, 해제와 상태 확인은 [공통 연결 계약](#공통-구현과-유지하는-계약)을 따른다.
-- **종료와 전환**. `/exit`는 Terminal의 Codex 세션을 끝낸다. `RhinoTerminal Off`와 패널의 종료·새 터미널은 셸과 자식 작업에 영향을 준다. 작업을 마친 뒤 사용한다. 다른 Rhino 문서를 열거나 Save As를 하기 전에 연결을 해제한 뒤 새 문서에 연결한다.
+- **종료와 전환**. `/exit`는 Terminal의 Codex 세션을 끝낸다. `RhinoTerminal Off`와 패널의 종료·새 터미널은 셸과 자식 작업에 영향을 준다. 대화식 종료는 확인 창을 거치지만 스크립트에서 호출한 Off는 즉시 종료한다. 작업을 유지하려면 PanelToggle로 숨긴다. 다른 Rhino 문서를 열거나 Save As를 하기 전에 연결을 해제한 뒤 새 문서에 연결한다.
 - **모델 이동**. 같은 폴더에서 모델 이름을 바꿔도 공유 `.almond` 위치는 같다. 폴더를 옮길 때는 공유 DB에 연결한 모든 세션을 정상 종료하고 모델과 공유 `.almond`를 함께 옮긴다. 여러 모델이 쓰는 DB는 프로젝트 단위로 관리한다. 과거 기록의 절대경로, 외부 참조, 공용 라이브러리와 Codex 대화는 이 이동으로 갱신되지 않는다.
 - **남은 프로세스 확인**. `Almond 정리.cmd`는 이 설치가 소유한 프로세스만 목록에 표시한다. 기본 모드는 열린 Rhino와 Codex를 보존하고 남은 보조 프로세스를 대상으로 한다. 종료·강제 종료 모드는 대상 확인과 명시적인 입력이 필요하다. 강제 종료는 미저장 편집을 잃을 수 있다. DB·tmp·모델 파일은 정리 대상이 아니다.
 
 프로젝트 경로는 저장된 로컬 `.3dm`을 기준으로 확인한다. `project_paths`와 `connection_paths`의 내부 `recovery=True`는 이름이 바뀌거나 삭제된 모델의 원래 절대경로로 보관 기록을 조회하는 읽기 전용 경로다. `create=True`와 함께 쓸 수 없으며 기존 경로·모델 확장자·저장소·링크 제한을 유지한다. 복구 조회는 기록의 연결·실행 identity를 확인한다. 이동한 프로젝트를 검색하거나 누락된 기록을 다시 만들지는 않는다.
 
-전용 CLI가 이 실행에만 주입하는 MCP 서버 키는 `rhino_session`이며 일반 Codex의 전역 `rhino` 등록과 구분한다. 이전에 실행된 프로세스의 식별 호환성은 유지한다.
-RhinoTerminal은 `codex.ps1 -RhinoTerminal`로 시작하며 새 대화·resume·exec에 실행별 `features.apps=false`, `features.plugins=false`를 전달한다. `mcp list`에 나타나지 않고 실행 중 추가되는 Apps와 플러그인 MCP의 등록 경로를 끈다. 일반 개인 스킬은 유지되며 플러그인 소속 스킬은 제외된다. 이 옵션은 별도 창의 전용 시작기나 일반 Codex에는 적용하지 않고, 전역·프로젝트 설정과 인증 파일도 수정하지 않는다.
-[수동 CLI 검사](tests/test_terminal_launch.ps1)는 RhinoTerminal과 외부 실행기의 CheckOnly 설정을 설치된 Codex CLI로 검사한다. Rhino 관측에 대역을 사용하고 적용된 Apps·플러그인 설정과 MCP 서버 목록을 확인한다. 실제 MCP 연결과 도구 호출 검증은 [실제 Rhino 통합 검수](../../tests/README.md#실제-rhino-통합-검수)에서 수행한다.
+전용 CLI(`codex.ps1`)가 이 실행에만 주입하는 MCP 서버 키는 `rhinobeyond`(`src/runtime/beyond/codex_host.py`)다. `RhinoAlmondBridge` attach를 하지 않으므로 자동 시작된 `AlmondRhino`의 커널 이벤트 `Local\Almond_Rhino_<PID>_<startTicks>`와 충돌하지 않는다.
+내장 패널은 일반 CLI 명령을 PowerShell에 입력한다. 전용 실행기(`codex.ps1`, `antigravity.ps1`)의 실행별 설정은 적용하지 않는다. 프로젝트에 연결할 때는 `connect_01-list_up` tool과 `connect_02-session` tool로 대상 문서를 확인한다.
+
+[수동 Codex CLI 검사](tests/test_terminal_launch.ps1)와 [수동 Antigravity CLI 검사](tests/test_antigravity_launch.ps1)는 Rhino 관측에 대역을 사용한다. CheckOnly는 설정 파일을 생성하지 않고 제안된 설정을 표시한다. CheckOnly와 시작 인자 검사는 실제 CLI 세션의 MCP 구성을 증명하지 않는다. Antigravity의 `mcp list`는 전역 등록을 조회하므로 현재/추가 작업공간·플러그인을 합친 결과를 대신하지 못한다. 실제 MCP 연결과 도구 호출 검증은 [실제 Rhino 통합 검수](../../tests/README.md#실제-rhino-통합-검수)에서 수행한다. 정상 종료를 놓친 Antigravity 임시 폴더는 은퇴 세션 정리에서 삭제하지 않는다. 추가 작업공간에 남은 파일의 소유를 확인할 수 없기 때문이다.
 
 ## 일상 환경과 업데이트
 
 일상 실행용 Python 환경은 `src/engine/.venv`에 둔다.
 루트 `.venv`가 있으면 저장소 셸·`uv run`의 별도 환경으로 유지보수 대상에 포함한다. 일반 유지보수는 두 환경의 사용 여부를 모두 확인한 뒤 lock 동기화·editable 메타데이터 재설치·검증을 수행한다. 없는 루트 환경은 만들지 않는다. `-VerifyOnly`는 실행 중인 환경에서도 lock 정합성·패키지 호환성·중복·Python 버전·editable 출처/메타데이터를 읽기 전용으로 검사한다. `-Development`는 일상 환경·루트 환경·연결 등록을 변경하지 않는다. 일반 실행에서 자동 동기화하지 않는다.
 
-일상 업데이트는 외부 연결과 작업 중인 Rhino를 정상 종료한 뒤 일상 폴더에서 `git pull --ff-only`를 실행하고 Rhino와 클라이언트를 새로 시작한다. 소스와 대응 RHP가 함께 반영된다. 최초 설치와 등록 확인은 [설치 절차](../../AGENTS.md#일상-실행과-최초-설치), 이전 등록·복구 기록의 이관은 [기존 설치 전환](beyond/SPEC.md#기존-설치-전환)을 따른다.
+일상 업데이트는 일상 폴더에서 `git pull --ff-only`로 소스와 대응 RHP를 함께 반영한다. 작업 중인 Rhino는 이미 로드한 assembly를 계속 사용한다. 갱신한 RHP는 반영 후 새로 시작한 Rhino에서 로드한다. Python 공통 도구가 바뀌면 관련 MCP 세션을 정상 종료하고 새로 시작한다. 최초 설치와 등록 확인은 [설치 절차](../../AGENTS.md#일상-실행과-최초-설치), 이전 등록·복구 기록의 이관은 [기존 설치 전환](beyond/SPEC.md#기존-설치-전환)을 따른다.
 
 의존성이 바뀐 업데이트는 pull 후 클라이언트를 시작하기 전에 `./src/mcp/rebuild_environment.ps1 -VerifyOnly`로 확인한다. 실패 시 해당 환경의 MCP 클라이언트·host/worker·관리형 Rhino 연결을 정상 종료한 뒤 같은 스크립트를 `-VerifyOnly` 없이 실행한다. 환경이 사용 중이면 변경 전에 경로·PID와 함께 중단한다.
 
@@ -78,7 +80,7 @@ RhinoTerminal은 `codex.ps1 -RhinoTerminal`로 시작하며 새 대화·resume·
 저장된 모델의 폴더에서 공유 DB와 임시자료를 찾는다. 연결마다 token·session·call과 프로세스 identity를 확인한다. Runtime은 `ALMOND_PROJECT_ROOT`를 설정하고 managed 도구는 프로젝트 상대경로를 적용한다.
 Plan별 .almond/produced/YYMMDD_name 폴더는 재사용하며 plan_09-rename_artifact_folder tool는 현재 참조도 갱신한다.
 공개 Python/C# 코드는 공식 RhinoCode를 통해 연결된 Rhino에서 실행한다. Python worker가 시작한 CLI와 Rhino 안에서 실행되는 코드를 구분한다. 호출 scratch는 `.almond/tmp/python/<token>/<operation>`이며 그 아래 `rc-<request_id 앞 12자리>`에 원본 소스·wrapper·journal·완료 receipt를 기록한다. 산출물은 선택한 Plan 폴더에 두고, 완료가 미확정인 실행 파일과 근거는 보존한다. 언어별 실행·cwd·대기 한도는 [RhinoCode 실행 계약](../mcp/script/SPEC.md)을 따른다.
-로컬 조회는 scratch 폴더를 만들지 않는다. Native 요청은 Bridge 소유권 검증에 필요한 폴더를 전송 직전에 생성하고 완료 확인 후 회수한다. 결과가 불명확한 파일 쓰기는 별도 소유 기록으로 다른 연결의 쓰기·폴더 이름 변경을 차단한다. Worker 재시작이나 Plan 완료로 이 기록을 지우지 않는다.
+로컬 조회는 scratch 폴더를 만들지 않는다. Native 요청은 Bridge 소유권 검증에 필요한 폴더를 전송 직전에 생성하고 완료 확인 후 회수한다. Native drain이 불명확한 파일 쓰기는 별도 소유 기록으로 다른 연결의 쓰기·폴더 이름 변경을 차단한다. 첫 응답 대기 초과로 진행 중인 RhinoCode 단독 실행(`native_uncertain=false`)은 해당 연결 자체와 배타적 폴더 이름 변경(`plan_09-rename_artifact_folder` tool·`workspace-rename.json` 복구)만 완료 전까지 차단하고, 다른 `.3dm` 세션의 일반 병렬 파일 쓰기·저장은 막지 않는다. Worker 재시작이나 Plan 완료로 이 기록을 지우지 않는다.
 
 공유 DB 파일명은 `.almond/scene.sqlite3`다. 기존 확장자 없는 `DB`의 checkpoint·close 뒤 이름을 바꾸며, 다른 worker가 사용 중이거나 두 이름·sidecar가 충돌하면 원본을 보존하고 이전을 중단한다.
 호출마다 DB 사본을 만들지 않는다. 종료된 `.sessions` 정리는 프로세스·잠금·native 완료를 기준으로 하며 Plan/Step 상태와 무관하다. 고정 공유 잠금 파일은 삭제하지 않는다.
