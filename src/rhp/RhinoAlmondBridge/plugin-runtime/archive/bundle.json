@@ -1581,7 +1581,7 @@
     },
     "/app.js": {
       "path": "ui/app.js",
-      "sha256": "f87376b0d316144765ca06844f195bdcedc00a30e51720b0a8f3be39642e1a45",
+      "sha256": "92140ad2993ef197d871e4d6b254b6d7cb5fbe26dcd2cd0cb623f7b334649a46",
       "mime": "text/javascript; charset=utf-8"
     },
     "/favicon.svg": {
@@ -1591,7 +1591,7 @@
     },
     "/index.html": {
       "path": "ui/index.html",
-      "sha256": "e50a77f560ebce6cbd80e49121a033ee9534f79e8ab9ae75ec97a836b046635c",
+      "sha256": "64d32341c313ad2107f4933ea9a6279be5775b780d184a36bdf8793e55c66cf2",
       "mime": "text/html; charset=utf-8"
     },
     "/karamba-help.js": {
@@ -1676,7 +1676,7 @@
     },
     "/": {
       "path": "ui/index.html",
-      "sha256": "e50a77f560ebce6cbd80e49121a033ee9534f79e8ab9ae75ec97a836b046635c",
+      "sha256": "64d32341c313ad2107f4933ea9a6279be5775b780d184a36bdf8793e55c66cf2",
       "mime": "text/html; charset=utf-8"
     },
     "/api/materials": {
@@ -1686,277 +1686,277 @@
     },
     "/api/catalogue": {
       "path": "api/catalogue.json",
-      "sha256": "840369976017547babf10203982d80d7814e22ce8ea41f1969660ca6455e0e46",
+      "sha256": "1e14a610f44c9b37a95ca2a204708fe84b4e245b9f79f10a8264307df54122ae",
       "mime": "application/json"
     },
     "/api/assets/gen-person-standing-1.json": {
       "path": "api/assets/gen-person-standing-1.json",
-      "sha256": "61ea17ac33bbcf0fd16626dcb01596b5cbf155ea204bf8acbee17e55a788d989",
+      "sha256": "7c194a6c2c6982ed948d697e4a165ac833a4be2e7f22cf8dc206f431fb78abd6",
       "mime": "application/json"
     },
     "/api/assets/gen-person-walking-1.json": {
       "path": "api/assets/gen-person-walking-1.json",
-      "sha256": "9fcac7033268ef82543ba6c45d2f4437eda8f808a352f6dcf57ce71e6aa2b1f0",
+      "sha256": "767ca0dd7d89fe2a1472a3bc7c9a16e5a2f9eebfe22390747989450cb1e4c3fa",
       "mime": "application/json"
     },
     "/api/assets/gen-person-sitting-1.json": {
       "path": "api/assets/gen-person-sitting-1.json",
-      "sha256": "27bdb869f7ee2494c3ba53f684c28780e1f0e0e34b6b4dbd867c8cc8d03a1b8a",
+      "sha256": "fbfc80870b444d70d831ba5ea6e20c1793b5ac4eb5ee49d0ead4e23f8b3190de",
       "mime": "application/json"
     },
     "/api/assets/gen-tree-deciduous-medium-1.json": {
       "path": "api/assets/gen-tree-deciduous-medium-1.json",
-      "sha256": "da5d7f767787951dc2754c1c85e8621b5d56652fefd24912becac2b55826b26b",
+      "sha256": "28d93cd9081456efc8fd775166dc90137e724379f0cb54975a2bb9a8c83ce424",
       "mime": "application/json"
     },
     "/api/assets/gen-tree-conifer-1.json": {
       "path": "api/assets/gen-tree-conifer-1.json",
-      "sha256": "bead3eb7f0db72c59c86caf0f2683afaf420da84638194fc12fd347dd9c91ac6",
+      "sha256": "a457bde3f887928458dc8d181256d3a3030da837eea64f40826874170c8eb3ec",
       "mime": "application/json"
     },
     "/api/assets/gen-car-sedan-1.json": {
       "path": "api/assets/gen-car-sedan-1.json",
-      "sha256": "4fd133d81a67523c577d3a0afdad324f2bbd18dbbd0c7097eef3365cceeb585c",
+      "sha256": "a987ac2283683af37713cf89de8175b9969d7fea7bf02285c2eedee267c700f5",
       "mime": "application/json"
     },
     "/api/assets/gen-bicycle-1.json": {
       "path": "api/assets/gen-bicycle-1.json",
-      "sha256": "d71f3b7d62f9c0c30581dc90107970ede9e408e9485b483bcc9606c77ed033f2",
+      "sha256": "fc98d0bd57dcdc1598ed009db112fd3129e3462c90cbfa2a463a4764aa4c007d",
       "mime": "application/json"
     },
     "/api/assets/gen-park-bench-1.json": {
       "path": "api/assets/gen-park-bench-1.json",
-      "sha256": "45a211b5f3e45b1f28c37b21c5b502e6f936a140592ac90b87b6fbbb1649f48a",
+      "sha256": "dc5dfa7c7200ef42b8aa01c84083a4ce5ac716525dc8a0b60b01802be2d8fbc0",
       "mime": "application/json"
     },
     "/api/assets/gen-street-lamp-1.json": {
       "path": "api/assets/gen-street-lamp-1.json",
-      "sha256": "730e88a837320aa2ae6396f2f4b4d4ce89a6694b988676c4e269d4460e954fe7",
+      "sha256": "2a9ac27d554f5fa23c435877bf1ce8d52059aa0b54782a2f7cc88dc8b11cf9cd",
       "mime": "application/json"
     },
     "/api/assets/gen-bollard-1.json": {
       "path": "api/assets/gen-bollard-1.json",
-      "sha256": "4d0a1dc75d4244a7ca11052bceacc0334b6f52ad36676ac86d34092ed0666ea0",
+      "sha256": "4265b90cd5104839f16c48082842d5f7eb6bd79368c025ae0196107bf865c58a",
       "mime": "application/json"
     },
     "/api/assets/gen-bike-rack-1.json": {
       "path": "api/assets/gen-bike-rack-1.json",
-      "sha256": "d08d0247d60b31f391c88b9ed848d8bf6514d63c0bfc64e94d0137666c9ae4b8",
+      "sha256": "e260f2c559c00409364a99495c257660a9ff140822c2db641f0618de2a6377cc",
       "mime": "application/json"
     },
     "/api/assets/gen-litter-bin-1.json": {
       "path": "api/assets/gen-litter-bin-1.json",
-      "sha256": "d3faf0a1c7f5f9bcae847aa44bff6ca3008f825cf92b52772626c58b7a6eb04c",
+      "sha256": "8311110fa5062fda49ea48822f10312d2675b1856130eb2828f934e1d30288e1",
       "mime": "application/json"
     },
     "/api/assets/gen-column-round-1.json": {
       "path": "api/assets/gen-column-round-1.json",
-      "sha256": "4d5bc86cdce075c72c8e35ec4a6effecdd2b585d7d473b2e8294cea7d0910983",
+      "sha256": "d8f457fa56c4c3a18e6f1097059709d68c341a7082a6afb92757b71e9c4d971a",
       "mime": "application/json"
     },
     "/api/assets/gen-column-square-1.json": {
       "path": "api/assets/gen-column-square-1.json",
-      "sha256": "cf7a4cf5b2b2b376ea81c29a4e6fc0e72930ae6dfe8b51616992a503e73d6c91",
+      "sha256": "95054a79617ad6ca145564d3f9cfee83d141b529cdcfe4ea8da1941a3220a344",
       "mime": "application/json"
     },
     "/api/assets/gen-balustrade-glass-1.json": {
       "path": "api/assets/gen-balustrade-glass-1.json",
-      "sha256": "2184ae308ea2fa892a1e3a41ab6730a58c064f22b80f3c7cb37b434e2972528f",
+      "sha256": "04397ec94294f332b8a8310f97af828253bbee1fd8aa12578d6af9039b399e66",
       "mime": "application/json"
     },
     "/api/assets/gen-toilet-1.json": {
       "path": "api/assets/gen-toilet-1.json",
-      "sha256": "7ea9d4064dc3afc57db964bd1dc800f10e175bae447fe66d858e1dae5d147a4b",
+      "sha256": "9979cbaea39687a83ec3123f5c4e59cec77c1a3e71da58aa768804c9db02e90a",
       "mime": "application/json"
     },
     "/api/assets/gen-washbasin-pedestal-1.json": {
       "path": "api/assets/gen-washbasin-pedestal-1.json",
-      "sha256": "d4d307dd2245abc438756da8fe359553022baf8299b71cf75a258272b5f3e50a",
+      "sha256": "61f69443490e1c9c78425b68e41ec7b5a019333aa9580b92c8adc71fd7a8a1be",
       "mime": "application/json"
     },
     "/api/assets/gen-bathtub-1.json": {
       "path": "api/assets/gen-bathtub-1.json",
-      "sha256": "d9648d7b2e62557a6c79808657b6ea3efc873e1eeb39471bbb1d02c93ec0aff9",
+      "sha256": "e9f2fbfb2019d238fcfb0c77a1223415ab0f9946c344f5296319f3543ec2e11d",
       "mime": "application/json"
     },
     "/api/assets/gen-shower-enclosure-1.json": {
       "path": "api/assets/gen-shower-enclosure-1.json",
-      "sha256": "312461adeae0df5a95aed1dc66da7fb7c1b7ee1057ce2a54ff8f6224efc7fb59",
+      "sha256": "0911020b722c8bc64894726da75f2482fda207af3668048bfe3e4f73fabb6f33",
       "mime": "application/json"
     },
     "/api/assets/gen-kitchen-range-1.json": {
       "path": "api/assets/gen-kitchen-range-1.json",
-      "sha256": "7f3a63982174cfe9e040513725a76f1b9bed958b75d07779b9219e9c814791e3",
+      "sha256": "5558223c3c9b94e73328fecd7764d85d5b106e8a29119b5b6d2f1099e990a2c9",
       "mime": "application/json"
     },
     "/api/assets/gen-refrigerator-1.json": {
       "path": "api/assets/gen-refrigerator-1.json",
-      "sha256": "9a07ac9b9e9a0a444e2db764982d96667a363e87b676b8ecd08504a1d0ca6da7",
+      "sha256": "7ff3d545606c7f188f321d8559bee4e4a87acb77ef5420ba5a46e6abc7ef4e8b",
       "mime": "application/json"
     },
     "/api/assets/gen-sofa-3-seat-1.json": {
       "path": "api/assets/gen-sofa-3-seat-1.json",
-      "sha256": "7cb7a116b50051d1c47db9b5f6c79ce03071a43ca44c75f5ba8241ecf567ed19",
+      "sha256": "1f77c10b26fe3f25ed3af7cb6cdff887733337a9f13caf3ba3083071d02d7e55",
       "mime": "application/json"
     },
     "/api/assets/gen-dining-table-rect-1.json": {
       "path": "api/assets/gen-dining-table-rect-1.json",
-      "sha256": "57e184d4d7a9d56e81c793afad82fb92ef528c5664d2d98ebc5c3331df698328",
+      "sha256": "00c5c5dc972485a3883884c73cb859a5071764a4feaa7a319de8c738aca67b8c",
       "mime": "application/json"
     },
     "/api/assets/gen-dining-chair-1.json": {
       "path": "api/assets/gen-dining-chair-1.json",
-      "sha256": "b49ab3827b8e1f7ccd9eb7eb9185b2322b8f76b3c430da8b129b874aabecaa6a",
+      "sha256": "0ef123e523bc7acb1c58ce75b6ee6b90fecfb39ce7d699aa589a06d2af066bf6",
       "mime": "application/json"
     },
     "/api/assets/gen-bed-double-1.json": {
       "path": "api/assets/gen-bed-double-1.json",
-      "sha256": "8d39b951de34d8e4d846d8ba73ada53e74db3004a8f242cadfe15bf4e283f3fb",
+      "sha256": "53b54f7633209649f91187f04e0a4d32ab4cf430557db6d0de5a79ee69469a94",
       "mime": "application/json"
     },
     "/api/assets/gen-desk-1.json": {
       "path": "api/assets/gen-desk-1.json",
-      "sha256": "ae9100bc097bea466141a257f5a9ef385c37eede52582cccdb6b5b3a87871459",
+      "sha256": "851e4a01a9d379fafb9f841d4536663fa0d73945037aeb634aaa2076cdfde389",
       "mime": "application/json"
     },
     "/api/assets/gen-office-chair-1.json": {
       "path": "api/assets/gen-office-chair-1.json",
-      "sha256": "ff68bdae1bba3f8cffce9f6f52d48883f53beca0d31b916128255472f52361bd",
+      "sha256": "b3cba302df3ef5a5cf75977e301edaf44b5e58aa2fe500e1caa2bacb984b02f9",
       "mime": "application/json"
     },
     "/api/assets/gen-stool-bent-birch-3leg-1.json": {
       "path": "api/assets/gen-stool-bent-birch-3leg-1.json",
-      "sha256": "9ddbd564232fe2975fcd183a34a9c4e71f34314feb6d47a645945e00bb79adcb",
+      "sha256": "e21749cab594d181fc63a6e3d9648e8496332893355ff4a8285f0b85c4fa2190",
       "mime": "application/json"
     },
     "/api/assets/gen-lounge-chair-bent-plywood-1.json": {
       "path": "api/assets/gen-lounge-chair-bent-plywood-1.json",
-      "sha256": "d7a26b6c1b6a2462401fef1c4dc39e38d6617574d6329d6b79a4295ce7e24353",
+      "sha256": "72f78b19b6c807d6c044c7e533dd0d99e94e7420c0336735253ab64a7d4794bd",
       "mime": "application/json"
     },
     "/api/assets/gen-tea-trolley-bent-birch-1.json": {
       "path": "api/assets/gen-tea-trolley-bent-birch-1.json",
-      "sha256": "3cca5e8c1efba466fa55a8c726c8ad8edad6c419e57cdb931ce794ef659b57a7",
+      "sha256": "2b42300f8152b8c2bfc6e636548377d7c500dac7a98575020d9650b298194123",
       "mime": "application/json"
     },
     "/api/assets/gen-dining-table-round-birch-1.json": {
       "path": "api/assets/gen-dining-table-round-birch-1.json",
-      "sha256": "b6f614db0fab6192f94fab7d0e6db736b27e3b56514302a39c4bcf3f6c295f8a",
+      "sha256": "31a771af774d5dc21c8c776021530da27285319b8494a3d021a0acbce6b2d2cd",
       "mime": "application/json"
     },
     "/api/assets/gen-armchair-bent-birch-webbed-1.json": {
       "path": "api/assets/gen-armchair-bent-birch-webbed-1.json",
-      "sha256": "75a598ab2118eb9cb220c2081236a377a6f4a5236774a17531eed48758eff41a",
+      "sha256": "aa2a9ceac535876a6f76e851da605df6b5e82257152fe4eb77e30f92fb526807",
       "mime": "application/json"
     },
     "/api/assets/gen-lounge-chair-molded-plywood-1.json": {
       "path": "api/assets/gen-lounge-chair-molded-plywood-1.json",
-      "sha256": "1aa17bed3bc6348d95a918e2bf7807ed7f2b11894bb79b0672c5cff53d2619a1",
+      "sha256": "3ac88999b9957aa7741dc2d512f7379fbced6684d88b01e3f30a98ee5c0cbb74",
       "mime": "application/json"
     },
     "/api/assets/gen-side-chair-shell-wire-base-1.json": {
       "path": "api/assets/gen-side-chair-shell-wire-base-1.json",
-      "sha256": "f629879ef34babff4b86dd8af36458b64edebfe66879da75cab545c2e5753a0c",
+      "sha256": "c35c10c3045e57ba4e8d8d616ab6aad926d5dd8373ec62000f48dfc820a9468b",
       "mime": "application/json"
     },
     "/api/assets/gen-lounge-chair-leather-plywood-1.json": {
       "path": "api/assets/gen-lounge-chair-leather-plywood-1.json",
-      "sha256": "ff470da898436a2d2946d12b1f06acb3613cc02c1dddf1b2e6b68e30a7861d68",
+      "sha256": "a24c54959cf6c0e7f0263ecedf28d2a3854d9b142ed4af870f02eeee1de88af5",
       "mime": "application/json"
     },
     "/api/assets/gen-ottoman-leather-plywood-1.json": {
       "path": "api/assets/gen-ottoman-leather-plywood-1.json",
-      "sha256": "2784ac533444a3b10891957f8dffb25f4330a1f90de216cc40630401402276c0",
+      "sha256": "c04974b89981cffdf8017ba5685831f34b6022dc2163c535059e36661c9549d8",
       "mime": "application/json"
     },
     "/api/assets/gen-coffee-table-freeform-glass-1.json": {
       "path": "api/assets/gen-coffee-table-freeform-glass-1.json",
-      "sha256": "fea51631c0f81edc56d47c555777270072749e0cb5f4661d381a54f934fed4fb",
+      "sha256": "975390a80ce6bf1efb0316200693fe74a03ee09c9e0339f85041eafd77150d3d",
       "mime": "application/json"
     },
     "/api/assets/gen-bench-slatted-platform-1.json": {
       "path": "api/assets/gen-bench-slatted-platform-1.json",
-      "sha256": "34a268effa6e24be1c5f1279cdcb840f44c7806000cb0cb26d0597d2cd96e28f",
+      "sha256": "d8ab8392deeebf07a038c85c94ba6e2aff912437789db5ff66195fae1e69cecb",
       "mime": "application/json"
     },
     "/api/assets/gen-pendant-lamp-sphere-1.json": {
       "path": "api/assets/gen-pendant-lamp-sphere-1.json",
-      "sha256": "0cfd91127a94ecbb0464bdcb23749e105b2fd8f328331f42216d6740d1095d2d",
+      "sha256": "849b6e2dd41eb15cab4541ba37aac4e9d84d7bfd7402056b3b0972eca6b2eba1",
       "mime": "application/json"
     },
     "/api/assets/gen-task-chair-mesh-ergonomic-1.json": {
       "path": "api/assets/gen-task-chair-mesh-ergonomic-1.json",
-      "sha256": "8695ac836cebbdda7506c6ef20d986a60e9364289b92921b273e125b03668613",
+      "sha256": "0754d3c59c840bd2112835eb50b81b3571e0633b857c43438a4187e842a17984",
       "mime": "application/json"
     },
     "/api/assets/gen-armchair-cantilever-bentwood-1.json": {
       "path": "api/assets/gen-armchair-cantilever-bentwood-1.json",
-      "sha256": "801fdd2c4c64130df753c1404c5b7a285dfc3794c71d8db9f4e59a4dfcefaa22",
+      "sha256": "5f6a7c55fff536ea2965492146ff6700d880adacb0dddaf96a74ff2b6f8e4e56",
       "mime": "application/json"
     },
     "/api/assets/gen-sofa-2-seat-loose-cover-1.json": {
       "path": "api/assets/gen-sofa-2-seat-loose-cover-1.json",
-      "sha256": "efc281abdc6600a7c9eb088120dd10e0ffe6c0d9c820de6e5b3d5e06e8fdd2e1",
+      "sha256": "33dba6939baebfda9acbd58e2454d26d9e710c1e2fcd5aa036bb328e3094d736",
       "mime": "application/json"
     },
     "/api/assets/gen-shelving-cube-2x4-1.json": {
       "path": "api/assets/gen-shelving-cube-2x4-1.json",
-      "sha256": "29936531d63726592303ffc1c48838ea448524da9a80ca7b0ea740ebfa2dd240",
+      "sha256": "9b7afc1a7cb06017549a92221b4d444e35eaadb4e1f143c3cd8a13cc610e2ede",
       "mime": "application/json"
     },
     "/api/assets/gen-shelving-modular-track-1.json": {
       "path": "api/assets/gen-shelving-modular-track-1.json",
-      "sha256": "b89ab09bd12dc77a2ec4343d3720f7eef1edf1d3438bae20a8c8449bf1438cdc",
+      "sha256": "7741d45e708c61ce184f08342fb68921f1885079ef8eb382ca65f37550ec3c3b",
       "mime": "application/json"
     },
     "/api/assets/gen-floor-lamp-arc-1.json": {
       "path": "api/assets/gen-floor-lamp-arc-1.json",
-      "sha256": "f76c12ed76ff48b60dffe7d9101b69fbfbd5622d417eff6c8db44503db14abf8",
+      "sha256": "9a281c22f3ac73e1e9bbc08363494e93aa170720595bb118d9b596eb68ce359b",
       "mime": "application/json"
     },
     "/api/assets/gen-task-lamp-balanced-arm-1.json": {
       "path": "api/assets/gen-task-lamp-balanced-arm-1.json",
-      "sha256": "28f15aa06c38ea2eafef7735806a25c0acd7b143ebf455392ea049679d4526fe",
+      "sha256": "59bf53619993074f0d79ab2c539f264b35bf1f392f1a1b9cb3cac60e46653ad1",
       "mime": "application/json"
     },
     "/api/assets/gen-side-table-wire-1.json": {
       "path": "api/assets/gen-side-table-wire-1.json",
-      "sha256": "717dee8a57efa45fa6d9ed879056016888face7cbeaf79dabc83bc3d16be2842",
+      "sha256": "42b59b4c558ceb55e45d2a753dfb831a67b1bf23429a9ff98eb99efdb76db22d",
       "mime": "application/json"
     },
     "/api/assets/gen-weathered-boulder-1.json": {
       "path": "api/assets/gen-weathered-boulder-1.json",
-      "sha256": "5108eb401817c73e3cb6cace610ab299ddf8d87c469141c8fcbf9f2e90e00218",
+      "sha256": "107a08924c4aa24ed372cea452190774b0387a8cdc7a312a272c79561431d227",
       "mime": "application/json"
     },
     "/api/assets/gen-driftwood-1.json": {
       "path": "api/assets/gen-driftwood-1.json",
-      "sha256": "b4f53b5ef37599aa6cb8f16931880c0fcc42bf3d560d1ce952734d43cc9b2d4c",
+      "sha256": "9822a3a33ba9f42623309ae8084f7f63eeeabdccdc1597c5013448cce80ff66d",
       "mime": "application/json"
     },
     "/api/assets/gen-folded-throw-1.json": {
       "path": "api/assets/gen-folded-throw-1.json",
-      "sha256": "ef9278b15b45a21807c7db3861e8815cf20227e1e273826e25a6f51332a8f5dc",
+      "sha256": "f1c57fd37422bd634922abf0c4d232992373d35b44d914c05213fa60b96a5144",
       "mime": "application/json"
     },
     "/api/assets/context-workstation-computer-f453f88a.json": {
       "path": "api/assets/context-workstation-computer-f453f88a.json",
-      "sha256": "a51fef20383c34ddcb6db244a0d30b5b1b4e4d0fdc2f52f059c4213ecf37bd4e",
+      "sha256": "c491a13c245f2c31dd5b2390db8e396a1fffdee026682ef1c376fc2911d1202c",
       "mime": "application/json"
     },
     "/api/assets/context-tree-chinese-elm-a708cff4.json": {
       "path": "api/assets/context-tree-chinese-elm-a708cff4.json",
-      "sha256": "7a59f7ec2f8fe710876a1740e47bd34d905db7add73e201c865725f0c0d69815",
+      "sha256": "123af500b39e090d17d71d71b16b3df9f2128267199933bdf728243b8f954e27",
       "mime": "application/json"
     },
     "/api/assets/context-vehicle-compact-dc11548f.json": {
       "path": "api/assets/context-vehicle-compact-dc11548f.json",
-      "sha256": "ee2a559584872c5e5ea72789c9db233dfa718ddd5e1b3ed48bcf56339023a7a0",
+      "sha256": "3a6f1ef9133d3c2aeeb38d55c879009080b50cd19e4590f87913128549f92eaa",
       "mime": "application/json"
     },
     "/api/assets/context-planter-1b011d3a.json": {
       "path": "api/assets/context-planter-1b011d3a.json",
-      "sha256": "142d30936887a8b2aa47ab4b1a38219047c775547a6240c47455a807a6cbc799",
+      "sha256": "e9e89190b8e63ca684e949712c60e9048d972bfff1822981ec3de382ed332937",
       "mime": "application/json"
     },
     "/api/assets/diagram-person-standing-1.json": {

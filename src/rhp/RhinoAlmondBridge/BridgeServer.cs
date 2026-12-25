@@ -106,9 +106,6 @@ namespace RhinoAlmondBridge
                     case "capture_rhino_inspection":
                         return InspectionCapture.Handle(doc, jobj).ToString(Formatting.None);
 
-                    case "edit_planar_face":
-                        return PlanarFaceEditing.Handle(doc, jobj).ToString(Formatting.None);
-
                     case "edit_planar_faces":
                         return PlanarFaceEditing.HandleBatch(doc, jobj).ToString(Formatting.None);
 

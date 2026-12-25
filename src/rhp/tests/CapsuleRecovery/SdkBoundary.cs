@@ -8,34 +8,67 @@ namespace Rhino
         public UnitSystem ModelUnitSystem => UnitSystem.Millimeters;
         public Objects Objects { get; } = new();
         public Views Views { get; } = new();
-        public bool AllowUndo = true, UndoSucceeds = true;
-        public int Begins, Undos;
+        public bool UndoSucceeds { get; init; }
         public bool UndoRecordingIsActive { get; private set; }
         public bool UndoActive => false;
         public bool RedoActive => false;
         public uint CurrentUndoRecordSerialNumber { get; private set; }
         public uint NextUndoRecordSerialNumber { get; private set; } = 1;
         int initialCount;
+
         public uint BeginUndoRecord(string name)
         {
-            Begins++; if (!AllowUndo) return 0;
-            initialCount = Objects.Count; UndoRecordingIsActive = true;
+            initialCount = Objects.Count;
+            UndoRecordingIsActive = true;
             return CurrentUndoRecordSerialNumber = NextUndoRecordSerialNumber++;
         }
+
         public bool EndUndoRecord(uint serial)
         {
+            if (!UndoRecordingIsActive || serial != CurrentUndoRecordSerialNumber)
+            {
+                return false;
+            }
+
             UndoRecordingIsActive = false;
-            if (Objects.Count == initialCount) Commands.Command.Purge(serial);
+            if (Objects.Count == initialCount)
+            {
+                Commands.Command.Purge(serial);
+            }
+
             return true;
         }
-        public bool Undo() { Undos++; if (!UndoSucceeds) return false; Objects.RemoveRange(initialCount, Objects.Count - initialCount); return true; }
+
+        public bool Undo()
+        {
+            if (!UndoSucceeds)
+            {
+                return false;
+            }
+
+            Objects.RemoveRange(initialCount, Objects.Count - initialCount);
+            return true;
+        }
+
         public void ClearRedoRecords() { }
     }
     public sealed class Objects : List<Guid>
     {
-        public int FailOnAdd = -1, Attempts;
+        public int FailOnAdd { get; set; } = -1;
+        int attempts;
+
         public RhinoObject FindId(Guid id) => null;
-        Guid AddGeometry() { if (++Attempts == FailOnAdd) return Guid.Empty; var id = Guid.NewGuid(); Add(id); return id; }
+        Guid AddGeometry()
+        {
+            if (++attempts == FailOnAdd)
+            {
+                return Guid.Empty;
+            }
+
+            var id = Guid.NewGuid();
+            Add(id);
+            return id;
+        }
         public Guid AddCurve(Geometry.Curve value) => AddGeometry();
         public Guid AddMesh(Geometry.Mesh value) => AddGeometry();
         public Guid AddBrep(Geometry.Brep value) => AddGeometry();
@@ -98,8 +131,11 @@ namespace Grasshopper.Kernel
     public sealed class GH_DocumentIO { public static GH_Document Next; public bool Open(string path) => true; public GH_Document Document => Next; }
     public sealed class GH_Document : IDisposable
     {
-        public List<IGH_DocumentObject> Objects = new(); public bool Enabled;
-        public Action OnSolve; public void RequestAbortSolution() { } public void NewSolution(bool recompute, GH_SolutionMode mode) => OnSolve?.Invoke(); public void Dispose() { }
+        public List<IGH_DocumentObject> Objects = new();
+        public bool Enabled;
+        public void RequestAbortSolution() { }
+        public void NewSolution(bool recompute, GH_SolutionMode mode) { }
+        public void Dispose() { }
     }
     public static class GH_Convert
     {

@@ -90,8 +90,13 @@ namespace RhinoAlmondBridge
                         !(snapshot["files"] is JObject liveFiles)) throw new InvalidDataException("Invalid installed library snapshot.");
                     foreach (var property in liveFiles.Properties())
                     {
-                        if (!property.Name.StartsWith("/files/", StringComparison.Ordinal) || property.Name.Contains("..") || !(property.Value is JObject file))
+                        // File stems can contain consecutive periods. Reject parent segments.
+                        if (!property.Name.StartsWith("/files/", StringComparison.Ordinal) ||
+                            Uri.UnescapeDataString(property.Name).Split('/', '\\').Contains("..") ||
+                            !(property.Value is JObject file))
+                        {
                             throw new InvalidDataException("Invalid installed library route.");
+                        }
                         ValidateInstalledFile(file);
                         files.Add(property.Name, (JObject)file.DeepClone());
                     }
@@ -108,7 +113,7 @@ namespace RhinoAlmondBridge
                         ["assets"] = merged.Length, ["models"] = merged.Count(a => (string)a["kind"] == "model"),
                         ["elements"] = merged.Count(a => (string)a["kind"] == "element"),
                         ["drawing_packages"] = merged.Count(a => a["drawing"] is JObject),
-                        ["views"] = merged.Sum(a => (a["drawing"]?["views"] as JArray)?.Count ?? 0)
+                        ["views"] = merged.Sum(a => ((a["drawing"] as JObject)?["views"] as JArray)?.Count ?? 0)
                     };
                     catalogue["library_status"] = new JObject { ["status"] = "ready", ["scope"] = "release_and_installed" };
                 }

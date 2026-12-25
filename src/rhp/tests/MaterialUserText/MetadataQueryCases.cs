@@ -1,0 +1,95 @@
+using Newtonsoft.Json.Linq;
+using Rhino.DocObjects;
+using Rhino.FileIO;
+using Rhino.Geometry;
+using RhinoAlmondBridge;
+
+internal static class MetadataQueryCases
+{
+    internal static void Run(string path)
+    {
+        const string key = "construction_reference";
+        string[] states = [null, "", " ", "A-12"];
+        var ids = new List<Guid>();
+        using (var file = new File3dm())
+        {
+            int layer = file.AllLayers.AddLayer("Walls", System.Drawing.Color.Gray);
+            foreach (string value in states)
+            {
+                using var attributes = new ObjectAttributes { LayerIndex = layer };
+                if (value != null)
+                {
+                    AttributeUserText.Write(attributes, new Dictionary<string, string> { [key] = value });
+                }
+                if (value == " " || value == "A-12")
+                {
+                    attributes.SetUserString("construction_detail", "wall");
+                }
+                using var wall = new LineCurve(new Point3d(ids.Count, 0, 0), new Point3d(ids.Count, 1, 0));
+                ids.Add(file.Objects.Add(wall, attributes));
+            }
+            if (ids.Contains(Guid.Empty) || !file.Write(path, 8))
+            {
+                throw new InvalidOperationException("Could not write metadata fixture.");
+            }
+        }
+
+        using var reopened = File3dm.Read(path);
+        var walls = new List<(Guid Id, RhinoObject Native)>();
+        foreach (var item in reopened.Objects)
+        {
+            var wall = new RhinoObject(item.Attributes, item.Geometry);
+            string value = states[ids.IndexOf(item.Id)];
+            if (value == null)
+            {
+                // Neither a lowercase key nor a key on geometry is an attribute Floor.
+                MetadataSdkBoundary.DictionaryOf(wall.Attributes).Set("floor", "legacy");
+                MetadataSdkBoundary.DictionaryOf(wall.Geometry).Set("Floor", "geometry");
+            }
+            else
+            {
+                var attributes = MetadataSdkBoundary.DictionaryOf(wall.Attributes);
+                attributes.Set("Floor", value);
+                attributes.Set("storey", 2);
+            }
+            if (value == " " || value == "A-12")
+            {
+                MetadataSdkBoundary.DictionaryOf(wall.Geometry).Set("Marker", true);
+            }
+            walls.Add((item.Id, wall));
+        }
+        CheckText("""[{"key":"construction_reference","any_of":[""]}]""", ids[1]);
+        CheckText("""[{"key":"construction_reference","any_of":[" "]}]""", ids[2]);
+        CheckText("""{"include":[{"key":"construction_reference","any_of":["A-12"]}]}""", ids[3]);
+        CheckText("""{"exclude":[{"key":"construction_reference"}]}""", ids[0]);
+        CheckText("""{"include":[{"key":"construction_reference"}]}""", ids[1], ids[2], ids[3]);
+        CheckText("""{"include":[{"key":"construction_reference"},{"key":"construction_detail"}],"include_mode":"all"}""", ids[2], ids[3]);
+        CheckText("""{"include":[{"key":"construction_reference"},{"key":"unknown"}],"include_mode":"any"}""", ids[1], ids[2], ids[3]);
+        CheckText("""{"exclude":[{"key":"construction_reference"},{"key":"construction_detail"}],"exclude_mode":"all"}""", ids[0], ids[1]);
+        CheckText("""{"exclude":[{"key":"construction_reference"},{"key":"construction_detail"}],"exclude_mode":"any"}""", ids[0]);
+
+        CheckDictionary("""[{"source":"attributes","key":"Floor","any_of":[""]}]""", ids[1]);
+        CheckDictionary("""[{"source":"attributes","key":"Floor","any_of":[" "]}]""", ids[2]);
+        CheckDictionary("""[{"source":"attributes","key":"Floor","any_of":["A-12"]}]""", ids[3]);
+        CheckDictionary("""{"exclude":[{"source":"attributes","key":"Floor"}]}""", ids[0]);
+        CheckDictionary("""{"include":[{"source":"geometry","key":"Floor"}]}""", ids[0]);
+        CheckDictionary("""[{"source":"attributes","key":"floor","any_of":["legacy"]}]""", ids[0]);
+        CheckDictionary("""{"include":[{"source":"attributes","key":"storey","any_of":[2]}]}""", ids[1], ids[2], ids[3]);
+        CheckDictionary("""[{"source":"attributes","key":"storey","any_of":["2"]}]""");
+        CheckDictionary("""{"include":[{"source":"attributes","key":"Floor"},{"source":"geometry","key":"Marker"}],"include_mode":"all"}""", ids[2], ids[3]);
+        CheckDictionary("""{"exclude":[{"source":"attributes","key":"Floor"},{"source":"geometry","key":"Floor"}],"exclude_mode":"any"}""");
+
+        void CheckDictionary(string json, params Guid[] expected) => Check(null, JToken.Parse(json), expected);
+        void CheckText(string json, params Guid[] expected) => Check(JToken.Parse(json), null, expected);
+
+        void Check(JToken text, JToken dictionary, Guid[] expected)
+        {
+            var actual = walls.Where(wall => ObjectObservation.MatchesObjectMetadata(
+                wall.Native, text, dictionary)).Select(wall => wall.Id);
+            if (!actual.ToHashSet().SetEquals(expected))
+            {
+                throw new InvalidOperationException("Unexpected metadata matches for " + (text ?? dictionary));
+            }
+        }
+    }
+}
