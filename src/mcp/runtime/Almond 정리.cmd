@@ -1,5 +1,5 @@
 @echo off
 chcp 65001 >nul
-title Almond 정리
-"%~dp0..\..\engine\.venv\Scripts\python.exe" -B -X utf8 "%~dp0purge.py"
-pause
+rem Compatibility entry point for the original documented start button.
+call "%~dp0..\..\runtime\Almond 정리.cmd" %*
+exit /b %errorlevel%
