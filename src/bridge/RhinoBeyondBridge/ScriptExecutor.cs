@@ -1,0 +1,311 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Text;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using Rhino;
+using Rhino.Commands;
+using Rhino.DocObjects;
+using Rhino.Geometry;
+
+namespace RhinoBeyondBridge
+{
+    /// <summary>
+    /// Compiles and executes C# RhinoCommon scripts at runtime using Roslyn.
+    /// Owns an Undo record and rolls back retained records on failure.
+    /// </summary>
+    public partial class ScriptExecutor
+    {
+        /// <summary>
+        /// Compiles the provided C# source code using Roslyn, executes it within Rhino,
+        /// and returns the result including any created GUIDs or error traces.
+        /// </summary>
+        /// <param name="csharpCode">
+        /// A complete C# script with a public static Run(RhinoDoc doc) method, e.g.:
+        ///   public static List&lt;Guid&gt; Run(RhinoDoc doc)
+        /// List&lt;Guid&gt; retains automatic dimensions; void returns no data.
+        /// Other JSON-compatible return values are exposed as result.
+        /// </param>
+        public ScriptResult Execute(string csharpCode)
+        {
+            return Execute(csharpCode, RhinoDoc.ActiveDoc);
+        }
+
+        // Keep one document throughout execution; also allows native headless tests.
+        internal ScriptResult Execute(string csharpCode, RhinoDoc doc)
+        {
+            var result = new ScriptResult { Status = "success" };
+
+            if (doc == null)
+            {
+                result.Status = "error";
+                result.Message = "No active Rhino document.";
+                return result;
+            }
+
+            // Validate before creating layers or touching the Undo/Redo history.
+            Assembly assembly;
+            try
+            {
+                assembly = CompileScript(WrapScript(csharpCode));
+            }
+            catch (Exception ex)
+            {
+                result.Status = "compile_error";
+                result.Message = ex.Message;
+                result.ErrorTrace = ex.ToString();
+                return result;
+            }
+
+            MethodInfo runMethod;
+            try
+            {
+                var entryType = assembly.GetTypes()
+                    .FirstOrDefault(t => t.GetMethod("Run", BindingFlags.Public | BindingFlags.Static) != null);
+
+                if (entryType == null)
+                {
+                    result.Status = "error";
+                    result.Message = "Script must contain a class with a public static Run(RhinoDoc doc) method.";
+                    return result;
+                }
+
+                runMethod = entryType.GetMethod("Run", BindingFlags.Public | BindingFlags.Static);
+            }
+            catch (Exception ex)
+            {
+                SetRuntimeError(result, ex);
+                return result;
+            }
+
+            return ExecuteAction(doc, () => runMethod.Invoke(null, new object[] { doc }));
+        }
+
+        // Fixed native mutations share exactly the script executor's Undo recovery.
+        internal ScriptResult ExecuteAction(RhinoDoc doc, Func<object> action)
+        {
+            var result = new ScriptResult { Status = "success" };
+            if (doc == null)
+            {
+                result.Status = "error";
+                result.Message = "No active Rhino document.";
+                return result;
+            }
+            uint undoSn = doc.BeginUndoRecord("RhinoBeyond model update");
+            if (undoSn == 0)
+            {
+                result.Status = "error";
+                result.Message = "Cannot start an Undo record. Finish the active command or Undo/Redo operation and ensure Undo recording is enabled before retrying.";
+                return result;
+            }
+
+            try
+            {
+                object invokeResult = action();
+                if (!OwnsUndoRecord(doc, undoSn))
+                    throw new InvalidOperationException("The script changed its Undo record; result processing was skipped to protect other work.");
+
+                // Collect GUIDs
+                if (invokeResult is List<Guid> guids)
+                {
+                    result.Guids = guids.Select(g => g.ToString()).ToList();
+
+                    if (guids.Count > 0)
+                        AddScaleDimensions(doc, guids);
+                }
+                else if (invokeResult != null)
+                {
+                    // Detach data while still in our Undo scope. Observation failure
+                    // does not turn an already executed script into a failed mutation.
+                    CaptureResult(result, invokeResult);
+                }
+            }
+            catch (TargetInvocationException ex)
+            {
+                // The actual exception is in InnerException
+                SetRuntimeError(result, ex.InnerException ?? ex);
+            }
+            catch (Exception ex)
+            {
+                SetRuntimeError(result, ex);
+            }
+
+            try
+            {
+                FinishUndoRecord(doc, undoSn, result.Status != "success");
+            }
+            catch (Exception ex)
+            {
+                ReportUndoError(result, ex);
+            }
+            finally
+            {
+                // Never close a record opened by the script or another caller.
+                try
+                {
+                    if (OwnsUndoRecord(doc, undoSn) && !doc.EndUndoRecord(undoSn))
+                        throw new InvalidOperationException("Could not close the script's Undo record.");
+                }
+                catch (Exception ex)
+                {
+                    ReportUndoError(result, ex);
+                }
+            }
+
+            // A display failure must not roll back an already completed script.
+            try
+            {
+                doc.Views.Redraw();
+            }
+            catch (Exception ex)
+            {
+                RhinoApp.WriteLine($"RhinoBeyondBridge: Redraw error: {ex.Message}");
+            }
+
+            return result;
+        }
+
+        private static bool OwnsUndoRecord(RhinoDoc doc, uint undoSn) => RhinoBeyond.Engine.NativeUndoRecord.Owns(doc, undoSn);
+
+        private static void FinishUndoRecord(RhinoDoc doc, uint undoSn, bool rollback) => RhinoBeyond.Engine.NativeUndoRecord.Finish(doc, undoSn, rollback);
+
+        private static void ReportUndoError(ScriptResult result, Exception ex)
+        {
+            result.Result = null;
+            result.ResultError = null;
+            if (result.Status == "success")
+            {
+                SetRuntimeError(result, ex);
+                return;
+            }
+
+            result.Message += " Undo recovery: " + ex.Message;
+            result.ErrorTrace += "\nUndo recovery: " + ex;
+        }
+
+        /// <summary>
+        /// Wraps raw C# code in necessary using statements if they're not already present.
+        /// </summary>
+        private string WrapScript(string code)
+        {
+            // If the code already has 'using' statements, assume it's complete
+            if (code.TrimStart().StartsWith("using "))
+                return code;
+
+            return $@"
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Rhino;
+using Rhino.Geometry;
+using Rhino.DocObjects;
+using Rhino.Input;
+using Rhino.Commands;
+
+{code}
+";
+        }
+
+        /// <summary>
+        /// Compiles a C# source string into an in-memory assembly using Roslyn.
+        /// References RhinoCommon and standard .NET assemblies.
+        /// </summary>
+        private Assembly CompileScript(string source)
+        {
+            var syntaxTree = CSharpSyntaxTree.ParseText(source);
+
+            // Gather references: mscorlib, System, System.Core, RhinoCommon, etc.
+            var references = new List<MetadataReference>();
+
+            // Add core .NET references
+            var trustedAssemblies = AppDomain.CurrentDomain.GetAssemblies()
+                .Where(a => !a.IsDynamic && !string.IsNullOrEmpty(a.Location))
+                .Select(a => a.Location)
+                .Distinct();
+
+            foreach (var loc in trustedAssemblies)
+            {
+                try
+                {
+                    references.Add(MetadataReference.CreateFromFile(loc));
+                }
+                catch { /* Skip assemblies that can't be referenced */ }
+            }
+
+            var compilation = CSharpCompilation.Create(
+                assemblyName: $"MCPScript_{Guid.NewGuid():N}",
+                syntaxTrees: new[] { syntaxTree },
+                references: references,
+                options: new CSharpCompilationOptions(
+                    OutputKind.DynamicallyLinkedLibrary,
+                    optimizationLevel: OptimizationLevel.Release
+                )
+            );
+
+            using (var ms = new MemoryStream())
+            {
+                var emitResult = compilation.Emit(ms);
+
+                if (!emitResult.Success)
+                {
+                    var errors = emitResult.Diagnostics
+                        .Where(d => d.Severity == DiagnosticSeverity.Error)
+                        .Select(d => d.ToString())
+                        .ToList();
+
+                    throw new InvalidOperationException(
+                        $"C# compilation failed with {errors.Count} error(s):\n" +
+                        string.Join("\n", errors));
+                }
+
+                ms.Seek(0, SeekOrigin.Begin);
+                return Assembly.Load(ms.ToArray());
+            }
+        }
+
+        /// <summary>
+        /// Adds an aligned dimension line spanning the bounding box of created geometry.
+        /// </summary>
+        private void AddScaleDimensions(RhinoDoc doc, List<Guid> guids)
+        {
+            var bbox = BoundingBox.Empty;
+
+            foreach (var guid in guids)
+            {
+                var obj = doc.Objects.FindId(guid);
+                if (obj?.Geometry != null)
+                    bbox.Union(obj.Geometry.GetBoundingBox(true));
+            }
+
+            if (!bbox.IsValid) return;
+
+            try
+            {
+                var pt0 = bbox.Min;
+                var pt1 = new Point3d(bbox.Max.X, bbox.Min.Y, bbox.Min.Z);
+                var plane = Plane.WorldXY;
+                plane.Origin = pt0;
+
+                var dim = LinearDimension.Create(
+                    AnnotationType.Aligned,
+                    doc.DimStyles.Current,
+                    plane, plane.XAxis, pt0, pt1, pt0, 0
+                );
+
+                if (dim != null)
+                    doc.Objects.AddLinearDimension(dim);
+            }
+            catch (Exception ex)
+            {
+                RhinoApp.WriteLine($"RhinoBeyondBridge: Dimension error: {ex.Message}");
+            }
+        }
+    }
+
+}

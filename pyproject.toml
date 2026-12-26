@@ -1,7 +1,7 @@
 [project]
-name = "almond-mcp"
-version = "0.7.0rc2"
-description = "Almond - MCP server for Rhino 8 with a semantic scene layer: curated furniture/drawing/diagram libraries, audited Karamba capsules, structured retrieval (SQLite FTS5 + R-tree scene ledger), and a TCP bridge into Rhino (RhinoAlmondBridge, port 5000)"
+name = "rhinobeyond"
+dynamic = ["version"]
+description = "RhinoBeyond - MCP server for Rhino 8 with a semantic scene layer: curated furniture/drawing/diagram libraries, audited Karamba capsules, structured retrieval (SQLite FTS5 + R-tree scene ledger), and isolated document-bound Rhino sessions"
 readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT"
@@ -16,85 +16,119 @@ classifiers = [
 ]
 dependencies = [
     "fastmcp>=3.0.2",
-    "lxml>=6.0.2",
     "mcp>=1.26.0",
+    "jsonschema>=4.18",
     "pydantic>=2.12.5",
     "numpy>=2.0,<3",
     "shapely>=2.1,<3",
     "ezdxf>=1.4,<2",
     "pillow>=11,<13",
+    "pypdfium2>=4.30,<6",
     "contourpy>=1.3,<2",
 ]
 
 [project.scripts]
-almond-mcp = "almond_mcp.cli:main"
+rhinobeyond = "rhinobeyond.cli:main"
 
 [dependency-groups]
+local = [
+    "fastmcp==4.1.0",
+    "mcp==2.3.0",
+    "mcp-types==2.3.0",
+]
 dev = [
     "pytest>=8.0",
 ]
+
+[tool.uv]
+default-groups = ["local", "dev"]
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
-[tool.hatch.build.targets.wheel]
-packages = ["almond_mcp"]
+[tool.hatch.version]
+path = "src/mcp/__init__.py"
 
-# Manifests and audited JSON ship inside the wheel as almond_mcp/data/ so a
-# fresh install can scaffold the user data directory. Only the original,
-# generated CC BY 4.0 model pack is included. Downloaded 3D Warehouse models
-# are NEVER included; see THIRD-PARTY-NOTICES.md and docs/licensing-audit.md.
+[tool.hatch.build.targets.wheel]
+include = [
+    "src/mcp/*.py", "src/mcp/QUERY_OUTPUT.md",
+    "src/mcp/metadata_library.json", "src/mcp/public_contract_data.json",
+    "src/mcp/*/**",
+]
+sources = {"src/mcp" = "rhinobeyond"}
+# Keep the public import name while the checkout source lives directly in src/mcp.
+dev-mode-dirs = ["src/mcp"]
+exclude = [
+    "src/mcp/drawing/patterns/*.pat",
+    "src/mcp/runtime", "src/mcp/tests", "src/mcp/release_validation",
+    "src/mcp/*.ps1", "src/mcp/pytest.ini", "src/mcp/SPEC.md",
+    "src/mcp/rhinobeyond.py", "src/mcp/rhino_bridge.py",
+    "src/mcp/**/tests", "src/mcp/**/data", "src/mcp/**/bin", "src/mcp/**/obj",
+    "src/mcp/**/build", "src/mcp/**/dist", "src/mcp/**/policy-validation",
+    "src/mcp/**/PlanSection/TEST.3dm", "src/mcp/grasshopper/authoring",
+]
+
+# Manifests and audited JSON ship inside the wheel as rhinobeyond/data/ so a
+# fresh install can scaffold the user data directory. Only the original generated
+# model pack is included; downloaded community models remain user-local.
 [tool.hatch.build.targets.wheel.force-include]
-"DrawingAssetfiles/manifest.json" = "almond_mcp/data/DrawingAssetfiles/manifest.json"
-"DiagramAssetfiles/manifest.json" = "almond_mcp/data/DiagramAssetfiles/manifest.json"
-"GeneratedAssetfiles/manifest.json" = "almond_mcp/data/GeneratedAssetfiles/manifest.json"
-"GeneratedAssetfiles/models" = "almond_mcp/data/GeneratedAssetfiles/models"
-"GeneratedAssetfiles/previews" = "almond_mcp/data/GeneratedAssetfiles/previews"
-"GeneratedAssetfiles/passport.schema.json" = "almond_mcp/data/GeneratedAssetfiles/passport.schema.json"
-"GeneratedAssetfiles/README.md" = "almond_mcp/data/GeneratedAssetfiles/README.md"
-"GeneratedAssetfiles/catalogue.json" = "almond_mcp/data/GeneratedAssetfiles/catalogue.json"
-"GeneratedAssetfiles/provenance.json" = "almond_mcp/data/GeneratedAssetfiles/provenance.json"
-"GeneratedAssetfiles/structural-loads.json" = "almond_mcp/data/GeneratedAssetfiles/structural-loads.json"
-"GeneratedAssetfiles/source-register.json" = "almond_mcp/data/GeneratedAssetfiles/source-register.json"
-"GeneratedAssetfiles/batches" = "almond_mcp/data/GeneratedAssetfiles/batches"
-"DrawingRecipes" = "almond_mcp/data/DrawingRecipes"
-"Draftingfiles" = "almond_mcp/data/Draftingfiles"
-"capsules" = "almond_mcp/data/capsules"
-"Materialfiles/manifest.json" = "almond_mcp/data/Materialfiles/manifest.json"
-"Constructionfiles/manifest.json" = "almond_mcp/data/Constructionfiles/manifest.json"
-"Historyfiles/manifest.json" = "almond_mcp/data/Historyfiles/manifest.json"
+"src/bridge/Asset_Panel/web" = "rhinobeyond/library_ui"
+"asset/drawing/DrawingAssetfiles/manifest.json" = "rhinobeyond/data/DrawingAssetfiles/manifest.json"
+"asset/diagram/DiagramAssetfiles/manifest.json" = "rhinobeyond/data/DiagramAssetfiles/manifest.json"
+"asset/models/GeneratedAssetfiles/manifest.json" = "rhinobeyond/data/GeneratedAssetfiles/manifest.json"
+"asset/models/GeneratedAssetfiles/models" = "rhinobeyond/data/GeneratedAssetfiles/models"
+"asset/models/GeneratedAssetfiles/previews" = "rhinobeyond/data/GeneratedAssetfiles/previews"
+"asset/models/GeneratedAssetfiles/passport.schema.json" = "rhinobeyond/data/GeneratedAssetfiles/passport.schema.json"
+"asset/models/GeneratedAssetfiles/README.md" = "rhinobeyond/data/GeneratedAssetfiles/README.md"
+"asset/models/GeneratedAssetfiles/catalogue.json" = "rhinobeyond/data/GeneratedAssetfiles/catalogue.json"
+"asset/models/GeneratedAssetfiles/provenance.json" = "rhinobeyond/data/GeneratedAssetfiles/provenance.json"
+"asset/models/GeneratedAssetfiles/structural-loads.json" = "rhinobeyond/data/GeneratedAssetfiles/structural-loads.json"
+"asset/models/GeneratedAssetfiles/source-register.json" = "rhinobeyond/data/GeneratedAssetfiles/source-register.json"
+"asset/models/GeneratedAssetfiles/batches" = "rhinobeyond/data/GeneratedAssetfiles/batches"
+"asset/drawing/DrawingRecipes" = "rhinobeyond/data/DrawingRecipes"
+"asset/drawing/Draftingfiles" = "rhinobeyond/data/Draftingfiles"
+"asset/capsules" = "rhinobeyond/data/capsules"
+"asset/history/Historyfiles/manifest.json" = "rhinobeyond/data/Historyfiles/manifest.json"
 
 [tool.hatch.build.targets.sdist]
 include = [
-    "/almond_mcp", "/tests", "/docs", "/capsules", "/DrawingRecipes",
-    "/Draftingfiles", "/tools/build_drawing_pilot.py",
-    "/GeneratedAssetfiles/manifest.json", "/GeneratedAssetfiles/catalogue.json",
-    "/GeneratedAssetfiles/provenance.json", "/GeneratedAssetfiles/passport.schema.json",
-    "/GeneratedAssetfiles/structural-loads.json",
-    "/GeneratedAssetfiles/source-register.json",
-    "/GeneratedAssetfiles/README.md", "/GeneratedAssetfiles/models", "/GeneratedAssetfiles/previews",
-    "/DrawingAssetfiles/manifest.json", "/DiagramAssetfiles/manifest.json",
-    "/Materialfiles/manifest.json", "/Constructionfiles/manifest.json", "/Historyfiles/manifest.json",
-    "/tools/build_generated_assets.py", "/tools/enrich_generated_assets.py",
-    "/tools/document_generation_sources.py",
-    "/tools/run_meshy_batch.py", "/tools/prepare_organic_meshes.py", "/tools/import_organic_batch.py", "/GeneratedAssetfiles/batches",
-    "/tools/build_archive_bundle.py", "/tools/verify_object_archive_install.py",
-    "/tools/render_generated_previews.py", "/tools/verify_release.py",
-    "/README.md", "/AGENTS.md", "/LICENSE", "/THIRD-PARTY-NOTICES.md",
+    "/src/mcp", "/src/runtime/*.py", "/src/runtime/*.ps1", "/src/runtime/*.cmd",
+    "/src/runtime/*.json", "/src/runtime/*.txt", "/src/runtime/*.md", "/src/runtime/dashboard",
+    "/src/bridge/Asset_Panel/web", "/asset/capsules", "/asset/drawing/DrawingRecipes",
+    "/asset/drawing/Draftingfiles",
+    "/asset/models/GeneratedAssetfiles/manifest.json", "/asset/models/GeneratedAssetfiles/catalogue.json",
+    "/asset/models/GeneratedAssetfiles/provenance.json", "/asset/models/GeneratedAssetfiles/passport.schema.json",
+    "/asset/models/GeneratedAssetfiles/structural-loads.json",
+    "/asset/models/GeneratedAssetfiles/source-register.json",
+    "/asset/models/GeneratedAssetfiles/README.md", "/asset/models/GeneratedAssetfiles/models", "/asset/models/GeneratedAssetfiles/previews",
+    "/asset/drawing/DrawingAssetfiles/manifest.json", "/asset/diagram/DiagramAssetfiles/manifest.json",
+    "/asset/history/Historyfiles/manifest.json",
+    "/asset/models/GeneratedAssetfiles/batches",
+    "/src/bridge/tools/build_archive_bundle.py",
+    "/README.md", "/AGENTS.md", "/SPEC.md", "/LICENSE", "/THIRD-PARTY-NOTICES.md",
+    "/src/runtime/beyond/SPEC.md", "/src/bridge/SPEC.md",
+    "/src/engine/README.md",
     "/pyproject.toml", "/uv.lock", "/.gitattributes",
 ]
 # Belt and braces on top of .gitignore: downloaded model files and compiled
 # bridge binaries must never reach a distribution artifact.
 exclude = [
-    "IkeaFurniturefiles/models",
-    "DrawingAssetfiles/models",
-    "DiagramAssetfiles/models",
-    "Grasshopperfiles",
+    "src/mcp/drawing/patterns/*.pat",
+    "asset/models/IkeaFurniturefiles/models",
+    "asset/drawing/DrawingAssetfiles/models",
+    "asset/diagram/DiagramAssetfiles/models",
+    "asset/grasshopper/Grasshopperfiles",
+    "src/mcp/grasshopper/authoring",
     "dist",
-    "RhinoAlmondBridge",
+    "src/rhp/*/plugin-runtime",
+    "src/runtime/tests",
+    "src/mcp/고칠거.md",
     "*.sqlite3",
 ]
 
 [tool.pytest.ini_options]
+# Root pytest owns integration checks. Modules have their own test entry points.
 testpaths = ["tests"]
+pythonpath = ["src/mcp", "src/runtime", "src/runtime/beyond", "src/mcp/tests"]
+markers = ["archive_host: requires the standalone ArchiveHost fixture prepared by tests/run_tests.ps1"]

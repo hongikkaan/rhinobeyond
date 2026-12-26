@@ -1,0 +1,38 @@
+{
+  "format": 1,
+  "component": "beyond",
+  "sources": {
+    "global.json": "84aa96f48aa20d14456121b5ac5f18967f29f7da504c6f886218c701687f47fa",
+    "src/bridge/Engine/BoundBridge.cs": "7fd134fb99b071a92c95be9fdeb159ade7b052594aceb6ca11306161ec7b6d7f",
+    "src/bridge/Engine/BridgeDispatchContext.cs": "ae34116b172fbb17b1c94dabb2ecc80d6b23fc9ea3cded3ddb09739f8a57a891",
+    "src/bridge/Engine/ExternalExecutionFence.cs": "9b5ce9c72a4d5b9ec97ef7186bc87423c06e47ec2393ac04182d1ccb51909184",
+    "src/bridge/Engine/NativeBinding.cs": "0615382df399fe13fb6553b01675ced62b1c0ef5c81405ce703a79716a873085",
+    "src/bridge/Engine/NativeLibraryRoots.cs": "e0de66e6e0c98a501738bcb55f5a8c2f5bce0132eb24668804831b27603f174c",
+    "src/bridge/Engine/NativeRequestState.cs": "2febd53865f21c395111226144a91a98133e830a15efdcdc0cc09e4074fcba12",
+    "src/bridge/Engine/NativeUndoRecord.cs": "c0c9c6c660b5e5486ffb89dbd223a1874bcb4331c93a9eb73abaa7bbbdbff96f",
+    "src/bridge/Engine/NuGet.Config": "2142cfb2dfa2c7feefbe40fabcc68b0dfecadafa99a1db9b70239d977cf2a7ef",
+    "src/bridge/Engine/RhinoBeyond.Engine.csproj": "e654f721dd3d44811623c120d9c457416fcffc50e45cf3dfb426fa7492f17291",
+    "src/bridge/Engine/RhinoBridgeTarget.cs": "f5575ee71bb073547d65b6a2b6841d40f5b1db02e2a9cd5927705475c66b3d6d",
+    "src/bridge/Engine/RuntimeEnvironment.cs": "84dabc901debb14f3f89fd308c237f402e2a0840d0fab0a9687aa4639f0472c4",
+    "src/bridge/Engine/SessionFiles.cs": "f1b2219ea1646a78c9906dbb0c19245193eb26bdaa2d970cd4151cdff0f71572",
+    "src/bridge/Engine/SharedStorageLease.cs": "430d6b70ab289469bba42a96e3652f37cb5a09049611ab3c60b0045bc4269162",
+    "src/bridge/Engine/StorageTransition.cs": "a3634b372d6b0c014f1b1f169c6ac7d9f5d550a26754eaad36a6b85785448ec9",
+    "src/bridge/Engine/WindowsPeerIdentity.cs": "64495e727af2edd980f760f80c29cda6543026f9fe0cd04546e45e3d53148073",
+    "src/bridge/RhinoBeyond/ControlPipe.cs": "a16ceced59e9846d486f82a00be121e9cc46da246473a893ce03726967ccb2c4",
+    "src/bridge/RhinoBeyond/HostSession.cs": "410c7a3545c37593c15ce8ccfea8f8aaf0be6496d1febadf818acd2de8f27435",
+    "src/bridge/RhinoBeyond/NuGet.Config": "964302159308872b9729e1828a1ba897f30634f7bd751cde11ea8e6fed8cfb97",
+    "src/bridge/RhinoBeyond/Plugin.cs": "ffd4224545308a53245423c39be3e2900c60ffb44a2ed3f0d915f17350589ded",
+    "src/bridge/RhinoBeyond/RhinoBeyond.csproj": "a50ca0ff292757aabbd3150dd400419add8cdea16cc4917992fbd1b0565c160a",
+    "src/bridge/RhinoBeyond/RhinoHost.cs": "7e24b0c6b8a78a1d5950a5d02865ef5a9d57210e21ab07468cc10feac502333f",
+    "src/bridge/RhinoBeyond/build.ps1": "bdf9ae22af9ee201ab3bed237891a3a464ca4e4b1aafcfc6aedb0f237927a96b",
+    "src/bridge/tools/build_runtime.ps1": "bb455510ed71410bc0a7598a46ce50075888eea94d6b090fe4db97ac7756bb23"
+  },
+  "files": {
+    "src/rhp/RhinoBeyond/plugin-runtime/RhinoBeyond.Engine.dll": "67b94e37db5b7e7f63d43d22c9dbdbc0bd6c8a88885bbccdf433a5e2484a7d85",
+    "src/rhp/RhinoBeyond/plugin-runtime/RhinoBeyond.Engine.pdb": "fd56f913c350af129bf28dfd4ef810abe9d9d5cebdb2b822ea255af0ec4a8730",
+    "src/rhp/RhinoBeyond/plugin-runtime/RhinoBeyond.deps.json": "a8e2d2ff9f419928081137f2bd47156b39ed71cfc38d4d47af3eee877e68e6e6",
+    "src/rhp/RhinoBeyond/plugin-runtime/RhinoBeyond.pdb": "c752bdadc738d9218c31c433c4645dbc53149597184faa8d1abbd62bf90067ab",
+    "src/rhp/RhinoBeyond/plugin-runtime/RhinoBeyond.rhp": "f582c561df1bba1a621250a7248897edd812c4dde87cb4a15e04b68942fad41b",
+    "src/rhp/RhinoBeyond/plugin-runtime/RhinoBeyond.runtimeconfig.json": "2fa0b19e9ba0d01bf6fc57c18cbd4b03f808c229ac05316e321b62824c1aea9c"
+  }
+}

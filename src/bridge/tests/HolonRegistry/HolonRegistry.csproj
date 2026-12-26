@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <DefineConstants>$(DefineConstants);SCENE_DISPLAY_FIXTURE</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+    <Compile Include="../../../mcp/rhino/ModelKeyReader.cs" />
+    <Compile Include="../../../mcp/scene/native/ComponentRegistry.cs" />
+    <Compile Include="../../../mcp/scene/native/ComponentSemanticRegistry.cs" />
+  </ItemGroup>
+</Project>

@@ -1,10 +1,14 @@
 # Contract hashes must survive Windows checkouts and release builds.
-GeneratedAssetfiles/models/*.almond.json text eol=lf
-GeneratedAssetfiles/models/*.glb binary
+asset/models/GeneratedAssetfiles/models/*.almond.json text eol=lf
+asset/models/GeneratedAssetfiles/models/*.glb binary
 # Generated drawing hashes cover original bytes (including DXF/SVG line endings).
-Draftingfiles/pilot/** -text whitespace=cr-at-eol
-Draftingfiles/pilot/**/*.dxf -diff linguist-generated=true
-Draftingfiles/pilot/**/*.svg linguist-generated=true
+asset/drawing/Draftingfiles/pilot/** -text whitespace=cr-at-eol
+asset/drawing/Draftingfiles/pilot/**/*.dxf -diff linguist-generated=true
+asset/drawing/Draftingfiles/pilot/**/*.svg linguist-generated=true
 # Preserve the vendored upstream bundle and its recorded integrity on checkout.
-almond_mcp/library_ui/vendor/** -text whitespace=cr-at-eol linguist-vendored=true
-almond_mcp/library_ui/vendor/model-viewer.min.js -diff
+src/bridge/Asset_Panel/web/vendor/** -text whitespace=cr-at-eol linguist-vendored=true
+src/bridge/Asset_Panel/web/vendor/model-viewer.min.js -diff
+# Preserve every shipped runtime byte, including archive manifests.
+src/rhp/RhinoBeyondBridge/plugin-runtime/** binary linguist-generated=true
+src/rhp/RhinoBeyond/plugin-runtime/** binary linguist-generated=true
+src/bridge/*/runtime-manifest.json text eol=lf

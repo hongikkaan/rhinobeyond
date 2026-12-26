@@ -1,0 +1,23 @@
+{
+  "runtimeTarget": {
+    "name": ".NETCoreApp,Version=v8.0",
+    "signature": ""
+  },
+  "compilationOptions": {},
+  "targets": {
+    ".NETCoreApp,Version=v8.0": {
+      "RhinoBeyond.Engine/2.0.0": {
+        "runtime": {
+          "RhinoBeyond.Engine.dll": {}
+        }
+      }
+    }
+  },
+  "libraries": {
+    "RhinoBeyond.Engine/2.0.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    }
+  }
+}

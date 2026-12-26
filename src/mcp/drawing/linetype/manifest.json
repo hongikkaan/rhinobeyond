@@ -1,0 +1,86 @@
+{
+  "Hidden": [
+    {
+      "length": 3,
+      "is_solid": true
+    },
+    {
+      "length": 1.5,
+      "is_solid": false
+    }
+  ],
+  "DashDot": [
+    {
+      "length": 6,
+      "is_solid": true
+    },
+    {
+      "length": 1.5,
+      "is_solid": false
+    },
+    {
+      "length": 0.5,
+      "is_solid": true
+    },
+    {
+      "length": 1.5,
+      "is_solid": false
+    }
+  ],
+  "RHINOBEYOND Hidden": [
+    {
+      "length": 6,
+      "is_solid": true
+    },
+    {
+      "length": 3,
+      "is_solid": false
+    }
+  ],
+  "RHINOBEYOND DashDot": [
+    {
+      "length": 8,
+      "is_solid": true
+    },
+    {
+      "length": 3,
+      "is_solid": false
+    },
+    {
+      "length": 1,
+      "is_solid": true
+    },
+    {
+      "length": 3,
+      "is_solid": false
+    }
+  ],
+  "RHINOBEYOND D ISO 02 Dashed": [
+    {
+      "length": 2.16,
+      "is_solid": true
+    },
+    {
+      "length": 0.54,
+      "is_solid": false
+    }
+  ],
+  "RHINOBEYOND D ISO 04 Long dash dot": [
+    {
+      "length": 4.32,
+      "is_solid": true
+    },
+    {
+      "length": 0.54,
+      "is_solid": false
+    },
+    {
+      "length": 0.09,
+      "is_solid": true
+    },
+    {
+      "length": 0.54,
+      "is_solid": false
+    }
+  ]
+}
