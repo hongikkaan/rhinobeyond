@@ -12,7 +12,7 @@ using Newtonsoft.Json.Linq;
 using Rhino;
 using Rhino.Geometry;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     // ── Capsule manifest model (mirrors capsules/capsule.schema.json) ────────
 
@@ -110,8 +110,7 @@ namespace RhinoAlmondBridge
 
     /// <summary>
     /// Contract-bound GHX execution for audited capsules. Inputs bind by EXACT
-    /// NickName match on reserved ALMOND_IN_* params; outputs extract from
-    /// ALMOND_OUT_* params typed per the manifest. No keyword scraping.
+    /// Match audited input and output NickNames exactly as declared by the manifest.
     /// Refuses manifests with audited == false.
     /// </summary>
     public class GhDefinitionRunner
@@ -215,7 +214,7 @@ namespace RhinoAlmondBridge
             if (!string.IsNullOrEmpty(_libraryDir) && Directory.Exists(_libraryDir))
             {
                 var hits = Directory.GetFiles(_libraryDir, fileName, SearchOption.AllDirectories);
-                // Prefer harnessed copies (they carry the ALMOND_* params).
+                // Prefer harnessed copies with the audited input and output ports.
                 var harnessed = hits.FirstOrDefault(h =>
                     h.IndexOf("harnessed", StringComparison.OrdinalIgnoreCase) >= 0);
                 if (harnessed != null) return harnessed;
@@ -313,7 +312,7 @@ namespace RhinoAlmondBridge
             {
                 result.Error = $"Capsule '{manifest.CapsuleId}' has audited=false. It is " +
                     "retrieval context only; run_definition refuses to execute it. Add the " +
-                    "ALMOND_IN_*/ALMOND_OUT_* harness params in Grasshopper, verify a manual " +
+                    "RHINOBEYOND_IN_*/RHINOBEYOND_OUT_* harness params in Grasshopper, verify a manual " +
                     "run, then set audited=true in the manifest.";
                 return result;
             }
@@ -409,17 +408,24 @@ namespace RhinoAlmondBridge
                     BindParam(paramsByNick[port.Name], goos, result.Warnings);
                 }
 
-                // Optional seed: binds only when the definition carries ALMOND_IN_SEED.
+                // Audited definitions keep their original NickNames. Do not guess between two seed inputs.
                 if (seed.HasValue)
                 {
-                    IGH_Param seedParam;
-                    if (paramsByNick.TryGetValue("ALMOND_IN_SEED", out seedParam))
+                    paramsByNick.TryGetValue("RHINOBEYOND_IN_SEED", out var currentSeed);
+                    paramsByNick.TryGetValue("ALMOND_IN_SEED", out var priorSeed);
+                    if (currentSeed != null && priorSeed != null)
+                    {
+                        result.Error = "Conflicting seed ports in the definition.";
+                        return result;
+                    }
+                    var seedParam = currentSeed ?? priorSeed;
+                    if (seedParam != null)
                         BindParam(seedParam,
                             new List<IGH_Goo> { new GH_Integer(seed.Value) },
                             result.Warnings);
                     else
                         result.Warnings.Add("Seed supplied but the definition has no " +
-                            "ALMOND_IN_SEED param; seed ignored.");
+                            "seed input param; seed ignored.");
                 }
 
                 // Solve silently with a best-effort timeout. The solve runs on
@@ -474,7 +480,7 @@ namespace RhinoAlmondBridge
                 if (bakes)
                 {
                     if (doc == null) { result.Error = "No bound Rhino document for geometry outputs."; return result; }
-                    var mutation = AlmondEngine.NativeUndoRecord.Run(doc, "Bake Almond capsule outputs", extract);
+                    var mutation = RhinoBeyond.Engine.NativeUndoRecord.Run(doc, "Bake RhinoBeyond capsule outputs", extract);
                     result.MutationState = mutation.State;
                     result.RequiresReconciliation = mutation.State == "unknown";
                     if (!mutation.Success)

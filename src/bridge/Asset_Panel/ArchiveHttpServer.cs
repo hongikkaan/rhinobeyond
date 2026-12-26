@@ -9,7 +9,7 @@ using System.Text;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     // A loopback-only server for verified release files and a read-only installed
     // library snapshot. Native process/Rhino concerns are injected by the UI host.

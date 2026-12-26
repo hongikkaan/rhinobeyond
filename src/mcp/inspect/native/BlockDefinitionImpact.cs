@@ -7,7 +7,7 @@ using Newtonsoft.Json.Linq;
 using Rhino;
 using Rhino.DocObjects;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     // Count placed occurrences, not just the reusable member IDs in a definition.
     // Read-only and bounded; no definition is made unique or modified here.

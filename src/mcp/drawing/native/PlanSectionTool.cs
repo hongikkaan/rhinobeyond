@@ -11,26 +11,26 @@ using Rhino;
 using Rhino.DocObjects;
 using Rhino.Runtime;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     /// <summary>Fixed packaged PlanSection algorithm; no caller-authored code or paths.</summary>
     public static class PlanSectionTool
     {
-        const string Resource = "RhinoAlmondBridge.PlanSection.py";
+        const string Resource = "RhinoBeyondBridge.PlanSection.py";
         // IronPython 2's ASCII JSON encoder may decode CLR Unicode strings as bytes.
         // Keep the result as Unicode for the .NET JsonTextReader.
         const string Invoke = @"
-_almond_args = json.loads(_almond_arguments_json)
-_almond_result_json = json.dumps(run(_almond_doc,
-    _almond_args['operation'], _almond_args['clipping_ids'],
-    points=_almond_args['points'], output='Document',
-    hatch=_almond_args['hatch'],
-    near_width=_almond_args['near_width'], far_width=_almond_args['far_width'],
-    near_dark=_almond_args['near_dark'], far_dark=_almond_args['far_dark'],
-    include_attachments=_almond_args.get('include_attachments'),
-    section_width_source=_almond_args.get('section_width_source', 'source'),
-    observe_attachments=_almond_observe_attachments,
-    cancellation_token=_almond_deadline_token), ensure_ascii=False)
+_rhinobeyond_args = json.loads(_rhinobeyond_arguments_json)
+_rhinobeyond_result_json = json.dumps(run(_rhinobeyond_doc,
+    _rhinobeyond_args['operation'], _rhinobeyond_args['clipping_ids'],
+    points=_rhinobeyond_args['points'], output='Document',
+    hatch=_rhinobeyond_args['hatch'],
+    near_width=_rhinobeyond_args['near_width'], far_width=_rhinobeyond_args['far_width'],
+    near_dark=_rhinobeyond_args['near_dark'], far_dark=_rhinobeyond_args['far_dark'],
+    include_attachments=_rhinobeyond_args.get('include_attachments'),
+    section_width_source=_rhinobeyond_args.get('section_width_source', 'source'),
+    observe_attachments=_rhinobeyond_observe_attachments,
+    cancellation_token=_rhinobeyond_deadline_token), ensure_ascii=False)
 ";
         static readonly HashSet<string> Fields = new HashSet<string>(new[] {
             "type", "operation", "clipping_ids", "points", "hatch",
@@ -151,7 +151,7 @@ _almond_result_json = json.dumps(run(_almond_doc,
                 stream.CopyTo(copy);
                 byte[] bytes = copy.ToArray();
                 using (var hash = SHA256.Create()) sha256 = BitConverter.ToString(hash.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant();
-                return "__name__ = 'almond_plansection_internal'\n" + Encoding.UTF8.GetString(bytes).TrimStart('\uFEFF');
+                return "__name__ = 'rhinobeyond_plansection_internal'\n" + Encoding.UTF8.GetString(bytes).TrimStart('\uFEFF');
             }
         }
 
@@ -199,17 +199,17 @@ _almond_result_json = json.dumps(run(_almond_doc,
                     }
                 };
                 if (!python.ExecuteScript(source)) throw new InvalidOperationException("The packaged PlanSection algorithm could not be loaded.");
-                python.SetVariable("_almond_doc", doc);
-                python.SetVariable("_almond_arguments_json", args.ToString(Formatting.None));
-                python.SetVariable("_almond_deadline_token", deadline.Token);
-                python.SetVariable("_almond_observe_attachments", new Func<Func<uint, bool>>(() => ObserveAttachments(doc)));
+                python.SetVariable("_rhinobeyond_doc", doc);
+                python.SetVariable("_rhinobeyond_arguments_json", args.ToString(Formatting.None));
+                python.SetVariable("_rhinobeyond_deadline_token", deadline.Token);
+                python.SetVariable("_rhinobeyond_observe_attachments", new Func<Func<uint, bool>>(() => ObserveAttachments(doc)));
                 Validate(doc, request); // Runtime initialization must not stale the document/editor check.
                 JObject drawing = null;
                 response = JObject.FromObject(new ScriptExecutor().ExecuteAction(doc, () =>
                 {
                     entered = true;
                     if (!python.ExecuteScript(Invoke)) throw new InvalidOperationException("PlanSection did not return an execution result.");
-                    using (var reader = new JsonTextReader(new StringReader((string)python.GetVariable("_almond_result_json"))))
+                    using (var reader = new JsonTextReader(new StringReader((string)python.GetVariable("_rhinobeyond_result_json"))))
                     {
                         reader.DateParseHandling = DateParseHandling.None;
                         drawing = JObject.Load(reader);

@@ -9,7 +9,7 @@ using Rhino;
 using Rhino.Display;
 using Rhino.Geometry;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     /// <summary>
     /// Live structure view: runs Karamba on a line model and draws the result in every
@@ -104,14 +104,14 @@ namespace RhinoAlmondBridge
                     Result = res, ToDoc = 1.0 / cond.UnitScaleToMeters, SpanM = spanM,
                     LimitMM = spanM * 1000.0 / Math.Max(1, req.LimitRatio), LimitRatio = req.LimitRatio,
                     Material = req.Material, LoadKN = req.LoadKN, SelfWeight = req.IncludeSelfWeight,
-                    Engine = "api", DefaultTitle = "ALMOND  //  KARAMBA LIVE ANALYSIS",
+                    Engine = "api", DefaultTitle = "RHINOBEYOND  //  KARAMBA LIVE ANALYSIS",
                 };
             }
             return Present(doc, req);
         }
 
         /// <summary>
-        /// "structure_draw": display results computed elsewhere (Almond's native solver in the
+        /// "structure_draw": display results computed elsewhere (RhinoBeyond's native solver in the
         /// MCP server) through the same conduit. "result" carries elements with start/end points
         /// and sampled global displacements (meters), utilization, supports and loads; without
         /// "result" only the display options of the current overlay change.
@@ -173,7 +173,7 @@ namespace RhinoAlmondBridge
                     LimitMM = result.Value<double?>("deflection_limit_mm") ?? spanM * 1000.0 / Math.Max(1, req.LimitRatio),
                     LimitRatio = req.LimitRatio,
                     Material = req.Material, LoadKN = req.LoadKN, SelfWeight = req.IncludeSelfWeight,
-                    Engine = jobj["engine"]?.ToString() ?? "native", DefaultTitle = "ALMOND  //  NATIVE FEA",
+                    Engine = jobj["engine"]?.ToString() ?? "native", DefaultTitle = "RHINOBEYOND  //  NATIVE FEA",
                     BucklingAlpha = jobj["buckling_alpha"] != null && jobj["buckling_alpha"].Type != JTokenType.Null
                         ? jobj["buckling_alpha"].Value<double>() : (double?)null,
                     VerdictLabel = string.IsNullOrWhiteSpace(req.VerdictLabel) ? null : req.VerdictLabel.Trim(),
@@ -291,7 +291,7 @@ namespace RhinoAlmondBridge
         public string LoadLabel;
         public string VerdictLabel;
         public string Title, ColorBy = "displacement", Material;
-        public string Engine = "api", DefaultTitle = "ALMOND  //  KARAMBA LIVE ANALYSIS";
+        public string Engine = "api", DefaultTitle = "RHINOBEYOND  //  KARAMBA LIVE ANALYSIS";
         public bool ShowLegend = true;
         internal string ReviewStatus, ExecutionStatus;
         internal StructureCounts Counts;

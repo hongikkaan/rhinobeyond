@@ -4,7 +4,7 @@ using System.Linq;
 using Rhino.DocObjects;
 using Rhino.DocObjects.Custom;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     internal static class AttributeUserText
     {

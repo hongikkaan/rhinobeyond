@@ -23,7 +23,7 @@ class OperationRecord:
 
     def begin(self, operation_id, model_path, directory, artifact_write, caller_request_id):
         operation = {
-            "schema": "almond-operation", "storage_protocol": STORAGE_PROTOCOL,
+            "schema": "rhinobeyond-operation", "storage_protocol": STORAGE_PROTOCOL,
             "token": self.token, "operation_id": operation_id, "model_path": model_path,
             "worker_pid": self.worker["pid"], "worker_start_ticks": self.worker["process_start_ticks"],
             "temp": str(directory), "state": "running", "artifact_write": artifact_write,

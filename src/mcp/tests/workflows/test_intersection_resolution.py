@@ -10,9 +10,9 @@ import pytest
 from fastmcp import FastMCP
 from PIL import Image
 
-from almond_mcp.intersect import tools
-from almond_mcp.intersect.workflow import Workflow
-from almond_mcp.retrieval_store import AlmondStore
+from rhinobeyond.intersect import tools
+from rhinobeyond.intersect.workflow import Workflow
+from rhinobeyond.retrieval_store import RhinoBeyondStore
 
 
 def guid(number):
@@ -30,9 +30,9 @@ AFTER = "2" * 64
                                      "old_target_geometry", "positive", "next_review_failed", "next_capture_failed"])
 def test_block_cutter_recheck(tmp_path, monkeypatch, recheck):
     model = tmp_path / "Atrium.3dm"
-    monkeypatch.setenv("ALMOND_MODEL_PATH", str(model))
-    monkeypatch.setenv("ALMOND_PROJECT_ROOT", str(tmp_path))
-    monkeypatch.setenv("ALMOND_ARTIFACT_DIR", "design")
+    monkeypatch.setenv("RHINOBEYOND_MODEL_PATH", str(model))
+    monkeypatch.setenv("RHINOBEYOND_PROJECT_ROOT", str(tmp_path))
+    monkeypatch.setenv("RHINOBEYOND_ARTIFACT_DIR", "design")
     raster = io.BytesIO()
     Image.new("RGB", (1280, 504)).save(raster, format="PNG")
     picture = {"data": base64.b64encode(raster.getvalue()).decode(), "mime_type": "image/png",
@@ -151,7 +151,7 @@ def test_block_cutter_recheck(tmp_path, monkeypatch, recheck):
 
 @pytest.mark.parametrize("defect", ["legacy_bridge", "missing_query_state", "missing_comparison_state"])
 def test_unbound_comparison_cannot_authorize_cut(tmp_path, monkeypatch, call_tool, defect):
-    monkeypatch.setenv("ALMOND_MODEL_PATH", str(tmp_path / "Atrium.3dm"))
+    monkeypatch.setenv("RHINOBEYOND_MODEL_PATH", str(tmp_path / "Atrium.3dm"))
     calls = []
 
     def bridge(raw):
@@ -196,9 +196,9 @@ def test_unbound_comparison_cannot_authorize_cut(tmp_path, monkeypatch, call_too
 
 @pytest.mark.parametrize("positive_first", [False, True])
 def test_review_continues_past_unassessed_pair(tmp_path, monkeypatch, call_tool, positive_first):
-    monkeypatch.setenv("ALMOND_MODEL_PATH", str(tmp_path / "Atrium.3dm"))
-    monkeypatch.setenv("ALMOND_PROJECT_ROOT", str(tmp_path))
-    monkeypatch.setenv("ALMOND_ARTIFACT_DIR", "design")
+    monkeypatch.setenv("RHINOBEYOND_MODEL_PATH", str(tmp_path / "Atrium.3dm"))
+    monkeypatch.setenv("RHINOBEYOND_PROJECT_ROOT", str(tmp_path))
+    monkeypatch.setenv("RHINOBEYOND_ARTIFACT_DIR", "design")
     raster = io.BytesIO()
     Image.new("RGB", (1280, 504)).save(raster, format="PNG")
     picture = {"data": base64.b64encode(raster.getvalue()).decode(), "mime_type": "image/png",
@@ -244,10 +244,10 @@ def test_review_continues_past_unassessed_pair(tmp_path, monkeypatch, call_tool,
                                        "unknown_target", "unknown_peer", "unconfirmed_metadata", "legacy_bridge"])
 def test_duplicate_choice(tmp_path, monkeypatch, call_tool, choice, protected):
     model = str(tmp_path / "Rails.3dm")
-    monkeypatch.setenv("ALMOND_MODEL_PATH", model)
-    monkeypatch.setenv("ALMOND_PROJECT_ROOT", str(tmp_path))
-    monkeypatch.setenv("ALMOND_ARTIFACT_DIR", "design")
-    store = AlmondStore(tmp_path / "state.sqlite3")
+    monkeypatch.setenv("RHINOBEYOND_MODEL_PATH", model)
+    monkeypatch.setenv("RHINOBEYOND_PROJECT_ROOT", str(tmp_path))
+    monkeypatch.setenv("RHINOBEYOND_ARTIFACT_DIR", "design")
+    store = RhinoBeyondStore(tmp_path / "state.sqlite3")
     ids = [guid(10), guid(11)]
     handles = [{"object_id": identity, "path": []} for identity in ids]
     target, keep = ids[choice], ids[1 - choice]

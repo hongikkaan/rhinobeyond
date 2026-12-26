@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from fastmcp import Client, FastMCP
 from PIL import Image
 
-from almond_mcp.capture import tools as capture_tools
+from rhinobeyond.capture import tools as capture_tools
 
 
 def _with_bridge(register, bridge):
@@ -23,8 +23,8 @@ def _png_bytes(width=64, height=48):
 
 
 def test_capture_labels_legend_passthrough_and_validation(tmp_path, monkeypatch, call_tool):
-    monkeypatch.setenv("ALMOND_PROJECT_ROOT", str(tmp_path))
-    monkeypatch.setenv("ALMOND_MODEL_PATH", str(tmp_path / "Model.3dm"))
+    monkeypatch.setenv("RHINOBEYOND_PROJECT_ROOT", str(tmp_path))
+    monkeypatch.setenv("RHINOBEYOND_MODEL_PATH", str(tmp_path / "Model.3dm"))
     png = _png_bytes(64, 48)
     requests = []
 
@@ -110,8 +110,8 @@ def test_capture_labels_legend_passthrough_and_validation(tmp_path, monkeypatch,
 
 
 def test_capture_03_and_04_forbid_explicit_dimensions_and_preserve_aspect(tmp_path, monkeypatch, call_tool):
-    monkeypatch.setenv("ALMOND_PROJECT_ROOT", str(tmp_path))
-    monkeypatch.setenv("ALMOND_MODEL_PATH", str(tmp_path / "Model.3dm"))
+    monkeypatch.setenv("RHINOBEYOND_PROJECT_ROOT", str(tmp_path))
+    monkeypatch.setenv("RHINOBEYOND_MODEL_PATH", str(tmp_path / "Model.3dm"))
     dispatched = []
 
     def bridge(raw):
@@ -156,7 +156,7 @@ def test_capture_03_and_04_forbid_explicit_dimensions_and_preserve_aspect(tmp_pa
     assert dispatched == []
 
     # Direct view_capture.execute must also reject explicit width/height.
-    from almond_mcp.capture import view_capture
+    from rhinobeyond.capture import view_capture
     direct_err = view_capture.execute(bridge, "get_current_viewcapture", target_kind="object", target_ids=None, isolate=False, width=640, height=480)
     assert direct_err["status"] == "error" and direct_err["error_code"] == "invalid_arguments"
     assert dispatched == []

@@ -2,7 +2,7 @@ using System.Drawing;
 using Rhino.DocObjects;
 using Rhino.FileIO;
 using Rhino.Geometry;
-using RhinoAlmondBridge;
+using RhinoBeyondBridge;
 
 string folder = Directory.CreateDirectory(args[0]).FullName;
 string source = Path.Combine(folder, "source.3dm");

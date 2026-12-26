@@ -69,11 +69,11 @@ $offlineJson = @'
 import json
 from pathlib import Path
 import sys
-import almond_mcp
-from almond_mcp import paths
+import rhinobeyond
+from rhinobeyond import paths
 
 repo = Path(sys.argv[1]).resolve()
-if Path(almond_mcp.__file__).resolve() != repo / "src/mcp/__init__.py":
+if Path(rhinobeyond.__file__).resolve() != repo / "src/mcp/__init__.py":
     raise RuntimeError("The editable environment belongs to another checkout.")
 data = Path(sys.argv[3]).resolve()
 temporary = Path(sys.argv[2]).resolve()
@@ -103,7 +103,7 @@ foreach ($entry in $offlineValues.PSObject.Properties) {
     [Environment]::SetEnvironmentVariable($entry.Name, [string]$entry.Value, 'Process')
 }
 if ($offlineSdk) {
-    $env:ALMOND_TEST_DOTNET = $offlineSdk
+    $env:RHINOBEYOND_TEST_DOTNET = $offlineSdk
     $sdkDirectory = Split-Path $offlineSdk -Parent
     $otherPaths = @($env:PATH -split ';' | Where-Object { $_ -and $_ -ne $sdkDirectory })
     $env:PATH = (@($sdkDirectory) + $otherPaths) -join ';'
@@ -119,7 +119,7 @@ if (-not (Get-Command uv -CommandType Application -ErrorAction SilentlyContinue)
         }
     }
 }
-$env:ALMOND_TEST_PYTHON = $offlinePython
+$env:RHINOBEYOND_TEST_PYTHON = $offlinePython
 $env:FASTMCP_CHECK_FOR_UPDATES = 'off'
 Write-Output "Offline test data: $offlineData"
 Write-Output "Offline temporary files: $($offlineValues.TEMP)"

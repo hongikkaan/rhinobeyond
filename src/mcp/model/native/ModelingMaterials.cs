@@ -7,7 +7,7 @@ using Rhino;
 using Rhino.DocObjects;
 using Rhino.Render;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     // MCP-owned modeling operations, compiled into the Bridge for Rhino's UI thread.
     // Recipes/paths/metadata are resolved by MCP; no library IO or implicit routing.
@@ -23,17 +23,19 @@ namespace RhinoAlmondBridge
 
         private static RenderMaterial EnsureMaterial(RhinoDoc doc, JObject recipe, bool reuseLegacyMaterial = true)
         {
-            string name = (string)recipe["name"], legacy = "ALMOND::" + (string)recipe["material_id"];
+            string name = (string)recipe["name"], id = (string)recipe["material_id"];
             foreach (var tableMaterial in doc.Materials.Where(m => !m.IsDeleted &&
-                (m.Name == name || (reuseLegacyMaterial && m.Name == legacy))))
+                (m.Name == name || (reuseLegacyMaterial && ModelKeyReader.Material(m.Name, id)))))
             {
                 string existingId = tableMaterial.GetUserString(MaterialIdKey);
                 if (!String.IsNullOrEmpty(existingId) && existingId != (string)recipe["material_id"])
                     throw new ArgumentException("The named Rhino material has a conflicting material_id: " + tableMaterial.Name);
             }
             var matches = doc.RenderMaterials.Where(m => m != null &&
-                (m.Name == name || (reuseLegacyMaterial && m.Name == legacy))).ToArray();
-            var existing = matches.FirstOrDefault(m => m.Name == name) ?? matches.FirstOrDefault();
+                (m.Name == name || (reuseLegacyMaterial && ModelKeyReader.Material(m.Name, id)))).ToArray();
+            if (matches.Length > 1)
+                throw new InvalidOperationException("Ambiguous material identity: " + name);
+            var existing = matches.SingleOrDefault();
             if (existing != null) return existing;
             var material = RenderContent.Create(doc, ContentUuids.PhysicallyBasedMaterialType) as RenderMaterial;
             if (material == null) throw new InvalidOperationException("Cannot create material: " + name);
@@ -179,7 +181,7 @@ namespace RhinoAlmondBridge
 
             string id = (string)recipe["material_id"], name = (string)recipe["name"];
             bool Named(string value) => String.Equals(value, name, StringComparison.OrdinalIgnoreCase)
-                || String.Equals(value, "ALMOND::" + id, StringComparison.OrdinalIgnoreCase);
+                || ModelKeyReader.Material(value, id);
             var tableMaterials = doc.Materials.Where(m => !m.IsDeleted && Named(m.Name)).ToArray();
             var named = doc.RenderMaterials.Where(m => m != null && Named(m.Name)).ToArray();
             if (named.Length > 1 || tableMaterials.Any(m =>

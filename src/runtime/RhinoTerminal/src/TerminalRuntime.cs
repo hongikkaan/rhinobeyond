@@ -9,7 +9,7 @@ using EApplication = Eto.Forms.Application;
 namespace RhinoTerminal;
 
 // Rhino owns one terminal runtime. Views may be created, hidden or disposed
-// without creating or stopping its shell and document-bound Almond host.
+// without creating or stopping its shell and document-bound RhinoBeyond host.
 internal sealed class TerminalRuntime
 {
     public static TerminalRuntime Instance { get; } = new();
@@ -17,15 +17,15 @@ internal sealed class TerminalRuntime
     readonly UITimer timer = new() { Interval = 0.04 };
     readonly StringBuilder output = new();
     TerminalSession? session;
-    AlmondHost? almond;
+    RhinoBeyondHost? rhinobeyond;
     long outputStart;
     int columns = 90, rows = 28;
     string workingDirectory = "";
     public string Status { get; private set; } = "정지됨 — RhinoTerminal On 또는 새 터미널로 시작";
-    public string WorkingDirectory => almond?.ProjectDirectory ?? workingDirectory;
+    public string WorkingDirectory => rhinobeyond?.ProjectDirectory ?? workingDirectory;
     public bool Running => session?.Completion?.IsCompleted == false;
     public bool Ready => Running && session!.Pid > 0;
-    public bool HasActiveBinding => almond?.HasBinding == true;
+    public bool HasActiveBinding => rhinobeyond?.HasBinding == true;
     public int Generation { get; private set; }
 
     TerminalRuntime() => timer.Elapsed += (_, _) => Pump();
@@ -33,10 +33,10 @@ internal sealed class TerminalRuntime
     public void Start()
     {
         if (Running) return;
-        AlmondHost.RetryPendingCleanup();
+        RhinoBeyondHost.RetryPendingCleanup();
         session?.Stop();
-        almond?.Dispose();
-        almond = null;
+        rhinobeyond?.Dispose();
+        rhinobeyond = null;
         var next = new TerminalSession();
         session = next;
         workingDirectory = TerminalShell.StartDirectory(RhinoDoc.ActiveDoc?.Path);
@@ -56,8 +56,8 @@ internal sealed class TerminalRuntime
     {
         var previous = session;
         previous?.Stop();
-        almond?.Dispose();
-        almond = null;
+        rhinobeyond?.Dispose();
+        rhinobeyond = null;
         Pump();
         session = null;
         timer.Stop();
@@ -89,8 +89,8 @@ internal sealed class TerminalRuntime
     {
         // Drain even without a view: TerminalSession's bounded output channel
         // must not block a hidden shell. Keep only a bounded recent replay.
-        almond?.CheckDocument();
-        AlmondHost.RetryPendingCleanup();
+        rhinobeyond?.CheckDocument();
+        RhinoBeyondHost.RetryPendingCleanup();
         var read = 0;
         while (read < 32768 && session?.Output.Reader.TryRead(out var chunk) == true)
         {

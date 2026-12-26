@@ -8,7 +8,7 @@ using Rhino.DocObjects;
 using Rhino.Input;
 using Rhino.Input.Custom;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     public sealed class PlanSectionSelectSourcesCommand : Command
     {

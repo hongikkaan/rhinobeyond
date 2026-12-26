@@ -1,25 +1,25 @@
 # Third-party notices
 
-almond-mcp builds upon or references the following third-party work. This
+rhinobeyond builds upon or references the following third-party work. This
 file must accompany any distribution of the software, including standalone
-distribution of the compiled `RhinoAlmondBridge.rhp` (e.g. via Yak /
+distribution of the compiled `RhinoBeyondBridge.rhp` (e.g. via Yak /
 Food4Rhino). Original component license texts are retained in the viewer vendor
 directory and the Terminal's `licenses` directory.
 
 ## 3D Warehouse models — NOT distributed
 
-The furniture, context, drawing, and diagram model files that Almond's
+The furniture, context, drawing, and diagram model files that RhinoBeyond's
 manifests describe were downloaded from Trimble's
 [3D Warehouse](https://3dwarehouse.sketchup.com). The 3D Warehouse Terms of
 Use prohibit redistributing downloaded models as stand-alone items or
 aggregating them for redistribution, so **no downloaded 3D Warehouse model file is included in any
 distribution artifact** (PyPI wheel, sdist, Yak package, or git repository).
 
-What Almond distributes instead is its own factual metadata: manifests
+What RhinoBeyond distributes instead is its own factual metadata: manifests
 recording each model's title, publisher, source URL, catalogue dimensions,
-sha256 checksum, and Almond's original spatial contract (anchor, footprint,
+sha256 checksum, and RhinoBeyond's original spatial contract (anchor, footprint,
 clearances, collision shape). Each user downloads the model files from the
-recorded source pages themselves; `almond-mcp fetch-assets` lists what is
+recorded source pages themselves; `rhinobeyond fetch-assets` lists what is
 missing and verifies checksums after download.
 
 ## Generated asset library — distributed (CC BY 4.0)
@@ -40,7 +40,7 @@ project. No 3D Warehouse content was used to produce them.
 
 IKEA product and series names (BILLY, KALLAX, KLIPPAN, …) appear in the
 furniture manifest solely to factually identify the real products whose
-published catalogue dimensions the manifest records. almond-mcp is an
+published catalogue dimensions the manifest records. rhinobeyond is an
 independent project. It is not affiliated with, endorsed by, or sponsored by
 Inter IKEA Systems B.V., and no IKEA model files, imagery, or catalogue
 content are distributed.
@@ -70,7 +70,7 @@ redistributed.
 
 ## Bridge runtime dependencies (distributed with the Yak package)
 
-The compiled `RhinoAlmondBridge` plugin ships with these MIT-licensed
+The compiled `RhinoBeyondBridge` plugin ships with these MIT-licensed
 assemblies, restored from NuGet at build time:
 
 - **Newtonsoft.Json** — Copyright (c) 2007 James Newton-King, MIT License.
@@ -108,7 +108,7 @@ xterm.js, addon-fit, addon-image, Porta.Pty and Vanara retain their original MIT
 
 `fastmcp`, `mcp`, and `pydantic` are declared dependencies installed
 by the user's package manager from PyPI; they are not vendored into any
-almond-mcp artifact.
+rhinobeyond artifact.
 # Drafting runtime dependencies (0.6.0rc2)
 
 The optional use of architectural reference directories does not bundle their
@@ -117,7 +117,7 @@ pack and retains source attribution in every SVG and package manifest.
 
 Drafting uses NumPy (BSD-3-Clause), Shapely (BSD-3-Clause; its binary distributions
 also carry GEOS licensing notices) and ezdxf (MIT). These are installed as
-dependencies with their own notices; they are not relicensed as Almond code.
+dependencies with their own notices; they are not relicensed as RhinoBeyond code.
 
 Dense mesh drafting also uses Pillow (MIT-CMU) and ContourPy (BSD-3-Clause),
 installed with their own licence notices, to convert bounded projection masks
@@ -139,3 +139,27 @@ are also included in `THIRD-PARTY-LICENSES.txt` and `version.json` there.
 Reference sections in `src/mcp/script/RHINOCODE-INSTRUCTIONS.md` include
 condensed material adapted from `awesome-copilot/skills/rhino3d-scripts`
 (MIT License, Copyright GitHub, Inc.).
+
+```text
+MIT License
+
+Copyright GitHub, Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

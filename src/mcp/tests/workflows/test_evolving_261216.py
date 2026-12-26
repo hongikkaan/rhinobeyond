@@ -5,10 +5,10 @@ from pathlib import Path
 import pytest
 from fastmcp import FastMCP
 
-from almond_mcp.context import policy as context_policy
-from almond_mcp.context import project as context_project
-from almond_mcp.retrieval_store import AlmondStore
-from almond_mcp.tool_declarations import public_result
+from rhinobeyond.context import policy as context_policy
+from rhinobeyond.context import project as context_project
+from rhinobeyond.retrieval_store import RhinoBeyondStore
+from rhinobeyond.tool_declarations import public_result
 
 
 def _make_context_server(tmp_path, worksession_files):
@@ -16,7 +16,7 @@ def _make_context_server(tmp_path, worksession_files):
     project_root.mkdir(exist_ok=True)
     model_path = project_root / "Main.3dm"
     model_path.touch()
-    store = AlmondStore(project_root / ".almond" / "scene.sqlite3")
+    store = RhinoBeyondStore(project_root / ".rhinobeyond" / "scene.sqlite3")
     state = {"worksession_files": worksession_files}
 
     def send(raw):
@@ -51,7 +51,7 @@ def _make_context_server(tmp_path, worksession_files):
 
 def test_project_file_required_attachments_and_notes_store_and_migration(tmp_path):
     db_path = tmp_path / "scene.sqlite3"
-    store = AlmondStore(db_path)
+    store = RhinoBeyondStore(db_path)
 
     from uuid import UUID
 
@@ -100,7 +100,7 @@ def test_project_file_required_attachments_and_notes_store_and_migration(tmp_pat
         conn.execute("ALTER TABLE _old_pf RENAME TO project_files")
         conn.commit()
 
-    migrated = AlmondStore(db_path)
+    migrated = RhinoBeyondStore(db_path)
     assert migrated.list_project_files()["files"] == [{
         "file_name": "Tower.3dm",
         "description": "Updated description",
@@ -181,7 +181,7 @@ def test_context_06_attach_references_resolves_required_and_explicit_paths(tmp_p
     for f in (structure, facade, site, extra):
         f.write_bytes(b"3dm")
 
-    store = AlmondStore(project_root / ".almond" / "scene.sqlite3")
+    store = RhinoBeyondStore(project_root / ".rhinobeyond" / "scene.sqlite3")
     store.upsert_project_file(
         "Main.3dm",
         required_attachments=["Structure.3dm", "links/Facade.3dm", "Site.3dm"],

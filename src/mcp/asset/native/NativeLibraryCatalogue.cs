@@ -6,7 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     // A fixed read-only process on a background task; no Rhino document or MCP
     // connection is created. AssetRepository remains the catalogue policy owner.
@@ -16,18 +16,18 @@ namespace RhinoAlmondBridge
 
         private static async Task<JObject> ReadSnapshotCoreAsync()
         {
-            string runtime = AlmondEngine.RuntimeEnvironment.RuntimeDirectory(typeof(NativeLibraryCatalogue).Assembly.Location);
-            string sourceRoot = AlmondEngine.RuntimeEnvironment.SourceRoot(runtime);
-            string python = AlmondEngine.RuntimeEnvironment.PythonExecutable(runtime);
+            string runtime = RhinoBeyond.Engine.RuntimeEnvironment.RuntimeDirectory(typeof(NativeLibraryCatalogue).Assembly.Location);
+            string sourceRoot = RhinoBeyond.Engine.RuntimeEnvironment.SourceRoot(runtime);
+            string python = RhinoBeyond.Engine.RuntimeEnvironment.PythonExecutable(runtime);
             if (!File.Exists(python))
-                return Error("library_python_missing", "Installed library lookup needs the Almond Python environment. Configure it, then Reload.");
+                return Error("library_python_missing", "Installed library lookup needs the RhinoBeyond Python environment. Configure it, then Reload.");
             var start = new ProcessStartInfo(python) {
                 WorkingDirectory = sourceRoot, UseShellExecute = false, CreateNoWindow = true,
                 RedirectStandardOutput = true, RedirectStandardError = true
             };
             start.ArgumentList.Add("-B");
             start.ArgumentList.Add("-m");
-            start.ArgumentList.Add("almond_mcp.asset.asset_repository");
+            start.ArgumentList.Add("rhinobeyond.asset.asset_repository");
             start.ArgumentList.Add("--snapshot");
             start.Environment["PYTHONIOENCODING"] = "utf-8";
             start.Environment["PYTHONUTF8"] = "1";
@@ -36,12 +36,12 @@ namespace RhinoAlmondBridge
             {
                 try
                 {
-                    if (!process.Start()) return Error("library_export_failed", "The installed library reader could not start. Reload after checking the Almond environment.");
+                    if (!process.Start()) return Error("library_export_failed", "The installed library reader could not start. Reload after checking the RhinoBeyond environment.");
                     var output = ReadBounded(process.StandardOutput.BaseStream, 16 * 1024 * 1024, timeout.Token);
                     var errors = ReadBounded(process.StandardError.BaseStream, 65536, timeout.Token);
                     await Task.WhenAll(output, errors, process.WaitForExitAsync(timeout.Token)).ConfigureAwait(false);
                     if (process.ExitCode != 0)
-                        return Error("library_export_failed", "Installed library lookup failed. Check its manifest and Almond environment, then Reload.");
+                        return Error("library_export_failed", "Installed library lookup failed. Check its manifest and RhinoBeyond environment, then Reload.");
                     return JObject.Parse(await output.ConfigureAwait(false));
                 }
                 catch (OperationCanceledException)
@@ -50,7 +50,7 @@ namespace RhinoAlmondBridge
                 }
                 catch (Exception)
                 {
-                    return Error("library_export_invalid", "The installed library reader returned an invalid or oversized snapshot. Reload after checking the Almond environment.");
+                    return Error("library_export_invalid", "The installed library reader returned an invalid or oversized snapshot. Reload after checking the RhinoBeyond environment.");
                 }
                 finally
                 {

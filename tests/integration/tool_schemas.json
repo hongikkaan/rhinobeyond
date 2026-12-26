@@ -7207,7 +7207,7 @@
       "properties": {
         "output_path": {
           "type": "string",
-          "description": "`.almond/produced/` 또는 `.almond/tmp/` 내부의 .pdf 저장 경로. 상대경로는 활성 Plan 폴더(미지정 시 `.almond/tmp/exports/`) 기준. 생략 시 활성 Plan/연결 임시 폴더에 저장."
+          "description": "`.rhinobeyond/produced/` 또는 `.rhinobeyond/tmp/` 내부의 .pdf 저장 경로. 상대경로는 활성 Plan 폴더(미지정 시 `.rhinobeyond/tmp/exports/`) 기준. 생략 시 활성 Plan/연결 임시 폴더에 저장."
         },
         "layout_names": {
           "anyOf": [
@@ -7622,7 +7622,7 @@
         },
         "display_mode": {
           "type": "string",
-          "description": "적용할 표시 모드 이름 또는 ID. PlanSection 2D는 Recipe 모드(`ALMOND Drawing`), 비-PlanSection 클리핑/3D는 `AGENT_Section` 권장(`create`에서 `clipping_plane_ids` 지정 시 기본 자동 적용)."
+          "description": "적용할 표시 모드 이름 또는 ID. PlanSection 2D는 해당 문서에 설치된 Recipe 표시 모드, 비-PlanSection 클리핑/3D는 `AGENT_Section` 권장(`create`에서 `clipping_plane_ids` 지정 시 사용 가능한 경우 자동 적용)."
         },
         "clipping_plane_ids": {
           "anyOf": [
@@ -8401,7 +8401,7 @@
               }
             ]
           },
-          "description": "`ALMOND_IN_` 포트 이름과 `input_ports`의 타입·단위·필수 조건을 사용한다."
+          "description": "기존 감사 대상 정의의 `ALMOND_IN_` 포트 이름과 `input_ports`의 타입·단위·필수 조건을 사용한다."
         },
         "seed": {
           "anyOf": [
@@ -13496,7 +13496,7 @@
             },
             "plan_artifact_dir": {
               "type": "string",
-              "description": "버전별 폴더를 담는 Plan 루트(`.almond/produced/<상위 plan_id>/<plan_id>`)."
+              "description": "버전별 폴더를 담는 Plan 루트(`.rhinobeyond/produced/[<file_id>/]<상위 plan_id>/<plan_id>`)."
             },
             "previous_id": {
               "anyOf": [
@@ -14132,7 +14132,7 @@
               "type": "null"
             }
           ],
-          "description": "이번 Plan 버전에서 만들어 제출한 구체적 설계 산출물 배열(전체 교체). 예: `file: .almond/produced/<file_id>/plan_xxx/01/review.pdf`, `layout: 1F_PLAN`, `named view: Entry_Iso`. 작업 중인 `.3dm` 프로젝트 모델 파일은 여기에 넣지 말고 `file_name`에 등록한다. 생략·`null`은 유지, `[]`는 비운다."
+          "description": "이번 Plan 버전에서 만들어 제출한 구체적 설계 산출물 배열(전체 교체). 예: `file: .rhinobeyond/produced/<file_id>/plan_xxx/01/review.pdf`, `layout: 1F_PLAN`, `named view: Entry_Iso`. 작업 중인 `.3dm` 프로젝트 모델 파일은 여기에 넣지 말고 `file_name`에 등록한다. 생략·`null`은 유지, `[]`는 비운다."
         },
         "parent_plan": {
           "anyOf": [
@@ -18581,7 +18581,7 @@
               "type": "null"
             }
           ],
-          "description": "현재 프로젝트 .almond/scene.sqlite3에서 읽기 전용으로 검증할 Plan ID."
+          "description": "현재 프로젝트 .rhinobeyond/scene.sqlite3에서 읽기 전용으로 검증할 Plan ID."
         },
         "version_no": {
           "anyOf": [
@@ -20794,7 +20794,7 @@
         },
         "artifact_name": {
           "type": "string",
-          "description": "선택적 폴더명 재정의. 생략하면 `parent_plan` 계층에 따라 `.almond/produced/<file_id>/<상위 plan_id>/<plan_id>`를 자동 사용. 버전 번호(`01`/`v01`/`Version_01` 등)는 입력 불가."
+          "description": "선택적 폴더명 재정의. 생략하면 `parent_plan` 계층에 따라 `.rhinobeyond/produced/<file_id>/<상위 plan_id>/<plan_id>`를 자동 사용. 버전 번호(`01`/`v01`/`Version_01` 등)는 입력 불가."
         },
         "grounding": {
           "anyOf": [

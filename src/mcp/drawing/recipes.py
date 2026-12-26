@@ -3,10 +3,10 @@
 from functools import partial
 import json
 
-from almond_mcp.drawing.standard import STANDARD_D, STANDARD_D_ID
-from almond_mcp.query_output import query_output, select_result_records, validate_field_groups
-from almond_mcp.tool_declarations import public_tool
-from almond_mcp.tool_response import error_payload
+from rhinobeyond.drawing.standard import STANDARD_D, STANDARD_D_ID
+from rhinobeyond.query_output import query_output, select_result_records, validate_field_groups
+from rhinobeyond.tool_declarations import public_tool
+from rhinobeyond.tool_response import error_payload
 
 
 _RECIPE_FIELDS = {"recipe_id", "name", "description", "projection"}

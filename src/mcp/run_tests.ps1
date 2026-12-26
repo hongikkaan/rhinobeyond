@@ -5,7 +5,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 & (Join-Path $PSScriptRoot '../runtime/use_offline_environment.ps1') -Development:$Development -DotNet $DotNet -PythonExecutable $PythonExecutable -ScratchDirectory $ScratchDirectory
-$python = $env:ALMOND_TEST_PYTHON
+$python = $env:RHINOBEYOND_TEST_PYTHON
 # Keep Windows test paths short and isolate concurrent runs.
 do {
     $pytestTemporary = Join-Path $env:TEMP ('p' + [guid]::NewGuid().ToString('N').Substring(0, 8))

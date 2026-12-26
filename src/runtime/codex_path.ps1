@@ -1,6 +1,6 @@
 ﻿# Resolve an installed Codex CLI without persisting update-specific hash paths.
 # Version probes start no agent, MCP service, installer or updater.
-function Get-AlmondCodexVersion([string]$Path) {
+function Get-RhinoBeyondCodexVersion([string]$Path) {
     if ([string]::IsNullOrWhiteSpace($Path) -or
         -not [IO.Path]::IsPathRooted($Path) -or
         [IO.Path]::GetExtension($Path) -ine '.exe' -or
@@ -37,10 +37,10 @@ function Get-AlmondCodexVersion([string]$Path) {
     }
 }
 
-function Resolve-AlmondCodex([string]$PreferredPath = 'auto') {
+function Resolve-RhinoBeyondCodex([string]$PreferredPath = 'auto') {
     # A valid explicit setting wins. A stale/misspelled setting falls back to discovery.
     if ($PreferredPath -and $PreferredPath -ine 'auto') {
-        $preferred = Get-AlmondCodexVersion ([Environment]::ExpandEnvironmentVariables($PreferredPath))
+        $preferred = Get-RhinoBeyondCodexVersion ([Environment]::ExpandEnvironmentVariables($PreferredPath))
         if ($null -ne $preferred) { return $preferred.Path }
     }
     $candidates = @()
@@ -59,11 +59,11 @@ function Resolve-AlmondCodex([string]$PreferredPath = 'auto') {
     $candidates += @(Get-Command codex -CommandType Application -All -ErrorAction SilentlyContinue |
         ForEach-Object { $_.Source })
     $available = @(foreach ($candidate in ($candidates | Select-Object -Unique)) {
-        $probe = Get-AlmondCodexVersion $candidate
+        $probe = Get-RhinoBeyondCodexVersion $candidate
         if ($null -ne $probe) { $probe }
     })
     if ($available.Count -eq 0) {
-        throw 'No runnable Codex CLI was found in the installed locations. Open the Codex app once, then run almond or Almond Start again. No settings or software were installed or updated.'
+        throw 'No runnable Codex CLI was found in the installed locations. Open the Codex app once, then run codex or RhinoBeyond Start again. No settings or software were installed or updated.'
     }
     # Prefer a newer installed CLI, not an older PATH shim. Equal-core stable builds win.
     $selected = $available | Sort-Object CoreVersion, Stable -Descending | Select-Object -First 1

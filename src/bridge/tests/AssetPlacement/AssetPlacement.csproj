@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Rhino3dm" Version="8.35.0" />
+    <Compile Include="../../../mcp/rhino/ModelKeyReader.cs" />
     <Compile Include="../../../mcp/asset/native/AssetFileHash.cs" />
     <Compile Include="../../../mcp/asset/native/FurnitureAssetManager.cs" />
     <Compile Include="../../../mcp/drawing/native/DrawingHatches.cs" />

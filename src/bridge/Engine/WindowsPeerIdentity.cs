@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Runtime.InteropServices;
 
-namespace AlmondEngine;
+namespace RhinoBeyond.Engine;
 
 internal readonly record struct WorkerIdentity(int Pid, string StartTicks)
 {

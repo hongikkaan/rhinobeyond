@@ -22,7 +22,8 @@ from owned_process import authorize_owned, launch_owned, read_owned_identity, re
 from process_identity import process_identity_alive
 from storage_cleanup import plain_descendant
 from execution_invocation import Invocation, result_dict
-from execution_recovery import read_bound_execution
+from execution_recovery import retained_locations, read_bound_execution
+from retained_records import retained_schema
 
 
 TERMINAL = {"completed", "rejected", "save_failed"}
@@ -39,7 +40,7 @@ import System
 
 _close = json.loads(base64.b64decode("__PAYLOAD__").decode("ascii"))
 _target = _close["target"]
-_receipt = dict(schema="almond-close-guard", request_id=_close["request_id"],
+_receipt = dict(schema="rhinobeyond-close-guard", request_id=_close["request_id"],
                 nonce=_close["nonce"], target=_target, state="rejected", reason="")
 
 def _publish_close():
@@ -170,7 +171,7 @@ class RhinoExit:
             guard = read_json(path)
         except FileNotFoundError:
             return state
-        if (guard.get("schema") != "almond-close-guard" or any(
+        if (not retained_schema(guard, "close-guard") or any(
                 guard.get(key) != record[key] for key in ("request_id", "nonce", "target"))
                 or guard.get("state") not in {"rejected", "exit_dispatched", "exit_returned"}):
             raise RuntimeError("Close guard receipt does not match this exact request.")
@@ -198,9 +199,9 @@ class SessionCloser:
         if path.stat().st_size > 65536:
             raise ValueError("Close request exceeds its retained limit.")
         record = read_json(path)
-        if record.get("schema") != "almond-session-close" or record.get("request_id") != request_id:
+        if not retained_schema(record, "session-close") or record.get("request_id") != request_id:
             raise ValueError("Retained close request identity is invalid.")
-        return record
+        return dict(record, schema="rhinobeyond-session-close")
 
     def persist(self, record, *, claim=False):
         directory = self.directory(record["request_id"])
@@ -321,7 +322,11 @@ class SessionCloser:
         # Recover only the Save issued after this request's persisted baseline.
         # This is a read, never permission to continue into Exit.
         try:
-            path = Path(record["binding"]["session_dir"]) / "rhinocode.json"
+            locations = retained_locations(record["binding"])
+            # A missing session cannot prove the former worker never sent Save.
+            if not Path(locations["ready_path"]).is_file():
+                return
+            path = plain_descendant(Path(locations["session_dir"]) / "rhinocode.json", Path(locations["storage"]))
             journal = read_json(path) if path.is_file() else None
             unchanged = ((journal is None and record.get("save_baseline") is None) or
                          (journal is not None and journal.get("request_id") == record.get("save_baseline")))
@@ -401,7 +406,7 @@ class SessionCloser:
 
     async def _run_new(self, broker, conn, request_id):
         async with conn.lock:
-            record = dict(schema="almond-session-close", version=1, request_id=request_id,
+            record = dict(schema="rhinobeyond-session-close", version=1, request_id=request_id,
                           nonce=uuid4().hex, connection_id=conn.connection_id,
                           binding=dict(conn.binding),
                           target={key: conn.binding[key] for key in IDENTITY},
@@ -488,4 +493,4 @@ class SessionCloser:
                 or status.get("state") != "connected"):
             raise RuntimeError("The saved Rhino document or binding changed; Exit was not sent.")
         if status.get("read_only") is not False or type(status.get("modified")) is not bool:
-            raise RuntimeError("Writable document state is unavailable. Load the updated AlmondRhino; no Exit was sent.")
+            raise RuntimeError("Writable document state is unavailable. Load the updated RhinoBeyond; no Exit was sent.")

@@ -9,7 +9,7 @@ using Rhino.DocObjects;
 using Rhino.FileIO;
 using Rhino.Geometry;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     /// <summary>Clear the bound document's local temp tree while retaining its root layer.</summary>
     public static class StepTempCleanup
@@ -128,7 +128,7 @@ namespace RhinoAlmondBridge
                     catch (Exception error)
                     {
                         failureMessage = error.Message;
-                        try { RhinoApp.WriteLine($"Almond temp cleanup failed before rollback: {error}"); }
+                        try { RhinoApp.WriteLine($"RhinoBeyond temp cleanup failed before rollback: {error}"); }
                         catch { /* Undo is required even if the command log is unavailable. */ }
                         throw;
                     }

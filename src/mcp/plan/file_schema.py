@@ -3,7 +3,7 @@ import json
 import ntpath
 import re
 
-from almond_mcp.scene.schema import initialize_file_views, migrate_scene_file_keys
+from rhinobeyond.scene.schema import initialize_file_views, migrate_scene_file_keys
 
 
 TARGET_FILE_LABEL = re.compile(r'^(?:대상\s*(?:파일|모델|문서)|target\s+(?:file|model|document))\s*[:：]\s*(.+)$',

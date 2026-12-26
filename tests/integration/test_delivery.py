@@ -26,11 +26,11 @@ def test_engine_digest_mismatch(tmp_path):
     verifier = tmp_path / VERIFIER
     verifier.parent.mkdir(parents=True)
     shutil.copyfile(ROOT / VERIFIER, verifier)
-    (tmp_path / "src/bridge/AlmondRhino").mkdir()
-    bundle = tmp_path / "src/rhp/AlmondRhino/plugin-runtime"
+    (tmp_path / "src/bridge/RhinoBeyond").mkdir()
+    bundle = tmp_path / "src/rhp/RhinoBeyond/plugin-runtime"
     bundle.mkdir(parents=True)
-    (bundle / "AlmondRhino.rhp").write_bytes(b"fixture plugin")
-    engine = bundle / "Almond.Engine.dll"
+    (bundle / "RhinoBeyond.rhp").write_bytes(b"fixture plugin")
+    engine = bundle / "RhinoBeyond.Engine.dll"
     engine.write_bytes(b"recorded fixture engine")
     result = verify_runtime(tmp_path, "--component", "beyond", "--record")
     assert result.returncode == 0, result.stdout + result.stderr
@@ -38,7 +38,7 @@ def test_engine_digest_mismatch(tmp_path):
     engine.write_bytes(b"changed fixture engine")
     result = verify_runtime(tmp_path, "--component", "beyond")
     assert result.returncode != 0
-    assert "runtime differs" in result.stderr and "Almond.Engine.dll" in result.stderr
+    assert "runtime differs" in result.stderr and "RhinoBeyond.Engine.dll" in result.stderr
 
 
 def run_registration(tmp_path, script, *options):

@@ -3,12 +3,12 @@ import json
 
 from pydantic import StrictBool, StrictInt
 
-from almond_mcp.managed_paths import bound_model_path
-from almond_mcp.script.output import format_rhino_execution
-from almond_mcp.script.source import prepare_source
-from almond_mcp.standalone import needs_document
-from almond_mcp.tool_declarations import public_tool
-from almond_mcp.tool_response import error_payload
+from rhinobeyond.managed_paths import bound_model_path
+from rhinobeyond.script.output import format_rhino_execution
+from rhinobeyond.script.source import prepare_source
+from rhinobeyond.standalone import needs_document
+from rhinobeyond.tool_declarations import public_tool
+from rhinobeyond.tool_response import error_payload
 
 
 def register(mcp, context):
@@ -30,7 +30,7 @@ def register(mcp, context):
         execute = getattr(context, "_execute_rhinocode", None)
         if execute is None:
             return json.dumps({**error_payload(
-                "RhinoCode execution requires a bound Almond runtime and StartScriptServer in its Rhino.",
+                "RhinoCode execution requires a bound RhinoBeyond runtime and StartScriptServer in its Rhino.",
                 error_code="rhinocode_unavailable"), "mutation_state": "not_started"})
         # All public source runs in ScriptEditor. Private native recipes use
         # their own sender and are not callers of this public tool.

@@ -6,7 +6,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "src/mcp"))
-from almond_mcp import __version__
+from rhinobeyond import __version__
 
 
 def bridge_version() -> str:
@@ -21,7 +21,7 @@ def bridge_version() -> str:
 
 
 def write_yak_manifest(destination: Path) -> None:
-    template = (ROOT / "src/bridge/RhinoAlmondBridge/yak/manifest.yml").read_bytes()
+    template = (ROOT / "src/bridge/RhinoBeyondBridge/yak/manifest.yml").read_bytes()
     if template.count(b"@VERSION@") != 1:
         raise ValueError("Expected exactly one Yak version placeholder.")
     destination.write_bytes(template.replace(b"@VERSION@", bridge_version().encode("ascii")))

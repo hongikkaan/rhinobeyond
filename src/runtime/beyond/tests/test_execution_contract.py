@@ -195,7 +195,7 @@ def test_unconfirmed_connection_reconciles_once_native_drains(execution_root):
 
             # Undrained native.json keeps blocking read-only and mutation tools.
             write_json(f"{session_dir}/native.json", {
-                "schema": "almond-native", "storage_protocol": STORAGE_PROTOCOL,
+                "schema": "rhinobeyond-native", "storage_protocol": STORAGE_PROTOCOL,
                 "token": conn.token, "phase": "running", "pending": 1, "sequence": 1,
             })
             await rejected(broker, OBSERVE, connection_id=connection_id)
@@ -203,7 +203,7 @@ def test_unconfirmed_connection_reconciles_once_native_drains(execution_root):
 
             # Drained native.json + connected Rhino status still rejects mutation first, then reconciles on read-only.
             write_json(f"{session_dir}/native.json", {
-                "schema": "almond-native", "storage_protocol": STORAGE_PROTOCOL,
+                "schema": "rhinobeyond-native", "storage_protocol": STORAGE_PROTOCOL,
                 "token": conn.token, "phase": "listening", "pending": 0, "sequence": 2,
             })
             mutation_error = await rejected(broker, EXECUTE, connection_id=connection_id, code="result = 1")

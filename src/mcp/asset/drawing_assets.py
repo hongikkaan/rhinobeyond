@@ -13,10 +13,10 @@ from uuid import uuid4
 
 import numpy as np
 
-from almond_mcp.asset import drafting, preparation
-from almond_mcp.asset.files import asset_file_lock, write_json
-from almond_mcp.asset._source_publication import PENDING_MANIFEST, PublicationUnconfirmed, publish_revision
-from almond_mcp.asset.library_index import asset_categories
+from rhinobeyond.asset import drafting, preparation
+from rhinobeyond.asset.files import asset_file_lock, write_json
+from rhinobeyond.asset._source_publication import PENDING_MANIFEST, PublicationUnconfirmed, publish_revision
+from rhinobeyond.asset.library_index import asset_categories
 
 
 MANIFEST_LOCK = ".register.lock"
@@ -60,7 +60,7 @@ def _native_triangles(source: Path, model: Path, output: Path, extract):
         raise ValueError("Native triangle artifact checksum differs from acknowledgement")
     artifact = json.loads(data)
     for record in (result, artifact):
-        if (record.get("schema") != "almond-triangles/v1" or record.get("units") != "mm" or
+        if (record.get("schema") != "rhinobeyond-triangles/v1" or record.get("units") != "mm" or
                 record.get("up_axis") != "z" or record.get("origin") not in {"bottom_center", "preserved"} or
                 str(record.get("input_sha256", "")).upper() != input_hash or
                 str(record.get("source_sha256", "")).upper() != expected):
@@ -177,7 +177,7 @@ def register_prepared_3dm(root: Path, *, source_3dm: str, asset_id: str, name: s
                 file=record["file"] if canonical else f"{prefix}/{MODEL_FILENAME}", sha256=source_hash, format="3dm",
                 dimensions_mm=dimensions_mm, volume_m3=_volume_m3(dimensions_mm),
                 drawing_package=prefix + "/drawing", drawing_roles=["plan"],
-                match_status="measured_geometry", schema="almond-drawing-asset/v1",
+                match_status="measured_geometry", schema="rhinobeyond-drawing-asset/v1",
                 source={"path": str(source.resolve()), "sha256": input_hash,
                         "registered_at": datetime.now(timezone.utc).isoformat(),
                         "visual_review": source_record["visual_review"]},

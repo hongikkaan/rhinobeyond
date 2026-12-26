@@ -7,7 +7,7 @@ using Rhino;
 using Rhino.DocObjects;
 using Rhino.Geometry;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     /// <summary>Bounded planar-face extension using ScriptExecutor's existing Undo scope.</summary>
     public static class PlanarFaceEditing

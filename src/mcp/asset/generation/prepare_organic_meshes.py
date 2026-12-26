@@ -58,7 +58,7 @@ for asset in batch['assets']:
         if triangle_count <= asset['target_triangles'] + 100:
             break
         print('REDUCING', aid, triangle_count, 'pass', attempt + 1, flush=True)
-        modifier = obj.modifiers.new('Almond detailed derivative', 'DECIMATE')
+        modifier = obj.modifiers.new('RhinoBeyond detailed derivative', 'DECIMATE')
         modifier.ratio = asset['target_triangles'] / triangle_count
         modifier.use_collapse_triangulate = True
         bpy.ops.object.modifier_apply(modifier=modifier.name)

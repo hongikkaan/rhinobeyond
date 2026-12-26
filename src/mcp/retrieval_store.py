@@ -1,28 +1,28 @@
-"""Persistent structured retrieval and scene state for AlmondMCP."""
+"""Persistent structured retrieval and scene state for RhinoBeyondMCP."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
 # Public compatibility exports retain one exception identity across features.
-from almond_mcp.store_common import (
+from rhinobeyond.store_common import (
     RETIRED_LIBRARY_ID, _utc_now, _json, _decode, _NativeRejected,
     ComponentReconciliationError, DrawingSheetReconciliationError,
 )
 
 
-from almond_mcp.asset.store import AssetsStore
-from almond_mcp.scene.holons import ComponentsStore
-from almond_mcp.drawing.store import DrawingsStore
-from almond_mcp.grasshopper.store import GrasshopperStore
-from almond_mcp.plan.files import ProjectFilesStore
-from almond_mcp.plan.store import PlanningStore
-from almond_mcp.scene.store import ScenesStore
-from almond_mcp.analysis.store import StructureStore
-from almond_mcp.store_database import StoreDatabase
+from rhinobeyond.asset.store import AssetsStore
+from rhinobeyond.scene.holons import ComponentsStore
+from rhinobeyond.drawing.store import DrawingsStore
+from rhinobeyond.grasshopper.store import GrasshopperStore
+from rhinobeyond.plan.files import ProjectFilesStore
+from rhinobeyond.plan.store import PlanningStore
+from rhinobeyond.scene.store import ScenesStore
+from rhinobeyond.analysis.store import StructureStore
+from rhinobeyond.store_database import StoreDatabase
 
 
-class AlmondStore(
+class RhinoBeyondStore(
     ScenesStore, ComponentsStore, GrasshopperStore,
     StructureStore, PlanningStore, ProjectFilesStore, DrawingsStore, AssetsStore,
 ):

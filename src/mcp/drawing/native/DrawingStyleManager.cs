@@ -8,7 +8,7 @@ using Newtonsoft.Json.Linq;
 using Rhino;
 using Rhino.DocObjects;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     public class DrawingStyleManager
     {
@@ -126,7 +126,7 @@ namespace RhinoAlmondBridge
                     return result;
                 }
 
-                var mutation = AlmondEngine.NativeUndoRecord.Run(doc, "Apply Almond drawing style", () =>
+                var mutation = RhinoBeyond.Engine.NativeUndoRecord.Run(doc, "Apply RhinoBeyond drawing style", () =>
                 {
                     foreach (var (definition, index) in changedPatterns)
                     {
@@ -206,7 +206,7 @@ namespace RhinoAlmondBridge
             if (missingNames.Count == 0)
                 return definitions;
             if (string.IsNullOrWhiteSpace(manifestPath))
-                throw new ArgumentException("Almond linetype manifest path is unavailable.");
+                throw new ArgumentException("RhinoBeyond linetype manifest path is unavailable.");
 
             JObject manifest;
             try
@@ -219,7 +219,7 @@ namespace RhinoAlmondBridge
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is JsonException)
             {
                 throw new InvalidOperationException(
-                    $"Could not read the Almond linetype manifest at {manifestPath}: {ex.Message}", ex);
+                    $"Could not read the RhinoBeyond linetype manifest at {manifestPath}: {ex.Message}", ex);
             }
 
             foreach (var entry in manifest.Properties())
@@ -236,7 +236,7 @@ namespace RhinoAlmondBridge
 
             foreach (string name in missingNames)
                 if (!definitions.ContainsKey(name))
-                    throw new ArgumentException($"Linetype {name} is missing from the Almond linetype manifest at {manifestPath}.");
+                    throw new ArgumentException($"Linetype {name} is missing from the RhinoBeyond linetype manifest at {manifestPath}.");
             return definitions;
         }
 

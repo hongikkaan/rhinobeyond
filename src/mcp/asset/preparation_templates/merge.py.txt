@@ -28,7 +28,7 @@ def _asset_merge(bound_doc):
     config = _asset_json(__JOB_JSON__)
     job = config["job_dir"]
     normalized = _os.path.join(job, "normalized.3dm")
-    report = {"schema": "almond-asset-preparation/v1", "stage": "merge", "status": "error",
+    report = {"schema": "rhinobeyond-asset-preparation/v1", "stage": "merge", "status": "error",
               "operation_id": config["operation_id"], "source_sha256": config["source_sha256"],
               "command": "_MergeAllCoplanarFaces", "command_applied": False,
               "mutation_started": False, "document_file_saved": False, "previews": []}

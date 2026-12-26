@@ -1,8 +1,8 @@
 """The inert and executable catalogs share source metadata, not mutable schemas."""
 import pytest
 
-from almond_mcp.output_contracts import public_tool_contract
-from almond_mcp.registration import inspect_declarations
+from rhinobeyond.output_contracts import public_tool_contract
+from rhinobeyond.registration import inspect_declarations
 
 
 def test_captured_source_is_authoritative(tmp_path):

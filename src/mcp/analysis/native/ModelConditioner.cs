@@ -6,7 +6,7 @@ using Rhino.DocObjects;
 using Rhino.Geometry;
 using Rhino.Geometry.Intersect;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     // ── Conditioned element shapes (consumed by KarambaAdapter) ──────────────
     //
@@ -670,7 +670,6 @@ namespace RhinoAlmondBridge
             return result;
         }
 
-        private static readonly string[] SectionKeys = { "section", "Almond.Section" };
         private static readonly System.Text.RegularExpressions.Regex SectionText = new System.Text.RegularExpressions.Regex(
             @"^\s*(rect|box|chs)\s+([0-9.]+)\s*[x*]\s*([0-9.]+)(?:\s*[x*]\s*([0-9.]+))?\s*(mm|cm|m)?\s*$",
             System.Text.RegularExpressions.RegexOptions.IgnoreCase);
@@ -684,7 +683,7 @@ namespace RhinoAlmondBridge
         /// </summary>
         public static SectionSpec SectionFromUserText(RhinoObject obj, double unitScaleToMeters, List<string> warnings)
         {
-            var text = SectionKeys.Select(k => obj?.Attributes.GetUserString(k)).FirstOrDefault(v => !string.IsNullOrWhiteSpace(v));
+            var text = ModelKeyReader.Section(k => obj?.Attributes.GetUserString(k));
             if (text == null) return null;
             var m = SectionText.Match(text);
             var inv = System.Globalization.CultureInfo.InvariantCulture;

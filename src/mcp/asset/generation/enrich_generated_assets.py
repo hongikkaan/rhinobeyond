@@ -1,16 +1,21 @@
 """Upgrade existing normalised models without regenerating or moving geometry."""
+import argparse
 import json
 import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(REPO / "src" / "mcp"))
-from almond_mcp import __version__
-from almond_mcp.asset.asset_passport import AssetPassport, enrich_asset
+from rhinobeyond import __version__
+from rhinobeyond.asset.asset_passport import AssetPassport, enrich_asset
 
 
 def main():
-    library = REPO / "asset" / "models" / "GeneratedAssetfiles"
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--library", required=True, type=Path)
+    library = parser.parse_args().library
+    if library.resolve() == (REPO / "asset" / "models" / "GeneratedAssetfiles").resolve():
+        parser.error("Choose a separate library. The original pack is read only.")
     manifest_path = library / "manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     for asset in manifest["assets"]:

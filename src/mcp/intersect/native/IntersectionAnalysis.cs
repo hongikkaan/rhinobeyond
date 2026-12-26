@@ -10,7 +10,7 @@ using Rhino;
 using Rhino.DocObjects;
 using Rhino.Geometry;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     // Detached observations. A handle identifies a world-space occurrence, never a definition to edit.
     public static class IntersectionAnalysis
@@ -80,7 +80,7 @@ namespace RhinoAlmondBridge
                 if (offset > candidates.Count) throw new ArgumentException("Cursor is outside this unchanged candidate set.");
                 var rows = new JArray();
                 var answer = new JObject {
-                    ["status"] = "success", ["schema"] = "almond-component-intersections/v2",
+                    ["status"] = "success", ["schema"] = "rhinobeyond-component-intersections/v2",
                     ["model_path"] = doc.Path, ["document_units"] = doc.ModelUnitSystem.ToString(),
                     ["tolerance_model_units"] = tolerance, ["include_blocks"] = includeBlocks,
                     ["object_ids"] = new JArray(ids.Distinct().OrderBy(id => id).Select(id => id.ToString("D"))),
@@ -479,7 +479,7 @@ namespace RhinoAlmondBridge
                 : ComponentOperations.CheckIntersectVolumes(doc, ids, maxPairs, includeBlocks, cursor, identifyDuplicates: true);
             if ((string)result["status"] == "success")
             {
-                result["schema"] = "almond-object-intersections/v1";
+                result["schema"] = "rhinobeyond-object-intersections/v1";
                 result["limitations"][0] = "All distinct pairs within the explicit object set are considered; groups do not expand it. include_blocks controls block occurrence traversal.";
             }
             return result;

@@ -32,7 +32,7 @@ def rhinocode_settled(session: Path) -> bool:
 
 def duplicate_removal_settled(session: Path, marker: dict) -> bool:
     """An exact terminal receipt, native drain, or verified Rhino exit clears the intent."""
-    if (not isinstance(marker, dict) or marker.get("schema") != "almond-duplicate-removal"
+    if (not isinstance(marker, dict) or marker.get("schema") != "rhinobeyond-duplicate-removal"
             or marker.get("storage_protocol") != STORAGE_PROTOCOL or marker.get("token") != session.name
             or not all(isinstance(marker.get(key), str) and marker[key] for key in (
                 "model_path", "object_id", "operation_id", "request_id")) or not isinstance(marker.get("rhino"), dict)):
@@ -43,7 +43,7 @@ def duplicate_removal_settled(session: Path, marker: dict) -> bool:
         native = read_json(session / "native.json")
     except (OSError, ValueError):
         return False
-    if (not isinstance(native, dict) or native.get("schema") != "almond-native"
+    if (not isinstance(native, dict) or native.get("schema") != "rhinobeyond-native"
             or native.get("storage_protocol") != STORAGE_PROTOCOL or native.get("token") != marker["token"]
             or type(native.get("pending")) is not int or native["pending"] != 0):
         return False
@@ -195,10 +195,10 @@ def cleanup_retired_sessions(storage: Path, *, exclude_token: str = "") -> list[
 if __name__ == "__main__":
     import argparse
     from shared_store import StoreGate
-    parser = argparse.ArgumentParser(description="Reap retired Almond connection metadata after owners release their leases.")
+    parser = argparse.ArgumentParser(description="Reap retired RhinoBeyond connection metadata after owners release their leases.")
     parser.add_argument("--storage", type=Path, required=True)
     storage = parser.parse_args().storage.resolve(strict=True)
-    if storage.name != ".almond":
-        parser.error("storage must be the project's .almond directory")
+    if storage.name != ".rhinobeyond":
+        parser.error("storage must be the project's .rhinobeyond directory")
     with StoreGate(str(storage)):
         cleanup_retired_sessions(storage)

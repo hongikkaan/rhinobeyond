@@ -1,5 +1,5 @@
 """Public Python access to the bundled policies."""
-from almond_mcp.context.policy import (
+from rhinobeyond.context.policy import (
     ABOUT_RHINO,
     BASIC_REFERENCE,
     METADATA_LIBRARY,

@@ -1,5 +1,5 @@
 // Presentation of recorded results only. No solver or invented displacement field.
-const SOLVED = ['api', 'native'];   // Karamba ("api") or Almond's native frame solver
+const SOLVED = ['api', 'native'];   // Karamba ("api") or RhinoBeyond's native frame solver
 const BUCKLING_LIMIT = 1;   // EN 1993-1-1; match the native solver's raw factor check.
 export function finite(value) { return typeof value === 'number' && Number.isFinite(value); }
 export function deflectionText(value) { return Number(value.toPrecision(6)) + ' mm'; }
@@ -35,7 +35,7 @@ export function engineLabel(result, settings) {
     m.design_basis === 'unfactored' ? 'unfactored G + Q' :
     settings?.uls_combination === '6.10ab' ? 'EN 1990 6.10a/b' : 'EN 1990';
   const method = m.stability?.method || 'first-order';
-  return 'Almond native · ' + method + ' · ' + basis;
+  return 'RhinoBeyond native · ' + method + ' · ' + basis;
 }
 // alpha_cr: >= 10 first order is adequate, 1-10 second-order (P-Delta) was used, <= 1 unstable (EN 1993-1-1 5.2.1)
 export function stabilityState(result, native) {

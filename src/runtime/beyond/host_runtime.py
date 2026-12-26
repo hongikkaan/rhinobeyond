@@ -1,4 +1,4 @@
-"""Shared paths and the inspected contract without loading the Almond server."""
+"""Shared paths and the inspected contract without loading the RhinoBeyond server."""
 from __future__ import annotations
 
 import hashlib
@@ -7,14 +7,14 @@ from importlib.metadata import version
 import json
 import sys
 from pathlib import Path
-import almond_mcp
-from almond_mcp.asset.category_menu import category_input_schema
-from almond_mcp.modeling_guidance import content_digest as digest, source_files as guide_files
+import rhinobeyond
+from rhinobeyond.asset.category_menu import category_input_schema
+from rhinobeyond.modeling_guidance import content_digest as digest, source_files as guide_files
 
 ROOT = Path(__file__).resolve().parent
 DOCUMENT_RUNTIME = ROOT.parent
 CHECKOUT = ROOT.parents[2]
-PACKAGE = Path(almond_mcp.__file__).parent
+PACKAGE = Path(rhinobeyond.__file__).parent
 # Use the checkout-local interpreter shared with the Bridge runtime.
 PYTHON = CHECKOUT / "src/engine/.venv/Scripts/python.exe"
 # Keep discovery, leases, and recovery records at their existing location.
@@ -28,7 +28,7 @@ sys.path.insert(0, str(DOCUMENT_RUNTIME))
 
 
 def source_paths(engine: Path) -> dict[str, Path]:
-    from almond_mcp.public_names import PUBLIC_TOOL_NAMES
+    from rhinobeyond.public_names import PUBLIC_TOOL_NAMES
 
     package = PACKAGE
     paths = {
@@ -38,6 +38,10 @@ def source_paths(engine: Path) -> dict[str, Path]:
         "external_session_close": ROOT / "session_close.py",
         "tool_declarations": CHECKOUT / "TOOL-DECLARATIONS-CURRENT.md",
         "project": engine / "project.py",
+        "data_transition": engine / "data_transition.py",
+        "retained_records": engine / "retained_records.py",
+        "session_start": ROOT / "session_start.py",
+        "detached_process": ROOT / "detached_process.py",
         "metadata_io": engine / "metadata_io.py",
         "operation_record": engine / "operation_record.py",
         "process_identity": engine / "process_identity.py",
@@ -53,7 +57,7 @@ def source_paths(engine: Path) -> dict[str, Path]:
         "desktop_runtime": engine / "desktop_runtime.py",
         "workspace": engine / "workspace.py",
         "storage_cleanup": engine / "storage_cleanup.py",
-        "server": Path(almond_mcp.__file__).with_name("server.py"),
+        "server": Path(rhinobeyond.__file__).with_name("server.py"),
         "public_contract_data": package / "public_contract_data.json",
     }
     covered = set(paths.values())
@@ -99,7 +103,7 @@ def check_contract(catalog: dict, engine: Path = DOCUMENT_RUNTIME) -> None:
     for package, expected in catalog["packages"].items():
         actual = version(package)
         if actual != expected:
-            raise RuntimeError(f"Almond external MCP expects {package} {expected}; installed: {actual}. Recheck compatibility.")
+            raise RuntimeError(f"RhinoBeyond external MCP expects {package} {expected}; installed: {actual}. Recheck compatibility.")
     paths = source_paths(engine)
     if set(paths) != set(catalog["sources"]):
         raise RuntimeError(
@@ -131,4 +135,4 @@ def validate_worker_tools(catalog: dict, tools: list[dict]) -> None:
     expected = {t["name"]: schema_identity(t) for t in catalog["tools"]}
     actual = {t["name"]: schema_identity(t) for t in tools if t["name"] != WORKER_STATE_TOOL}
     if expected != actual:
-        raise RuntimeError("Almond worker tool schemas changed. No modeling request was sent.")
+        raise RuntimeError("RhinoBeyond worker tool schemas changed. No modeling request was sent.")

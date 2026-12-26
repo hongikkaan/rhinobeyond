@@ -7,7 +7,7 @@ using Newtonsoft.Json.Linq;
 using Rhino;
 using Rhino.Geometry;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     /// <summary>
     /// Structural validation orchestrator. Tries three pathways in order and

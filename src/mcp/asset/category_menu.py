@@ -5,7 +5,7 @@ from pathlib import Path
 
 from fastmcp.server.middleware import Middleware
 
-from almond_mcp.asset.library_index import asset_categories
+from rhinobeyond.asset.library_index import asset_categories
 
 
 LIBRARIES = (

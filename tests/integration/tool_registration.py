@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = ROOT / "src/mcp"
 sys.path.insert(0, str(PACKAGE))
 
-from almond_mcp.registration import declaration_sources, inspect_declarations
+from rhinobeyond.registration import declaration_sources, inspect_declarations
 
 
 def management_tools():

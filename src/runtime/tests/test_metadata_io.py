@@ -12,6 +12,19 @@ import metadata_io
 from project import read_json, write_json
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows MAX_PATH")
+def test_retained_receipt_fits_when_only_stage_crosses_max_path(tmp_path):
+    path = tmp_path / "complete.json"
+    padding = 232 - len(str(path).encode("utf-16-le")) // 2
+    directory = tmp_path / ("한" * max(1, padding))
+    directory.mkdir()
+    path = directory / "complete.json"
+    write_json(path, {"sequence": 1})
+    write_json(path, {"sequence": 2})
+    assert read_json(path) == {"sequence": 2}
+    assert list(directory.iterdir()) == [path]
+
+
 def test_exclusive_create_preserves_foreign_stage(tmp_path, monkeypatch):
     path = tmp_path / "worker.json"
     write_json(path, {"old": True})

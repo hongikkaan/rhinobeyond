@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import sys
 
-import almond_mcp
+import rhinobeyond
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
@@ -101,8 +101,8 @@ def main():
     parser.add_argument("--start-ticks")
     parser.add_argument("--model", type=Path)
     args = parser.parse_args()
-    if Path(almond_mcp.__file__).resolve().parent != CHECKOUT / "src/mcp":
-        parser.exit(1, "Almond Python sources do not belong to this worktree. Rebuild its environment.\n")
+    if Path(rhinobeyond.__file__).resolve().parent != CHECKOUT / "src/mcp":
+        parser.exit(1, "RhinoBeyond Python sources do not belong to this worktree. Rebuild its environment.\n")
     if args.check_environment:
         return
     if not all((args.pid, args.start_ticks, args.model)):

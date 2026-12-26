@@ -65,7 +65,7 @@
         0
       ],
       "plot_weight_mm": 0.18,
-      "linetype": "ALMOND D ISO 02 Dashed"
+      "linetype": "RHINOBEYOND D ISO 02 Dashed"
     },
     {
       "path": "D::Line::Axis",
@@ -81,7 +81,7 @@
         0
       ],
       "plot_weight_mm": 0.18,
-      "linetype": "ALMOND D ISO 04 Long dash dot"
+      "linetype": "RHINOBEYOND D ISO 04 Long dash dot"
     },
     {
       "path": "D::Dim",

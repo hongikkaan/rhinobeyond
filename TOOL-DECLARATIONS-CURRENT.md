@@ -467,7 +467,7 @@ declare const tools: {
     feedback?: string;
     // `true`면 Rhino 문서의 Temp 하위 레이어·객체를 함께 정리. · 기본값 false
     cleanup_temp?: boolean;
-    // 선택적 폴더명 재정의. 생략하면 `parent_plan` 계층에 따라 `.almond/produced/<file_id>/<상위 plan_id>/<plan_id>`를 자동 사용. 버전 번호(`01`/`v01`/`Version_01` 등)는 입력 불가.
+    // 선택적 폴더명 재정의. 생략하면 `parent_plan` 계층에 따라 `.rhinobeyond/produced/<file_id>/<상위 plan_id>/<plan_id>`를 자동 사용. 버전 번호(`01`/`v01`/`Version_01` 등)는 입력 불가.
     artifact_name?: string;
     // 출발 기준(현황). `next_version`에서는 새로 열리는 다음 버전의 `grounding`으로 기록.
     grounding?: string | null;
@@ -592,7 +592,7 @@ declare const tools: {
         name?: string;
         phase_id?: string;
       } | null;
-      // 버전별 폴더를 담는 Plan 루트(`.almond/produced/<상위 plan_id>/<plan_id>`).
+      // 버전별 폴더를 담는 Plan 루트(`.rhinobeyond/produced/[<file_id>/]<상위 plan_id>/<plan_id>`).
       plan_artifact_dir?: string;
       previous_id?: string | null;
       scene_ids?: string[];
@@ -772,7 +772,7 @@ declare const tools: {
         holon_ids?: string[] | null;
         // 이번 버전 설계의 출발·참고 입력 참조 배열(전체 교체). 항목마다 `<항목 유형>: <이름·경로 등 참조 내용>`을 적는다. 예: `file: drawings/A-101.pdf`(프로젝트 루트 기준 상대경로), `layout: A-101`(Rhino Layout 이름), `named view: Entrance`(Named View 이름). 생략·`null`은 유지, `[]`는 비운다.
         input_refs?: string[] | null;
-        // 이번 Plan 버전에서 만들어 제출한 구체적 설계 산출물 배열(전체 교체). 예: `file: .almond/produced/<file_id>/plan_xxx/01/review.pdf`, `layout: 1F_PLAN`, `named view: Entry_Iso`. 작업 중인 `.3dm` 프로젝트 모델 파일은 여기에 넣지 말고 `file_name`에 등록한다. 생략·`null`은 유지, `[]`는 비운다.
+        // 이번 Plan 버전에서 만들어 제출한 구체적 설계 산출물 배열(전체 교체). 예: `file: .rhinobeyond/produced/<file_id>/plan_xxx/01/review.pdf`, `layout: 1F_PLAN`, `named view: Entry_Iso`. 작업 중인 `.3dm` 프로젝트 모델 파일은 여기에 넣지 말고 `file_name`에 등록한다. 생략·`null`은 유지, `[]`는 비운다.
         output_refs?: string[] | null;
         // 상대 Plan을 자동 수정하거나 참조 대상의 존재를 검사하지 않음.
         parent_plan?: string[] | null;
@@ -3387,7 +3387,7 @@ declare const tools: {
     connection_id: string;
     // grasshopper_02-list_capsules tool의 감사 통과 ID.
     capsule_id: string;
-    // `ALMOND_IN_` 포트 이름과 `input_ports`의 타입·단위·필수 조건을 사용한다.
+    // 기존 감사 대상 정의의 `ALMOND_IN_` 포트 이름과 `input_ports`의 타입·단위·필수 조건을 사용한다.
     inputs: Record<string, number | string | boolean | number[] | string[] | { guids: string[] }>;
     // 확률적 정의에만 정수 시드 사용
     seed?: Integer | null;
@@ -3615,7 +3615,7 @@ declare const tools: {
 declare const tools: {
   mcp__rhino__drawing_07_export_layouts_pdf(args: {
     connection_id: string;
-    // `.almond/produced/` 또는 `.almond/tmp/` 내부의 .pdf 저장 경로. 상대경로는 활성 Plan 폴더(미지정 시 `.almond/tmp/exports/`) 기준. 생략 시 활성 Plan/연결 임시 폴더에 저장.
+    // `.rhinobeyond/produced/` 또는 `.rhinobeyond/tmp/` 내부의 .pdf 저장 경로. 상대경로는 활성 Plan 폴더(미지정 시 `.rhinobeyond/tmp/exports/`) 기준. 생략 시 활성 Plan/연결 임시 폴더에 저장.
     output_path?: string;
     // 내보낼 Layout 이름 목록(layout_ids와 동시 지정 불가).
     layout_names?: string[] | null;
@@ -3740,7 +3740,7 @@ declare const tools: {
 
 ### drawing_10-manage_detail
 
-Layout 위의 Detail 뷰포트를 생성·수정·삭제한다. 용지 경계(mm)·축척·Named View·표시 모드·클리핑 평면·잠금 상태를 Rhino Undo 기록 안에서 적용하고 갱신된 Detail 메타데이터를 반환한다. `create`에서 `clipping_plane_ids`가 비어 있지 않고 `display_mode`를 생략하면 비-PlanSection 클리핑/3D 뷰용 `AGENT_Section`을 자동 적용한다(PlanSection 2D 도면은 Recipe의 `ALMOND Drawing` 등을 지정).
+Layout 위의 Detail 뷰포트를 생성·수정·삭제한다. 용지 경계(mm)·축척·Named View·표시 모드·클리핑 평면·잠금 상태를 Rhino Undo 기록 안에서 적용하고 갱신된 Detail 메타데이터를 반환한다. `create`에서 `clipping_plane_ids`가 비어 있지 않고 `display_mode`를 생략하면 설치된 `AGENT_Section`을 사용할 수 있으면 자동 적용한다. 사용할 수 없으면 Rhino 기본 모드를 유지하고 경고를 반환한다. PlanSection 2D 도면에는 해당 문서에서 사용 가능한 Recipe 표시 모드 이름 또는 ID를 지정한다.
 
 ```ts
 declare const tools: {
@@ -3758,7 +3758,7 @@ declare const tools: {
     scale?: number | null;
     // 적용할 Named View 이름 또는 ID.
     named_view?: string;
-    // 적용할 표시 모드 이름 또는 ID. PlanSection 2D는 Recipe 모드(`ALMOND Drawing`), 비-PlanSection 클리핑/3D는 `AGENT_Section` 권장(`create`에서 `clipping_plane_ids` 지정 시 기본 자동 적용).
+    // 적용할 표시 모드 이름 또는 ID. PlanSection 2D는 해당 문서에 설치된 Recipe 표시 모드, 비-PlanSection 클리핑/3D는 `AGENT_Section` 권장(`create`에서 `clipping_plane_ids` 지정 시 사용 가능한 경우 자동 적용).
     display_mode?: string;
     // Detail에 적용할 클리핑 평면 GUID 목록. []이면 Detail의 모든 클리핑을 해제.
     clipping_plane_ids?: string[] | null;
@@ -4264,7 +4264,7 @@ declare const tools: {
 
 ### judge_05-audit_claims
 
-완료 보고 직전 또는 여러 지시를 받았을 때 현재 프로젝트 `.almond/scene.sqlite3`의 Plan 기록(`output_refs` 실존·`.3dm` 혼입·`takeaways` 성격)을 읽기 전용으로 확인한다. 최종 PDF의 SHA-256 영수증과 미검수 페이지, intersect_01-find tool의 미판정 쌍(`unassessed_pairs`), 레이어 명명 규약(`M::*`, `D::*`, `ASSETS::ASSETS`), 플롯박스 초과 치수를 대조한다. 후보 항목·보고문·조회한 회차에서 질문이 생기면 지시 맥락, 후보 항목, 보고문, 로컬 대조 결과와 해당 Plan 요약을 OpenGateway의 `sionic-ai/decider-4b`에 보내 적용 범위와 과장 보고 여부를 점검한다. Plan에 지정한 회차나 활성 회차가 없으면 `plan_version_not_found`와 회차 번호를 알리고 그 회차의 질문과 요약을 제외한다. 남은 질문이 없으면 전송 없이 `local_only`로 반환한다.
+완료 보고 직전 또는 여러 지시를 받았을 때 현재 프로젝트 `.rhinobeyond/scene.sqlite3`의 Plan 기록(`output_refs` 실존·`.3dm` 혼입·`takeaways` 성격)을 읽기 전용으로 확인한다. 최종 PDF의 SHA-256 영수증과 미검수 페이지, intersect_01-find tool의 미판정 쌍(`unassessed_pairs`), 레이어 명명 규약(`M::*`, `D::*`, `ASSETS::ASSETS`), 플롯박스 초과 치수를 대조한다. 후보 항목·보고문·조회한 회차에서 질문이 생기면 지시 맥락, 후보 항목, 보고문, 로컬 대조 결과와 해당 Plan 요약을 OpenGateway의 `sionic-ai/decider-4b`에 보내 적용 범위와 과장 보고 여부를 점검한다. Plan에 지정한 회차나 활성 회차가 없으면 `plan_version_not_found`와 회차 번호를 알리고 그 회차의 질문과 요약을 제외한다. 남은 질문이 없으면 전송 없이 `local_only`로 반환한다.
 
 ```ts
 type JudgeClaimsResult =
@@ -4281,7 +4281,7 @@ type JudgeClaimsResult =
 declare const tools: {
   mcp__rhino__judge_05_audit_claims(args: {
     connection_id: string;
-    // 현재 프로젝트 .almond/scene.sqlite3에서 읽기 전용으로 검증할 Plan ID.
+    // 현재 프로젝트 .rhinobeyond/scene.sqlite3에서 읽기 전용으로 검증할 Plan ID.
     plan_id?: string | null;
     // 검증할 Plan 회차 번호. 생략하면 활성 회차를 조회한다. 실제로 읽은 회차만 plan_record.inspected_version_no에 표시한다.
     version_no?: Integer | null;

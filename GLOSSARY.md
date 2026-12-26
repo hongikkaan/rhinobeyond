@@ -1,4 +1,4 @@
-# Almond
+# RhinoBeyond
 
 Rhino 작업의 설계 단위와 사용자가 선택하는 연결 경로를 구분한다.
 
@@ -55,35 +55,35 @@ _Avoid_: 자산 배치 대장의 Instance
 
 ## 제품과 연결 경로
 
-**Almond**:
-Rhino에서 건축 모델·도면·자산을 다루는 전체 작업 환경. RhinoTerminal의 문서 전용 MCP 서버도 이 이름을 사용한다.
+**RhinoBeyond**:
+Rhino에서 건축 모델·도면·자산을 다루는 전체 작업 환경. 문서 전용 MCP 서버도 이 이름을 사용한다.
 _Avoid_: 전체 환경을 뜻하는 beyond
 
-**Almond의 MCP 기능**
+**RhinoBeyond의 MCP 기능**
 
-**Plan**의 **Step** 선택, 도면 생성, 자산 배치처럼 Almond에서 도구로 제공하는 작업과 그 결과를 정하는 규칙.
+**Plan**의 **Step** 선택, 도면 생성, 자산 배치처럼 RhinoBeyond에서 도구로 제공하는 작업과 그 결과를 정하는 규칙.
 
-**Almond 런타임**
+**RhinoBeyond 런타임**
 
 **RhinoTerminal 연결**과 **Codex 직접 연결 (beyond)** 등에서 사용할 문서를 정하고 작업 세션을 시작·유지·종료하는 부분.
 
-**Almond 브릿지**
+**RhinoBeyond 브릿지**
 
 연결된 Rhino 문서를 확인하고, 그 문서에서 요청받은 기능을 실행하도록 이어 주는 공통 부분. 문서 변경을 Rhino의 실행 취소 기록으로 묶는 기능을 포함한다.
 
 **beyond**:
-외부 Codex에서 Almond에 직접 연결할 때 사용하는 MCP 연결기의 이름.
-_Avoid_: 전체 Almond 환경의 이름
+외부 Codex에서 RhinoBeyond에 직접 연결할 때 사용하는 MCP 연결기의 이름.
+_Avoid_: 전체 RhinoBeyond 환경의 이름
 
-**AlmondRhino**:
+**RhinoBeyond 플러그인**:
 beyond의 요청을 Rhino 문서에 연결하는 Rhino 플러그인.
 
 **Codex 직접 연결 (beyond)**:
-Rhino가 있는 Windows 컴퓨터의 외부 Codex가 beyond를 통해 Almond에 직접 연결하는 경로.
+Rhino가 있는 Windows 컴퓨터의 외부 Codex가 beyond를 통해 RhinoBeyond에 직접 연결하는 경로.
 _Avoid_: 도구 전달 여부를 확인하지 않은 위임 연결
 
 **RhinoTerminal 연결**:
-Rhino 안의 터미널에서 시작하며 그 문서에 묶이는 Almond 작업 경로.
+Rhino 안의 PowerShell에서 codex 또는 agy를 시작하고 클라이언트의 연결기로 작업 문서를 선택하는 경로.
 _Avoid_: 외부 Codex 연결
 
 **외부 연결기**:
@@ -91,5 +91,5 @@ Codex 등 외부 로컬 MCP 클라이언트와 Rhino 간 연결을 관리하는 
 _Avoid_: RhinoTerminal
 
 **문서 전용 세션**:
-시작할 때 선택한 Rhino 문서에 묶인 Almond 작업 세션. RhinoTerminal과 별도 창의 전용 시작기가 이 방식을 사용한다.
+시작할 때 선택한 Rhino 문서에 묶인 RhinoBeyond 작업 세션. 일반 셸에서 클라이언트를 시작하는 것만으로는 문서가 바인딩되지 않는다.
 _Avoid_: 외부 창이라는 이유만으로 beyond 연결이라고 부르기

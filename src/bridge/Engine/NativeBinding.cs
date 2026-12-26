@@ -1,11 +1,11 @@
-namespace AlmondEngine;
+namespace RhinoBeyond.Engine;
 
 /// <summary>Shared binding publication and drain; hosts retain shell/worker/discovery ownership.</summary>
 public static class NativeBinding
 {
     public static Dictionary<string, object?> Create(SessionPaths paths, string slot, int port, uint serial,
         int pid, string ticks, string engine, string units, string attachment) => new() {
-        ["schema"]="almond-project", ["storage_protocol"]=SessionFiles.StorageProtocol,
+        ["schema"]="rhinobeyond-project", ["storage_protocol"]=SessionFiles.StorageProtocol,
         ["attachment"]=attachment, ["label"]=slot, ["port"]=port,
         ["token"]=Path.GetFileName(paths.SessionDir), ["pid"]=pid, ["process_start_ticks"]=ticks,
         ["document_serial"]=serial.ToString(), ["model_path"]=paths.ModelPath, ["document_path"]=paths.ModelPath,

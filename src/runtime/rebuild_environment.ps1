@@ -53,7 +53,7 @@ try {
             if (-not $VerifyOnly) {
                 # Refresh this checkout's editable metadata as well as pruning extras.
                 & $uv sync --project $repo --locked --python '3.12.12' --reinstall-package rhinobeyond
-                if($LASTEXITCODE){throw "uv sync failed: $runtime. Do not start Almond until repaired."}
+                if($LASTEXITCODE){throw "uv sync failed: $runtime. Do not start RhinoBeyond until repaired."}
             }
             if (-not (Test-Path -LiteralPath $python -PathType Leaf)) { throw "Missing environment: $runtime" }
             & $uv sync --project $repo --locked --python '3.12.12' --check
@@ -71,25 +71,27 @@ import tomllib
 from urllib.parse import urlsplit
 from urllib.request import url2pathname
 from packaging.requirements import Requirement
-import almond_mcp
+import rhinobeyond
 
 repo, environment = (Path(value).resolve() for value in sys.argv[1:])
 assert sys.version_info[:3] == (3, 12, 12), f"Unexpected Python: {sys.version}"
 assert Path(sys.prefix).resolve() == environment, f"Wrong environment: {sys.prefix}"
 expected = repo / "src/mcp/__init__.py"
-actual = Path(almond_mcp.__file__).resolve()
+actual = Path(rhinobeyond.__file__).resolve()
 assert actual == expected, f"Editable source mismatch: {actual} != {expected}"
 distributions = list(metadata.distributions())
 names = [re.sub(r"[-_.]+", "-", d.metadata["Name"]).lower() for d in distributions]
 assert len(names) == len(set(names)), "Duplicate installed distributions"
 dist = metadata.distribution("rhinobeyond")
+entry, = (e for e in dist.entry_points if e.group == "console_scripts")
+assert (entry.name, entry.value) == ("rhinobeyond", "rhinobeyond.cli:main"), "Stale console entry"
 direct = json.loads(dist.read_text("direct_url.json") or "{}")
 url = urlsplit(direct.get("url", ""))
 assert direct.get("dir_info", {}).get("editable") is True, "Expected an editable installation"
 assert url.scheme == "file" and url.netloc in {"", "localhost"}, "Unexpected editable source URL"
 assert Path(url2pathname(url.path)).resolve() == repo, "Editable belongs to another checkout"
 project = tomllib.loads((repo / "pyproject.toml").read_text(encoding="utf-8"))["project"]
-expected_version = almond_mcp.__version__ if "version" in project.get("dynamic", ()) else project["version"]
+expected_version = rhinobeyond.__version__ if "version" in project.get("dynamic", ()) else project["version"]
 assert dist.version == expected_version, "Stale project version metadata"
 assert {Requirement(value) for value in dist.requires or []} == {
     Requirement(value) for value in project["dependencies"]

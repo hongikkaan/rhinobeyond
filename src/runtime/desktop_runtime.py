@@ -21,7 +21,7 @@ import threading
 import time
 
 _MAX_FRAME = 1024 * 1024
-_STOP_EVENT_ENV = "ALMOND_DESKTOP_STOP_EVENT"
+_STOP_EVENT_ENV = "RHINOBEYOND_DESKTOP_STOP_EVENT"
 
 
 class _ShutdownSignal:
@@ -30,7 +30,7 @@ class _ShutdownSignal:
     def __init__(self, name=None):
         import ctypes
         from ctypes import wintypes as w
-        self.name = name or "Local\\AlmondDesktop-" + secrets.token_hex(32)
+        self.name = name or "Local\\RhinoBeyondDesktop-" + secrets.token_hex(32)
         self.kernel = ctypes.WinDLL("kernel32", use_last_error=True)
         self.kernel.CreateEventW.argtypes = [ctypes.c_void_p, w.BOOL, w.BOOL, w.LPCWSTR]
         self.kernel.CreateEventW.restype = w.HANDLE
@@ -92,15 +92,15 @@ def _require_full_trust():
         if not security.GetTokenInformation(token, 29, ctypes.byref(container), 4, ctypes.byref(size)):
             raise ctypes.WinError(ctypes.get_last_error())
         if security.IsTokenRestricted(token) or container.value:
-            raise PermissionError("The shared-library runtime cannot leave a restricted execution context. Start Almond through its authorized desktop MCP registration.")
+            raise PermissionError("The shared-library runtime cannot leave a restricted execution context. Start RhinoBeyond through its authorized desktop MCP registration.")
     finally:
         kernel.CloseHandle(token)
 
 
 def _validate_args(args):
-    """Only existing Almond CLI entries may cross the desktop file-view boundary."""
+    """Only existing RhinoBeyond CLI entries may cross the desktop file-view boundary."""
     if not isinstance(args, list) or any(not isinstance(arg, str) or "\0" in arg for arg in args):
-        raise ValueError("Invalid Almond runtime arguments.")
+        raise ValueError("Invalid RhinoBeyond runtime arguments.")
     command = list(args)
     while command and command[0].startswith("-") and command[0] != "-m":
         flag = command.pop(0)
@@ -108,10 +108,10 @@ def _validate_args(args):
             continue
         if flag == "-X" and command and command.pop(0) == "utf8":
             continue
-        raise ValueError("Only Almond runtime entry points can use the desktop bootstrap.")
+        raise ValueError("Only RhinoBeyond runtime entry points can use the desktop bootstrap.")
     if len(command) >= 2 and command[0] == "-m" and command[1] in (
-            "almond_mcp", "almond_mcp.cli", "almond_mcp.asset.asset_repository",
-            "almond_mcp.features.assets.asset_repository"):
+            "rhinobeyond", "rhinobeyond.cli", "rhinobeyond.asset.asset_repository",
+            "rhinobeyond.features.assets.asset_repository"):
         return
     runtime = Path(__file__).resolve().parent
     allowed = {
@@ -124,7 +124,7 @@ def _validate_args(args):
     }
     if command and not command[0].startswith("-") and Path(command[0]).resolve() in allowed:
         return
-    raise ValueError("Only Almond runtime entry points can use the desktop bootstrap.")
+    raise ValueError("Only RhinoBeyond runtime entry points can use the desktop bootstrap.")
 
 
 def redirected_library_view() -> bool:
@@ -140,12 +140,14 @@ def redirected_library_view() -> bool:
                 if k.startswith("RHINO_MCP_") and k.endswith("_DIR") and v]
     # With every library explicitly selected outside AppData (offline tests),
     # no desktop library is involved and no process boundary is needed.
-    from almond_mcp.paths import LIBRARY_DIRS
+    from rhinobeyond.paths import LIBRARY_DIRS
     if all(os.environ.get(k) for k in LIBRARY_DIRS) and all(
             not Path(v).is_relative_to(local) for v in selected):
         return False
-    root = local / "Almond"
-    root.mkdir(parents=True, exist_ok=True)
+    # Probe the containing file view without creating an empty product library.
+    root = local / "RhinoBeyond"
+    if not root.is_dir():
+        root = local
     fd, filename = tempfile.mkstemp(prefix=".file-view-", dir=root)
     os.close(fd)
     probe = Path(filename)
@@ -385,4 +387,4 @@ def _child(port: int, token: str) -> int:
 if __name__ == "__main__":
     if len(sys.argv) == 4 and sys.argv[1] == "--relay-child":
         raise SystemExit(_child(int(sys.argv[2]), sys.argv[3]))
-    raise SystemExit("This is an internal Almond desktop bootstrap, not a general process launcher.")
+    raise SystemExit("This is an internal RhinoBeyond desktop bootstrap, not a general process launcher.")

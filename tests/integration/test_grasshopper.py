@@ -17,8 +17,8 @@ def make_capsule(params, capsule_id, *, capability="generate", audited=True):
         "capability": capability,
         "definition_file": f"{capsule_id}.ghx",
         "audited": audited,
-        "inputs": [{"name": "ALMOND_IN_LENGTH", "type": "number", "units": "mm", "required": True}],
-        "outputs": [{"name": "ALMOND_OUT_LENGTH", "type": "number", "units": "mm"}],
+        "inputs": [{"name": "RHINOBEYOND_IN_LENGTH", "type": "number", "units": "mm", "required": True}],
+        "outputs": [{"name": "RHINOBEYOND_OUT_LENGTH", "type": "number", "units": "mm"}],
     }
     path = directory / f"{capsule_id}.capsule.json"
     path.write_text(json.dumps(manifest), encoding="utf-8")
@@ -29,6 +29,18 @@ async def call(client, tool, **arguments):
     result = await client.call_tool(tool, arguments)
     assert result.content == []
     return result.structured_content
+
+
+def test_capsule_reader_accepts_original_and_current_port_names():
+    from rhinobeyond.grasshopper.ghx_parser import validate_capsule_manifest
+
+    for family in ("ALMOND", "RHINOBEYOND"):
+        manifest = dict(capsule_id="beam", capability="analyze", definition_file="beam.ghx",
+                        audited=True, inputs=[dict(name=family + "_IN_LENGTH", type="number")],
+                        outputs=[dict(name=family + "_OUT_LENGTH", type="number")])
+        assert validate_capsule_manifest(manifest) == []
+        manifest["inputs"][0]["name"] = family + "_OUT_LENGTH"
+        assert validate_capsule_manifest(manifest)
 
 
 def test_lookup_parses_ghx_and_filters_capsules(tmp_path):
@@ -81,23 +93,23 @@ def test_bound_execution_validates_inputs_and_preserves_evidence(tmp_path):
             unaudited = await run("draft", {})
             assert unaudited["status"] == "error" and "not audited" in unaudited["message"]
             missing = await run("stair", {})
-            assert missing["status"] == "error" and missing["valid_inputs"] == ["ALMOND_IN_LENGTH"]
-            invalid = await run("stair", {"ALMOND_IN_LENGTH": True})
+            assert missing["status"] == "error" and missing["valid_inputs"] == ["RHINOBEYOND_IN_LENGTH"]
+            invalid = await run("stair", {"RHINOBEYOND_IN_LENGTH": True})
             assert invalid["status"] == "error" and "finite number" in invalid["message"]
             assert not log.exists()
 
-            completed = await run("stair", {"ALMOND_IN_LENGTH": 180}, seed=7, timeout_s=10)
+            completed = await run("stair", {"RHINOBEYOND_IN_LENGTH": 180}, seed=7, timeout_s=10)
             assert completed["status"] == "ok" and completed["mutation_state"] == "completed"
-            assert completed["outputs"] == {"ALMOND_OUT_LENGTH": 180}
+            assert completed["outputs"] == {"RHINOBEYOND_OUT_LENGTH": 180}
             assert completed["baked_guids"] == [BAKED_CURVE]
             assert completed["confidence"] == "medium"
             request, = log.read_text(encoding="utf-8").splitlines()
             native = json.loads(request)
             assert Path(native["manifest_path"]) == manifest
-            assert native["inputs"] == {"ALMOND_IN_LENGTH": 180}
+            assert native["inputs"] == {"RHINOBEYOND_IN_LENGTH": 180}
             assert native["seed"] == 7 and native["timeout_s"] == 10
 
-            partial = await run("stair", {"ALMOND_IN_LENGTH": 120})
+            partial = await run("stair", {"RHINOBEYOND_IN_LENGTH": 120})
             assert partial["status"] == "error" and partial["mutation_state"] == "unknown"
             assert partial["requires_reconciliation"] is True
             assert partial["baked_guids"] == [BAKED_CURVE]

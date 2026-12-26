@@ -3,13 +3,13 @@ import json
 
 from pydantic import StrictBool, StrictInt, TypeAdapter, ValidationError
 
-from almond_mcp.plan.output import PHASE_GROUPS, encode, phase_detail, plan_detail, project, update_ack
-from almond_mcp.plan.requests import CreateRequest, GetRequest, ListRequest, UpdateRequest
-from almond_mcp.plan.updates import StringListPatch
-from almond_mcp.query_output import InvalidFieldGroups, compact_ack, validate_field_groups
-from almond_mcp.scene.output import holon_output
-from almond_mcp.tool_declarations import public_tool
-from almond_mcp.tool_response import error_payload
+from rhinobeyond.plan.output import PHASE_GROUPS, encode, phase_detail, plan_detail, project, update_ack
+from rhinobeyond.plan.requests import CreateRequest, GetRequest, ListRequest, UpdateRequest
+from rhinobeyond.plan.updates import StringListPatch
+from rhinobeyond.query_output import InvalidFieldGroups, compact_ack, validate_field_groups
+from rhinobeyond.scene.output import holon_output
+from rhinobeyond.tool_declarations import public_tool
+from rhinobeyond.tool_response import error_payload
 
 
 PHASE_ACK_FIELDS = {"phase_id"}

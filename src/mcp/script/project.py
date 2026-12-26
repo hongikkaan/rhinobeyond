@@ -1,9 +1,9 @@
 """Register project-scoped execution and retained result reads on bound workers."""
 from pydantic import StrictBool, StrictInt
 
-from almond_mcp.managed_paths import relative_path
-from almond_mcp.script.output import execution_output
-from almond_mcp.tool_declarations import public_tool
+from rhinobeyond.managed_paths import relative_path
+from rhinobeyond.script.output import execution_output
+from rhinobeyond.tool_declarations import public_tool
 
 
 def register(mcp, *, execute, artifact_directory, read_execution):

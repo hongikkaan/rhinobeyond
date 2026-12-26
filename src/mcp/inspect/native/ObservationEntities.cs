@@ -8,7 +8,7 @@ using Rhino.Display;
 using Rhino.DocObjects;
 using Rhino.Geometry;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     // One read-only entity model is shared by selection summaries and pixel labels.
     // Group containment is derived from strict member-set inclusion, never group index order.

@@ -7,7 +7,7 @@ import re
 import tempfile
 from uuid import uuid4
 
-from almond_mcp.managed_paths import project_path, relative_path
+from rhinobeyond.managed_paths import project_path, relative_path
 
 
 def sanitize_capture_file_name(file_name: str) -> str:
@@ -30,25 +30,25 @@ def capture_directory(save_mode: str = "temp") -> tuple[Path, str]:
     """Choose the current connection's temp capture folder or active Plan artifact folder."""
     if save_mode not in {"temp", "save"}:
         raise ValueError("save_mode must be 'temp' or 'save'.")
-    root = Path(os.environ["ALMOND_PROJECT_ROOT"]).resolve()
+    root = Path(os.environ["RHINOBEYOND_PROJECT_ROOT"]).resolve()
     if save_mode == "save":
-        artifact = os.environ.get("ALMOND_ARTIFACT_DIR", "")
+        artifact = os.environ.get("RHINOBEYOND_ARTIFACT_DIR", "")
         if not artifact:
             raise ValueError("save_mode='save' requires an active Plan artifact folder.")
         return project_path((Path(artifact) / "captures").as_posix(), base=root), "plan"
 
-    owned_env = os.environ.get("ALMOND_CAPTURE_ROOT", "")
+    owned_env = os.environ.get("RHINOBEYOND_CAPTURE_ROOT", "")
     if owned_env:
         owned = Path(owned_env)
         if not owned.is_absolute():
             raise ValueError("No bound connection capture directory is available.")
         relative = owned.relative_to(root)
         parts = relative.parts
-        if (len(parts) != 5 or parts[:3] != (".almond", "tmp", "python")
+        if (len(parts) != 5 or parts[:3] != (".rhinobeyond", "tmp", "python")
                 or not re.fullmatch(r"[0-9a-f]{32}", parts[3]) or parts[4] != "captures"):
             raise ValueError("Capture directory is outside this connection's managed scratch layout.")
         return project_path(relative.as_posix(), base=root), "temp"
-    return project_path(".almond/tmp/captures", base=root), "temp"
+    return project_path(".rhinobeyond/tmp/captures", base=root), "temp"
 
 
 def write_png(path: Path, raw: bytes, *, replace: bool = False) -> None:
@@ -75,7 +75,7 @@ def save_png(raw: bytes, kind: str, *, save_mode: str = "temp", file_name: str =
     """Saving is best effort; callers can inspect or promote captures independently."""
     info = {"bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest()}
     try:
-        blocker = os.environ.get("ALMOND_CAPTURE_SAVE_ERROR")
+        blocker = os.environ.get("RHINOBEYOND_CAPTURE_SAVE_ERROR")
         if blocker:
             raise OSError("Capture file ownership could not be acquired: " + blocker)
         if kind not in {"viewport", "context", "inspection"}:
@@ -84,7 +84,7 @@ def save_png(raw: bytes, kind: str, *, save_mode: str = "temp", file_name: str =
         directory, lifetime = capture_directory(save_mode)
         directory.mkdir(parents=True, exist_ok=True)
         # Revalidate after creation so a preexisting link never becomes a write target.
-        root = Path(os.environ["ALMOND_PROJECT_ROOT"]).resolve()
+        root = Path(os.environ["RHINOBEYOND_PROJECT_ROOT"]).resolve()
         relative_directory = directory.relative_to(root)
         project_path(relative_directory.as_posix(), base=root)
         target_name = custom_name or f"{kind}-{uuid4().hex}.png"

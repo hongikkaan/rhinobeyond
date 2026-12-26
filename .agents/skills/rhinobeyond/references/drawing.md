@@ -23,7 +23,7 @@
 
 - **`PlanSection` · 2D 도면 → Drawing Recipe**: 문서에 프로젝트 Recipe가 아직 미적용이면 `drawing_05-list_recipes` tool(`recipes[].recipe_id`, 기본 A4 레시피)로 고른 뒤 `drawing_02-get_recipe` tool(`field_groups=["scales","parameters"]`)로 축척·레이어·출력 설정을 확인하고, `drawing_01-apply_style` tool(`overwrite=false`)을 먼저 호출해 응답(`print_display_review` 포함)을 확인한다. `Existing definitions differ`가 반환되면 보고된 속성 차이(색상·출력선폭·선종)를 확인해 **의도된 프로젝트/사용자 정의면 유지**하고, **구형 기본값일 때만 `overwrite=true`로 재적용**한다.
 - **비-`PlanSection` 클리핑 · 3D Detail → `AGENT_Section`**: 클리핑·3D Detail 뷰에는 `AGENT_Section` 디스플레이 모드를 적용한다(`drawing_10-manage_detail` tool이 `clipping_plane_ids` 지정·`display_mode` 생략 시 자동 적용). 한 제출 묶음에서 두 표현 체계를 혼용하지 않는다.
-- **커스텀 2D 해치 금지 (`SectionStyle` 프리셋 사용)**: 단면 해치가 비어 있을 때 2D 커스텀 해치를 직접 그리지 않는다. `context_01-get_policy` tool `policy="script_preset"`의 `preset:drawing/set_layer_section_style.cs`(Rhino 내장 `Solid`/`Hatch1`~`3`/`Dash`/`Grid`/`Grid60`/`Plus`/`Squares` 및 번들 `.pat` 자동 등록)로 원본 재질 레이어(`M::...`)의 `SectionStyle`을 설정한 뒤 `drawing_06-generate_plan_section` tool로 재추출한다.
+- **커스텀 2D 해치 금지 (`SectionStyle` 프리셋 사용)**: 단면 해치가 비어 있을 때 2D 커스텀 해치를 직접 그리지 않는다. `context_01-get_policy` tool `policy="script_preset"`의 `preset:drawing/set_layer_section_style.cs`(Rhino 내장 `Solid`/`Hatch1`~`3`/`Dash`/`Grid`/`Grid60`/`Plus`/`Squares` 및 로컬에 설치한 `.pat` 자동 등록)로 원본 재질 레이어(`M::...`)의 `SectionStyle`을 설정한 뒤 `drawing_06-generate_plan_section` tool로 재추출한다.
 
 ## 3. 도면 3층 경계 · 실물 기반 시각 자료 원칙
 

@@ -1,4 +1,4 @@
-"""SQLite connections and schema initialization for the Almond store."""
+"""SQLite connections and schema initialization for the RhinoBeyond store."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from almond_mcp.retrieval_store import AlmondStore
+    from rhinobeyond.retrieval_store import RhinoBeyondStore
 
 
 class StoreDatabase:
@@ -33,9 +33,9 @@ class StoreDatabase:
         finally:
             connection.close()
 
-    def initialize(self, store: "AlmondStore") -> None:
-        from almond_mcp.plan.file_schema import check_file_name_collisions
-        from almond_mcp.scene.schema import initialize_scene_tables, initialize_semantics
+    def initialize(self, store: "RhinoBeyondStore") -> None:
+        from rhinobeyond.plan.file_schema import check_file_name_collisions
+        from rhinobeyond.scene.schema import initialize_scene_tables, initialize_semantics
         if self.database_path.exists():
             with closing(sqlite3.connect(self.database_path.as_uri() + "?mode=ro", uri=True)) as preflight:
                 preflight.row_factory = sqlite3.Row

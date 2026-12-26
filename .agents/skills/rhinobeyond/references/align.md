@@ -1,12 +1,12 @@
 # DB·메타데이터 및 문서 정렬 (Align)
 
-작업 회차 진행 중 산출물·발상을 기록하는 상시 **`plan_12-update` tool**과, ① **`.3dm`↔`.almond/scene.sqlite3` DB·메타데이터 정렬**, ② **설계 발전·확정 후 공식 프로젝트 문서(프로그램표·면적표·Knowledge Base·Plan 기록) 동기화**는 목적과 시점이 다르므로 구분해 수행한다.
+작업 회차 진행 중 산출물·발상을 기록하는 상시 **`plan_12-update` tool**과, ① **`.3dm`↔`.rhinobeyond/scene.sqlite3` DB·메타데이터 정렬**, ② **설계 발전·확정 후 공식 프로젝트 문서(프로그램표·면적표·Knowledge Base·Plan 기록) 동기화**는 목적과 시점이 다르므로 구분해 수행한다.
 
 ---
 
-## 1. DB · 메타데이터 Align (`.3dm` ↔ `.almond/scene.sqlite3`)
+## 1. DB · 메타데이터 Align (`.3dm` ↔ `.rhinobeyond/scene.sqlite3`)
 
-`.3dm` 모델의 실제 객체·메타데이터와 `.almond/scene.sqlite3`(Scene·Holon·Plan) 기록이 어긋났을 때 점검·정렬한다.
+`.3dm` 모델의 실제 객체·메타데이터와 `.rhinobeyond/scene.sqlite3`(Scene·Holon·Plan) 기록이 어긋났을 때 점검·정렬한다.
 
 1. **현황 대조 범위 확정**
    - `context_04-get_project_info` tool로 등록 파일(`project.files`)과 현재 문서를 확인한다.
@@ -21,7 +21,7 @@
    - `plan_08-list`·`plan_05-get` tool로 활성 Plan의 `file_name`, `scene_ids`, `output_refs`를 점검한다. `.3dm` 작업 파일이 `output_refs`에 잘못 들어가 있으면 `file_name`으로 옮기고 `output_refs`에는 실제 제출 산출물(PDF·검토 도면)만 남긴다.
 5. **SQLite 직접 보정 & 레거시 폴더 마이그레이션**
    - MCP 도구로 해결되지 않는 SQLite 스키마·고아 레코드 보정이 필요하면 **작업 전 DB 파일 백업**을 만들고, 수정 뒤 `PRAGMA integrity_check`와 `PRAGMA foreign_key_check` 통과를 확인한다(런타임 자동 마이그레이션 코드를 추가하지 않음).
-   - 레거시 산출물 폴더(`.almond/produced/<날짜_이름>/vNN`)와 DB 참조를 계층형 `<file_id>/<plan_id>/<NN>`(`01`, `02`, …)으로 일괄 이전·동기화할 때는 `python -m almond_mcp.plan.migrate_plan_folders "<프로젝트 루트>" --dry-run` 확인 후 실행한다(`--drop-revisions`로 레거시 `plan_revisions` 테이블 정리 가능).
+   - 레거시 산출물 폴더(`.rhinobeyond/produced/<날짜_이름>/vNN`)와 DB 참조를 계층형 `<file_id>/<plan_id>/<NN>`(`01`, `02`, …)으로 일괄 이전·동기화할 때는 `python -m rhinobeyond.plan.migrate_plan_folders "<프로젝트 루트>" --dry-run` 확인 후 실행한다(`--drop-revisions`로 레거시 `plan_revisions` 테이블 정리 가능).
 6. **저장 및 재검증**
    - Rhino 문서가 바뀌었으면 `script_04-save_document` tool로 저장하고, 같은 조회 범위로 재확인해 통과·미확인·제외를 구분해 보고한다.
 

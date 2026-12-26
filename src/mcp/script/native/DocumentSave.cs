@@ -5,7 +5,7 @@ using Rhino;
 using Rhino.ApplicationSettings;
 using Rhino.FileIO;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     /// <summary>Save only the bound, existing document without entering a Rhino command.</summary>
     public static class DocumentSave

@@ -46,7 +46,7 @@ class Database:
 
     @contextmanager
     def connect(self):
-        # Do not use AlmondStore: constructing it runs migrations and enables WAL.
+        # Do not use RhinoBeyondStore: constructing it runs migrations and enables WAL.
         # mode=ro also includes committed WAL data; immutable=1 would miss it.
         db = sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True, timeout=0.3)
         try:
@@ -85,7 +85,7 @@ class Database:
                 table["kind"] = storage_kind
                 table["internal"] = name.startswith("sqlite_") or table["kind"] == "shadow"
                 tables.append(table)
-            parent = self.path.parent.parent if self.path.parent.name == ".almond" else self.path.parent
+            parent = self.path.parent.parent if self.path.parent.name.lower() in {".rhinobeyond", ".almond"} else self.path.parent
             from .domain_views import DomainViews
             from .display import browser_display
             return {"path": str(self.path), "name": self.path.name, "project": parent.name, "bytes": self.path.stat().st_size,

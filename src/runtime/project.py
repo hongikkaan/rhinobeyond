@@ -15,6 +15,7 @@ from pathlib import Path
 import re
 import sys
 
+from data_transition import check_project
 from metadata_io import publish_owned, read_snapshot as read_json
 from process_identity import process_start_ticks
 
@@ -60,16 +61,18 @@ def project_paths(model: str | Path, *, create: bool = False, recovery: bool = F
         raise ValueError("Select an existing saved .3dm file.")
     if path.stem.endswith(('.', ' ')):
         raise ValueError('The model name before .3dm must not end with a dot or a space.')
-    if ".almond" in (part.lower() for part in path.parts):
-        raise ValueError("The model must be outside .almond.")
+    if ".rhinobeyond" in (part.lower() for part in path.parts):
+        raise ValueError("The model must be outside .rhinobeyond.")
     if sys.platform == "win32":
         drive_type = ctypes.windll.kernel32.GetDriveTypeW(str(path.anchor))
         if str(path).startswith("\\\\") or drive_type == 4:
             raise ValueError(INVALID_ATTACHMENT_MESSAGE)
-    storage = path.parent / ".almond"
+    storage = path.parent / ".rhinobeyond"
+    if not recovery:
+        check_project(path, storage)
     for folder in (storage.parent, storage, storage / "tmp"):
         if folder.is_symlink() or (hasattr(folder, "is_junction") and folder.is_junction()):
-            raise ValueError(".almond storage must be a real local folder, not a directory link.")
+            raise ValueError(".rhinobeyond storage must be a real local folder, not a directory link.")
         if folder.exists() and not folder.is_dir():
             raise ValueError(f"Expected a folder: {folder}")
     if create:
@@ -101,7 +104,7 @@ def connection_paths(model: str | Path, slot: str, token: str, *, create: bool =
                      recovery: bool = False) -> dict[str, str]:
     """Return the one shared DB/tmp and metadata owned by a single generation."""
     if not isinstance(slot, str) or len(slot) != 1 or slot not in SLOTS:
-        raise ValueError("Invalid Almond slot.")
+        raise ValueError("Invalid RhinoBeyond slot.")
     if not isinstance(token, str) or not re.fullmatch(r"[0-9a-f]{32}", token):
         raise ValueError("A connection needs a fresh 32-character lowercase UUID token.")
     locations = project_paths(model, create=create, recovery=recovery)
@@ -189,10 +192,10 @@ def verify_process(binding: dict) -> None:
 def read_binding(path: str | Path, token: str) -> tuple[dict, dict]:
     path = Path(path).resolve(strict=True)
     binding = read_json(path)
-    if binding.get("token") != token or binding.get("schema") != "almond-project":
+    if binding.get("token") != token or binding.get("schema") != "rhinobeyond-project":
         raise RuntimeError('Connection binding changed. Close this Codex and restart the slot.')
     if binding.get('valid') is False:
-        raise RuntimeError('Rhino document connection ended or changed. Exit Codex and reconnect with almond.')
+        raise RuntimeError('Rhino document connection ended or changed. Exit Codex and reconnect with rhinobeyond.')
     slot = binding.get("label")
     if not isinstance(slot, str) or len(slot) != 1 or slot not in SLOTS or binding.get("port") != 5501 + SLOTS.index(slot):
         raise RuntimeError("Invalid slot/port binding.")
@@ -210,7 +213,7 @@ def read_binding(path: str | Path, token: str) -> tuple[dict, dict]:
         # explicitly reject it before opening the DB; it is not a shared session.
         paths = project_paths(binding["model_path"])
         if path != Path(paths["storage"]) / "ready.json":
-            raise RuntimeError('Model and .almond folder do not match. Restart the connection.')
+            raise RuntimeError('Model and .rhinobeyond folder do not match. Restart the connection.')
     return binding, paths
 
 

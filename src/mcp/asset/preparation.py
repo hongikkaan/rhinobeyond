@@ -15,11 +15,11 @@ import re
 import shutil
 from uuid import uuid4
 
-from almond_mcp.asset.files import asset_file_lock, file_sha256 as sha, write_json
-from almond_mcp.tool_response import script_result
+from rhinobeyond.asset.files import asset_file_lock, file_sha256 as sha, write_json
+from rhinobeyond.tool_response import script_result
 
 
-SCHEMA = "almond-asset-preparation/v2"
+SCHEMA = "rhinobeyond-asset-preparation/v2"
 JOB_LOCK = ".prepare.lock"
 GROUPS = {"summary", "parts", "previews", "provenance", "all"}
 STAGES = {"inspect", "normalize", "verify", "status"}
@@ -200,7 +200,7 @@ def prepare(*, stage: str, source_file: str = "", job_dir: str = "", input_units
         raise ValueError("Invalid field_groups, include_ids, offset or limit")
     if review is not None and not isinstance(review, dict):
         raise ValueError("review must be an object")
-    value = artifact_dir or os.environ.get("ALMOND_ARTIFACT_DIR")
+    value = artifact_dir or os.environ.get("RHINOBEYOND_ARTIFACT_DIR")
     if not value or not Path(value).is_absolute():
         raise ValueError("Select a working Plan artifact directory before preparing an asset")
     root = Path(value).resolve()
@@ -217,7 +217,7 @@ def prepare(*, stage: str, source_file: str = "", job_dir: str = "", input_units
             raise ValueError("Source exceeds 100 MB")
         expected_bounds = None
         if source.suffix.lower() == ".glb":
-            from almond_mcp.asset import drafting
+            from rhinobeyond.asset import drafting
             triangles = drafting.load_triangles(source, "mm", "y", data=content)
             factor = {"mm": 1, "cm": 10, "m": 1000, "in": 25.4, "ft": 304.8}[input_units]
             expected_bounds = [*(triangles.min(axis=(0, 1)) * factor).tolist(), *(triangles.max(axis=(0, 1)) * factor).tolist()]

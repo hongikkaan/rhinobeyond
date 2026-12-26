@@ -6,7 +6,7 @@ using Rhino;
 using Rhino.Display;
 using Rhino.DocObjects;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     /// <summary>Defined-view capture and live selection/Isolate/Zoom Selected capture.</summary>
     public static class ViewCaptureTools

@@ -1,11 +1,11 @@
 # Design code profiles
 
-Almond's native structural engine follows the Eurocode method: EN 1990 load combinations and the EN 1993-1-1 stability and member checks. Where the Eurocodes leave a number to each country (a *Nationally Determined Parameter*, set in that country's National Annex), Almond reads it from a **design code profile** instead of from its source code.
+RhinoBeyond's native structural engine follows the Eurocode method: EN 1990 load combinations and the EN 1993-1-1 stability and member checks. Where the Eurocodes leave a number to each country (a *Nationally Determined Parameter*, set in that country's National Annex), RhinoBeyond reads it from a **design code profile** instead of from its source code.
 
 - **`eurocode`** (built in, the default): the values the Eurocodes recommend, with no National Annex.
 - **`off`** (built in): no design code. Characteristic G + Q, no partial factors, a span/250 screen.
   Useful for comparisons (it matches the Karamba route's basis), not for design.
-- **Your own profiles**: one JSON file per National Annex (or office standard) in `%LOCALAPPDATA%\Almond\design-codes\` (or the folder named by `ALMOND_DESIGN_CODE_DIR`).
+- **Your own profiles**: one JSON file per National Annex (or office standard) in `%LOCALAPPDATA%\RhinoBeyond\design-codes\` (or the folder named by `RHINOBEYOND_DESIGN_CODE_DIR`).
 
 Choose the profile under **Design code** in the panel (step 02), or pass `design_code` to `analysis_02-validate_structure` tool / `analysis_03-visualize_structure` tool (`analysis_01-list_design_codes` tool lists them). Every result states the profile, the values it used and any value that is not yet verified.
 
@@ -58,12 +58,12 @@ The numbers in this template are **placeholders copied from the Eurocode default
 Check a profile with:
 
 ```powershell
-& ./src/engine/.venv/Scripts/python.exe -B -m almond_mcp.cli design-codes
+& ./src/engine/.venv/Scripts/python.exe -B -m rhinobeyond.cli design-codes
 ```
 
 It lists every profile and explains any file it rejected (unknown parameter, value out of range, missing source, duplicate id). Built-in ids (`eurocode`, `off`) cannot be replaced.
 
 ## Limits
 
-A profile changes numbers, not methods. It cannot turn the Eurocode checks into another code family's (AISC/ASCE 7, AS 4100): those use different formulas and would need their own check module. Loads Almond does not calculate yet (wind, snow, seismic) are not covered by any profile.
+A profile changes numbers, not methods. It cannot turn the Eurocode checks into another code family's (AISC/ASCE 7, AS 4100): those use different formulas and would need their own check module. Loads RhinoBeyond does not calculate yet (wind, snow, seismic) are not covered by any profile.
 Timber, concrete and aluminium results stay indicative whatever the profile: their own Eurocodes (EN 1995, EN 1992, EN 1999) are not applied.

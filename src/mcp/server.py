@@ -1,13 +1,13 @@
-"""Standalone Almond MCP entry point."""
-from almond_mcp.store_common import (
+"""Standalone RhinoBeyond MCP entry point."""
+from rhinobeyond.store_common import (
     ComponentReconciliationError as ComponentReconciliationError,
     DrawingSheetReconciliationError as DrawingSheetReconciliationError,
 )
 
 
 def serve_standalone() -> int:
-    from almond_mcp import paths
-    from almond_mcp.startup import create_server
+    from rhinobeyond import paths
+    from rhinobeyond.startup import create_server
 
     library_dirs = {variable: paths.resolve_dir(variable) for variable in paths.LIBRARY_DIRS}
     application = create_server(

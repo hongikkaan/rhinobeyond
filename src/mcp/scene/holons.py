@@ -1,4 +1,4 @@
-"""Component ledger rules mixed into the shared AlmondStore connection lifecycle."""
+"""Component ledger rules mixed into the shared RhinoBeyondStore connection lifecycle."""
 from __future__ import annotations
 
 import math
@@ -11,8 +11,8 @@ import uuid
 from contextlib import contextmanager
 from typing import Any, Callable, cast
 
-from almond_mcp.scene.membership import MembershipChange
-from almond_mcp.store_common import ComponentReconciliationError, _NativeRejected, _utc_now
+from rhinobeyond.scene.membership import MembershipChange
+from rhinobeyond.store_common import ComponentReconciliationError, _NativeRejected, _utc_now
 
 
 _COMPONENT_SELECT = """SELECT record.*, (

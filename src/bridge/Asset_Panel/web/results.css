@@ -1,4 +1,4 @@
-/* Almond structural results. Inside Rhino, panel-theme.js sets the colour tokens from Rhino's own
+/* RhinoBeyond structural results. Inside Rhino, panel-theme.js sets the colour tokens from Rhino's own
    panel palette; these values apply in a browser. Layout: summary tiles, then tabbed tables. */
 :root {
   --paper: #efeee8; --ink: #21231f; --muted: #61645b; --line: #c8c9bf; --control: #e4e3da;

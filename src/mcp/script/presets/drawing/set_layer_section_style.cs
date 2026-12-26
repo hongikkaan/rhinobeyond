@@ -1,5 +1,5 @@
 // Preset: drawing/set_layer_section_style.cs
-// Runs inside Almond RhinoCode C# statement-body wrapper (doc, result_json, JObject, JArray, Formatting are in scope).
+// Runs inside RhinoBeyond RhinoCode C# statement-body wrapper (doc, result_json, JObject, JArray, Formatting are in scope).
 var p = JObject.Parse(/*__PRESET_PARAMS_JSON__*/"{}");
 
 string layerPath = (string)p["layer_path"];

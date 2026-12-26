@@ -1,4 +1,4 @@
-"""Bind the existing Almond sender to one operation without another socket layer."""
+"""Bind the existing RhinoBeyond sender to one operation without another socket layer."""
 from __future__ import annotations
 
 import json
@@ -52,14 +52,14 @@ class RequestBatch:
                            acknowledged=False, completion_status="running")
             self.requests.append(request)
         try:
-            envelope = dict(schema="almond-native-request", storage_protocol=2,
+            envelope = dict(schema="rhinobeyond-native-request", storage_protocol=2,
                             token=self.token, operation_id=self.operation_id,
                             request_id=request["request_id"], payload=payload)
             # Preserve the installed sender's framing, socket ownership and timeout.
             raw = sender(json.dumps(envelope, ensure_ascii=False).encode("utf-8"),
                          *positional, **keywords)
             response = json.loads(raw)
-            if (not isinstance(response, dict) or response.get("schema") != "almond-native-response"
+            if (not isinstance(response, dict) or response.get("schema") != "rhinobeyond-native-response"
                     or response.get("storage_protocol") != 2 or response.get("token") != self.token
                     or response.get("operation_id") != self.operation_id
                     or response.get("request_id") != request["request_id"]

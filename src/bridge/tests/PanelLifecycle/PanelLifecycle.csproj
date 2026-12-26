@@ -12,5 +12,6 @@
     <Compile Include="../../Asset_Panel/DashboardDocumentSession.cs" />
     <Compile Include="../../Asset_Panel/PlacementRequest.cs" />
     <Compile Include="../../Engine/SessionFiles.cs" />
+    <Compile Include="../../Engine/StorageTransition.cs" />
   </ItemGroup>
 </Project>

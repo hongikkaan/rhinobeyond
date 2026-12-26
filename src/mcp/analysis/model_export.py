@@ -60,7 +60,7 @@ def classify_export(model, guids, engine):
     if model.get("status") != "ok" or model.get("strict_native") is not True:
         message = model.get("message") if model.get("status") == "error" else None
         if not isinstance(message, str) or not message:
-            message = "The bridge cannot verify all requested structural inputs (update almondbridge)."
+            message = "The bridge cannot verify all requested structural inputs (update rhinobeyondbridge)."
         raise ValueError(message)
     if model.get("shells"):
         raise ValueError("The bridge export contains shells without a confirmed shell-only rejection.")

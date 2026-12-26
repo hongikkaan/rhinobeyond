@@ -20,7 +20,7 @@ var __final = new JObject();
 foreach (var __key in new[] { "token", "operation_id", "request_id", "nonce", "source_hash", "target" })
     __final[__key] = __request[__key].DeepClone();
 if (__request.Property("layout") != null) __final["layout"] = __request["layout"].DeepClone();
-__final["schema"] = "almond-rhinocode-completion";
+__final["schema"] = "rhinobeyond-rhinocode-completion";
 __final["version"] = 1;
 __final["execution_complete"] = true;
 __final["status"] = "rejected";
@@ -40,8 +40,8 @@ uint __undo = 0;
 string __stage = "identity";
 var __oldOut = Console.Out;
 var __oldError = Console.Error;
-AlmondRhinoCodeLog __stdout = null;
-AlmondRhinoCodeLog __stderr = null;
+RhinoBeyondCodeLog __stdout = null;
+RhinoBeyondCodeLog __stderr = null;
 
 string __Clip(string value, int maximum)
 {
@@ -131,20 +131,20 @@ try
     if (!RhinoApp.IsOnMainThread)
         throw new InvalidOperationException("Synchronous document execution requires the Rhino UI thread.");
     var __started = (JObject)__final.DeepClone();
-    __started["schema"] = "almond-rhinocode-started";
+    __started["schema"] = "rhinobeyond-rhinocode-started";
     __started["execution_complete"] = false;
     __Publish("child-started.json", __Bytes(__started), 65536);
     __stage = "prepare";
     __oldDirectory = Environment.CurrentDirectory;
     __oldRedraw = doc.Views.RedrawEnabled;
     Environment.CurrentDirectory = project_root;
-    __stdout = new AlmondRhinoCodeLog(Path.Combine(__directory, "stdout.txt"));
-    __stderr = new AlmondRhinoCodeLog(Path.Combine(__directory, "stderr.txt"));
+    __stdout = new RhinoBeyondCodeLog(Path.Combine(__directory, "stdout.txt"));
+    __stderr = new RhinoBeyondCodeLog(Path.Combine(__directory, "stderr.txt"));
     Console.SetOut(__stdout);
     Console.SetError(__stderr);
     __final["undo"] = new JObject { ["before"] = doc.CurrentUndoRecordSerialNumber,
                                     ["owned"] = 0, ["ended"] = false };
-    __undo = doc.BeginUndoRecord("Almond RhinoCode");
+    __undo = doc.BeginUndoRecord("RhinoBeyond RhinoCode");
     __final["undo"]["owned"] = __undo;
     doc.Views.RedrawEnabled = false;
     __stage = "user_code";
@@ -221,13 +221,13 @@ finally
     __PublishCompletion();
 }
 
-sealed class AlmondRhinoCodeLog : TextWriter
+sealed class RhinoBeyondCodeLog : TextWriter
 {
     private readonly FileStream stream;
     private long total;
     private int retained;
     public override Encoding Encoding => Encoding.UTF8;
-    public AlmondRhinoCodeLog(string path)
+    public RhinoBeyondCodeLog(string path)
     { stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read); }
     public override void Write(char value) { Write(value.ToString()); }
     public override void Write(string value)

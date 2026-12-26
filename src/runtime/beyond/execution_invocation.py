@@ -14,9 +14,9 @@ from pathlib import Path
 from uuid import uuid4
 
 import mcp_types as types
-from almond_mcp.plan.workspace import CLEANUP_UNKNOWN, TEMP_CLEANUP_FAILED
-from almond_mcp.tool_declarations import public_result
-from almond_mcp.tool_response import error_payload
+from rhinobeyond.plan.workspace import CLEANUP_UNKNOWN, TEMP_CLEANUP_FAILED
+from rhinobeyond.tool_declarations import public_result
+from rhinobeyond.tool_response import error_payload
 from project import STORAGE_PROTOCOL, read_json
 from shared_store import READ_ONLY_RECONCILIATION_TOOLS, _NATIVE_DRAINED_READ_ONLY_MESSAGE
 from storage_cleanup import rhinocode_settled
@@ -39,18 +39,18 @@ def error_result(message: str, *, code="tool_call_failed") -> types.CallToolResu
 
 def result_dict(result: types.CallToolResult) -> dict:
     if result.is_error:
-        raise RuntimeError("Almond worker state is unavailable.")
+        raise RuntimeError("RhinoBeyond worker state is unavailable.")
     value = result.structured_content
     if value is None:
         raw_text = next((c.text for c in result.content if c.type == "text"), None)
         if not raw_text or not raw_text.strip():
-            raise RuntimeError("Almond worker returned an empty response.")
+            raise RuntimeError("RhinoBeyond worker returned an empty response.")
         try:
             value = json.loads(raw_text)
         except json.JSONDecodeError as exc:
-            raise RuntimeError(f"Almond worker returned invalid JSON response: {exc}") from exc
+            raise RuntimeError(f"RhinoBeyond worker returned invalid JSON response: {exc}") from exc
     if not isinstance(value, dict):
-        raise RuntimeError("Invalid Almond worker state.")
+        raise RuntimeError("Invalid RhinoBeyond worker state.")
     return value
 
 
@@ -69,7 +69,7 @@ def _native_drained_for_binding(binding: dict, token: str) -> bool:
         return False
     return (
         isinstance(native, dict)
-        and native.get("schema") == "almond-native"
+        and native.get("schema") == "rhinobeyond-native"
         and native.get("storage_protocol") == STORAGE_PROTOCOL
         and native.get("token") == token
         and type(native.get("pending")) is int
@@ -327,7 +327,7 @@ class ExecutionInvocations:
             raise RuntimeError("Caller stopped while this request was queued. No Rhino request was sent.")
         if conn.closing or conn.state != "ready":
             if not conn.closing and conn.state == "unconfirmed":
-                from almond_mcp.public_names import internal_tool_name
+                from rhinobeyond.public_names import internal_tool_name
 
                 if internal_tool_name(name) in READ_ONLY_RECONCILIATION_TOOLS:
                     await self.try_reconcile_unconfirmed(conn)

@@ -1,4 +1,4 @@
-"""almond-mcp command line.
+"""rhinobeyond command line.
 
 Subcommands:
   serve         start the MCP server (default when no subcommand is given)
@@ -19,8 +19,8 @@ import webbrowser
 from pathlib import Path
 from tempfile import TemporaryFile
 
-from almond_mcp import __version__, paths
-from almond_mcp.asset.files import file_sha256
+from rhinobeyond import __version__, paths
+from rhinobeyond.asset.files import file_sha256
 
 _GENERATED_LIBRARY = "RHINO_MCP_GENERATED_ASSET_DIR"
 
@@ -36,7 +36,7 @@ _MODEL_LIBRARIES = tuple((variable, library_id.replace("_", " "))
 
 def cmd_audit_assets(args: argparse.Namespace) -> int:
     """Verify the bundled generated pack, including embedded/sidecar agreement."""
-    from almond_mcp.asset.asset_passport import audit_library
+    from rhinobeyond.asset.asset_passport import audit_library
     try:
         result = audit_library(Path(paths.resolve_dir("RHINO_MCP_GENERATED_ASSET_DIR")))
     except (OSError, ValueError, KeyError) as exc:
@@ -69,7 +69,7 @@ def _asset_status(library_dir: Path, asset: dict) -> tuple[str, str]:
 
 
 def _inspect_generated(library_dir, manifest, bundle, access, verbose):
-    from almond_mcp.asset.bundled_recovery import asset_files, restore_asset
+    from rhinobeyond.asset.bundled_recovery import asset_files, restore_asset
 
     source_assets = None
     problems = 0
@@ -168,7 +168,7 @@ def cmd_fetch_assets(args: argparse.Namespace) -> int:
         return 0
     print(f"\n{problems} asset(s) need attention.")
     if missing_urls:
-        print("Save each community download at its expected path, then re-run `almond-mcp fetch-assets`.")
+        print("Save each community download at its expected path, then re-run `rhinobeyond fetch-assets`.")
     if access is paths.LibraryAccess.READ_ONLY:
         print("Re-run without --report-only to restore generated files from the bundle.")
     if args.open and missing_urls:
@@ -179,7 +179,7 @@ def cmd_fetch_assets(args: argparse.Namespace) -> int:
 
 
 def cmd_doctor(args: argparse.Namespace) -> int:
-    from almond_mcp.asset.library_index import AssetLibraryIndexer
+    from rhinobeyond.asset.library_index import AssetLibraryIndexer
 
     ok = True
 
@@ -189,7 +189,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         mark = "ok  " if passed else "FAIL"
         print(f"  {mark}  {label}" + (f" - {detail}" if detail else ""))
 
-    print(f"almond-mcp {__version__} doctor\n")
+    print(f"rhinobeyond {__version__} doctor\n")
     print("Directories:")
     for env_var in paths.LIBRARY_DIRS:
         try:
@@ -241,13 +241,13 @@ def cmd_paths(args: argparse.Namespace) -> int:
 
 
 def cmd_serve(args: argparse.Namespace) -> int:
-    from almond_mcp.server import serve_standalone
+    from rhinobeyond.server import serve_standalone
 
     return serve_standalone()
 
 
 def cmd_design_codes(args: argparse.Namespace) -> int:
-    from almond_mcp.analysis.design_codes import listing
+    from rhinobeyond.analysis.design_codes import listing
     data = listing()
     if args.json:
         print(json.dumps(data, indent=2))
@@ -263,21 +263,21 @@ def cmd_design_codes(args: argparse.Namespace) -> int:
 
 def cmd_solve(args: argparse.Namespace) -> int:
     import io
-    from almond_mcp.analysis.structure_study import main as solve
+    from rhinobeyond.analysis.structure_study import main as solve
     # utf-8-sig: .NET writes a byte-order mark to a child's stdin when the console encoding is UTF-8
     return solve(io.TextIOWrapper(sys.stdin.buffer, encoding="utf-8-sig"),
                  io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8"))
 
 
 def cmd_library(args: argparse.Namespace) -> int:
-    from almond_mcp.asset.asset_repository import serve_library
+    from rhinobeyond.asset.asset_repository import serve_library
     return serve_library(args.port, args.open)
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="almond-mcp",
-        description="Almond MCP server for Rhino 8 (semantic scene layer, "
+        prog="rhinobeyond",
+        description="RhinoBeyond MCP server for Rhino 8 (semantic scene layer, "
         "curated asset libraries, Karamba capsules).",
     )
     parser.add_argument("--version", action="version", version=__version__)
@@ -309,9 +309,9 @@ def main(argv: list[str] | None = None) -> int:
 
     args = parser.parse_args(argv)
     # The desktop runtime belongs to the checkout, not the portable wheel.
-    if argv is None and args.command != "solve" and Path(__file__).with_name("almond_mcp.py").is_file():
-        from almond_mcp.runtime.desktop_runtime import ensure_desktop_runtime
-        ensure_desktop_runtime(["-m", "almond_mcp", *sys.argv[1:]])
+    if argv is None and args.command != "solve" and Path(__file__).with_name("rhinobeyond.py").is_file():
+        from rhinobeyond.runtime.desktop_runtime import ensure_desktop_runtime
+        ensure_desktop_runtime(["-m", "rhinobeyond", *sys.argv[1:]])
     handlers = {
         None: cmd_serve,
         "serve": cmd_serve,

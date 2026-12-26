@@ -8,13 +8,13 @@ using Rhino.ApplicationSettings;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     // Stable panel identity: Rhino remembers the user's dock position across sessions.
     [Guid("dfe280c6-7e79-4afd-9f3d-729034d5b9b1")]
-    public class AlmondLibraryPanel : Panel
+    public class BeyondLibraryPanel : Panel
     {
-        public static Guid PanelId => typeof(AlmondLibraryPanel).GUID;
+        public static Guid PanelId => typeof(BeyondLibraryPanel).GUID;
         private WebView _view;
         private readonly Panel _body = new Panel();
         private Uri _archive;
@@ -28,10 +28,10 @@ namespace RhinoAlmondBridge
         private string _lastDisplay;
         private readonly UITimer _displayTimer;
 
-        public AlmondLibraryPanel()
+        public BeyondLibraryPanel()
         {
             _analysis = new AnalysisWorkspace(reply => {
-                if (!_disposed && _ready && _view != null) _view.ExecuteScript("window.almondAnalysisReceive && window.almondAnalysisReceive(" +
+                if (!_disposed && _ready && _view != null) _view.ExecuteScript("window.rhinoBeyondAnalysisReceive && window.rhinoBeyondAnalysisReceive(" +
                     JsonConvert.SerializeObject(reply,new JsonSerializerSettings{StringEscapeHandling=StringEscapeHandling.EscapeHtml}) + ");");
             });
             MinimumSize = new Size(280, 240);
@@ -103,7 +103,7 @@ namespace RhinoAlmondBridge
                 id = mode?.Id.ToString() ?? "", viewport = viewport?.Id.ToString() ?? ""
             }, new JsonSerializerSettings { StringEscapeHandling = StringEscapeHandling.EscapeHtml });
             if (payload == _lastDisplay) return;
-            _view.ExecuteScript("window.almondDisplayReceive && window.almondDisplayReceive(" + payload + ");");
+            _view.ExecuteScript("window.rhinoBeyondDisplayReceive && window.rhinoBeyondDisplayReceive(" + payload + ");");
             _lastDisplay = payload;
         }
 
@@ -115,7 +115,7 @@ namespace RhinoAlmondBridge
                 if (_disposed || !_ready || current == null || !ReferenceEquals(_view, current)) return;
                 var palette = Palette();
                 if (palette == _lastPalette) return;
-                _view.ExecuteScript("window.almondThemeReceive && window.almondThemeReceive(" + palette + ");");
+                _view.ExecuteScript("window.rhinoBeyondThemeReceive && window.rhinoBeyondThemeReceive(" + palette + ");");
                 _lastPalette = palette;
             });
         }
@@ -124,7 +124,7 @@ namespace RhinoAlmondBridge
         {
             try
             {
-                _archive = new Uri(AlmondLibraryCommand.ArchiveUrl);
+                _archive = new Uri(BeyondLibraryCommand.ArchiveUrl);
                 _ready = false;
                 var view = new WebView(); // Rhino 8 supplies its Edge WebView2 handler.
                 bool Current() => !_disposed && ReferenceEquals(view, _view);
@@ -138,22 +138,22 @@ namespace RhinoAlmondBridge
                     if (!Current()) { e.Cancel = true; return; }
                     if (!e.IsMainFrame || e.Uri == null) return;
                     bool local = e.Uri.Scheme == _archive.Scheme && e.Uri.Authority == _archive.Authority;
-                    if (local && e.Uri.AbsolutePath.StartsWith("/almond-action/", StringComparison.Ordinal))
+                    if (local && e.Uri.AbsolutePath.StartsWith("/rhinobeyond-action/", StringComparison.Ordinal))
                     {
                         e.Cancel = true;
                         // The capability exists only in this panel's URL; the HTTP host
                         // has no placement endpoint and continues to accept GET/HEAD only.
-                        var action = Regex.Match(e.Uri.AbsolutePath, "^/almond-action/" + _session + "/(drag|place)/(light|original)/([A-Za-z0-9._-]{1,100})$");
+                        var action = Regex.Match(e.Uri.AbsolutePath, "^/rhinobeyond-action/" + _session + "/(drag|place)/(light|original)/([A-Za-z0-9._-]{1,100})$");
                         if (_ready && action.Success)
                             LibraryPlacement.Request(action.Groups[3].Value, action.Groups[1].Value == "drag", action.Groups[2].Value == "light");
-                        var analysis = Regex.Match(e.Uri.AbsolutePath,"^/almond-action/"+_session+"/karamba/(status|capture|analyze|highlight|export|clear_view|results)$");
+                        var analysis = Regex.Match(e.Uri.AbsolutePath,"^/rhinobeyond-action/"+_session+"/karamba/(status|capture|analyze|highlight|export|clear_view|results)$");
                         if (_ready && analysis.Success)
                         {
                             try {
                                 string query=e.Uri.Query;
                                 if(!query.StartsWith("?data=",StringComparison.Ordinal) || query.Length>12000) return;
                                 _analysis.Request(analysis.Groups[1].Value,Uri.UnescapeDataString(query.Substring(6)));
-                            } catch(Exception ex) { RhinoApp.WriteLine("Almond analysis: {0}",ex.Message); }
+                            } catch(Exception ex) { RhinoApp.WriteLine("RhinoBeyond analysis: {0}",ex.Message); }
                         }
                         return;
                     }
@@ -181,7 +181,7 @@ namespace RhinoAlmondBridge
                 fallback.AddSeparateRow(browser, reload);
                 fallback.Add(new Label { Text = "The embedded archive could not start.\n\n" + ex.Message, Wrap = WrapMode.Word });
                 _body.Content = fallback;
-                RhinoApp.WriteLine("Almond Library panel: {0}", ex.Message);
+                RhinoApp.WriteLine("RhinoBeyond Library panel: {0}", ex.Message);
             }
         }
         internal void ShowPage(string page)
@@ -194,8 +194,8 @@ namespace RhinoAlmondBridge
 
         private void OpenExternal(string url)
         {
-            try { AlmondLibraryCommand.OpenBrowser(url); }
-            catch (Exception ex) { RhinoApp.WriteLine("Almond Library browser: {0}", ex.Message); }
+            try { BeyondLibraryCommand.OpenBrowser(url); }
+            catch (Exception ex) { RhinoApp.WriteLine("RhinoBeyond Library browser: {0}", ex.Message); }
         }
     }
 }

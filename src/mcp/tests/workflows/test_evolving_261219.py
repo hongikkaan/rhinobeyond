@@ -5,11 +5,11 @@ from types import SimpleNamespace
 import pytest
 from fastmcp import FastMCP
 
-from almond_mcp.capture import tools as capture_tools
-from almond_mcp.context import policy as context_policy
-from almond_mcp.drawing import tools as drawing_tools
-from almond_mcp.plan import workspace as plan_workspace
-from almond_mcp.script import tools as script_tools
+from rhinobeyond.capture import tools as capture_tools
+from rhinobeyond.context import policy as context_policy
+from rhinobeyond.drawing import tools as drawing_tools
+from rhinobeyond.plan import workspace as plan_workspace
+from rhinobeyond.script import tools as script_tools
 
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
@@ -20,10 +20,10 @@ def _make_drawing_server(tmp_path, monkeypatch, *, captured=None):
     project_root.mkdir(exist_ok=True)
     model_path = project_root / "Main.3dm"
     model_path.touch()
-    monkeypatch.setenv("ALMOND_PROJECT_ROOT", str(project_root))
-    monkeypatch.setenv("ALMOND_MODEL_PATH", str(model_path))
-    monkeypatch.delenv("ALMOND_ARTIFACT_DIR", raising=False)
-    monkeypatch.delenv("ALMOND_CAPTURE_ROOT", raising=False)
+    monkeypatch.setenv("RHINOBEYOND_PROJECT_ROOT", str(project_root))
+    monkeypatch.setenv("RHINOBEYOND_MODEL_PATH", str(model_path))
+    monkeypatch.delenv("RHINOBEYOND_ARTIFACT_DIR", raising=False)
+    monkeypatch.delenv("RHINOBEYOND_CAPTURE_ROOT", raising=False)
 
     def send(raw, timeout=None):
         req = json.loads(raw)

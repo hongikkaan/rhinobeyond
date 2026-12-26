@@ -20,9 +20,9 @@ import tempfile
 import time
 import uuid
 from types import MappingProxyType
-from almond_mcp.plan.output import PLAN_HANDOFF_FIELDS
-from almond_mcp.managed_paths import ASSET_LIBRARY_PATHS, VERBATIM_FIELDS, project_path, relative_output
-from almond_mcp.tool_response import error_payload, transform_response, wrapped_json_error
+from rhinobeyond.plan.output import PLAN_HANDOFF_FIELDS
+from rhinobeyond.managed_paths import ASSET_LIBRARY_PATHS, VERBATIM_FIELDS, project_path, relative_output
+from rhinobeyond.tool_response import error_payload, transform_response, wrapped_json_error
 from storage_cleanup import (
     DUPLICATE_MARKER, duplicate_removal_settled, plain_descendant, process_identity_alive, remove_owned_tree, rhinocode_settled,
 )
@@ -260,7 +260,7 @@ def validate_artifact_writers(storage: str | Path, *, exclusive: bool = False,
                                    "Use script_03-get_execution tool to retrieve its outcome before writing artifacts.")
             if external_only:
                 continue
-            if (native.get("schema") == "almond-native" and native.get("token") == token
+            if (native.get("schema") == "rhinobeyond-native" and native.get("token") == token
                     and native.get("phase") in {"stopped", "faulted"}
                     and native.get("pending") == 0):
                 continue
@@ -329,7 +329,7 @@ def output_arguments(name: str, arguments: dict, operation_dir: Path, *, relativ
 
 
 def public_result(result, name):
-    if name in {"project_info", "attach_worksession_references"} or not os.environ.get("ALMOND_PROJECT_ROOT"):
+    if name in {"project_info", "attach_worksession_references"} or not os.environ.get("RHINOBEYOND_PROJECT_ROOT"):
         return result
 
     verbatim = VERBATIM_FIELDS.get(name, ())
@@ -395,8 +395,8 @@ class ProjectRuntime(Middleware):
             else int(self.lock_wait_timeout / self.lock_poll_interval)
         )
         self.batch = None
-        self.scope = ContextVar("almond_operation_" + args.token, default=None)
-        self.work_scope = ContextVar("almond_workspace_" + args.token, default=None)
+        self.scope = ContextVar("rhinobeyond_operation_" + args.token, default=None)
+        self.work_scope = ContextVar("rhinobeyond_workspace_" + args.token, default=None)
         self.serial = asyncio.Lock()
         self.worker = read_json(Path(locations["session_dir"]) / "worker.json")
         self.record = OperationRecord(locations["session_dir"], args.token, self.worker)
@@ -438,14 +438,14 @@ class ProjectRuntime(Middleware):
 
     def _require_rhinocode_fence(self):
         message = ("This native session does not support the RhinoCode completion fence. "
-                   "Load the updated Almond native plug-in and reconnect before using official execution.")
+                   "Load the updated RhinoBeyond native plug-in and reconnect before using official execution.")
         try:
             native = read_json(Path(self.locations["session_dir"]) / "native.json")
         except (OSError, ValueError) as exc:
             raise RuntimeError(message) from exc
         capabilities = native.get("capabilities")
         capability = capabilities.get("rhinocode_fence") if isinstance(capabilities, dict) else None
-        if (native.get("schema") != "almond-native" or native.get("storage_protocol") != STORAGE_PROTOCOL
+        if (native.get("schema") != "rhinobeyond-native" or native.get("storage_protocol") != STORAGE_PROTOCOL
                 or native.get("token") != self.args.token or type(capability) is not int or capability != 1
                 or native.get("phase") not in {"listening", "receiving", "queued", "running", "sending"}):
             raise RuntimeError(message)
@@ -504,7 +504,7 @@ class ProjectRuntime(Middleware):
         except (OSError, ValueError, TypeError):
             return False
         if (not isinstance(native, dict)
-                or native.get("schema") != "almond-native"
+                or native.get("schema") != "rhinobeyond-native"
                 or native.get("storage_protocol") != STORAGE_PROTOCOL
                 or native.get("token") != self.args.token
                 or type(native.get("pending")) is not int
@@ -628,7 +628,7 @@ class ProjectRuntime(Middleware):
         # Scene admission on the same model/object observes the pending removal.
         marker = Path(self.locations["session_dir"]) / DUPLICATE_MARKER
         write_json(marker, {
-            "schema": "almond-duplicate-removal", "storage_protocol": STORAGE_PROTOCOL,
+            "schema": "rhinobeyond-duplicate-removal", "storage_protocol": STORAGE_PROTOCOL,
             "token": self.args.token, "model_path": model_path, "object_id": object_id,
             "operation_id": envelope["operation_id"], "request_id": envelope["request_id"],
             "rhino": {key: self.binding[key] for key in ("pid", "process_start_ticks")},
@@ -644,7 +644,7 @@ class ProjectRuntime(Middleware):
         while True:
             try:
                 candidate = read_json(receipt_path)
-                if (candidate.get("schema") == "almond-native"
+                if (candidate.get("schema") == "rhinobeyond-native"
                         and candidate.get("token") == self.args.token
                         and candidate.get("operation_id") == operation_id
                         and candidate.get("sequence", 0) >= minimum_sequence):
@@ -676,7 +676,7 @@ class ProjectRuntime(Middleware):
             native_uncertain = bool(value.get("native_uncertain") or state["native_uncertain"])
             try:
                 native = read_json(Path(self.locations["session_dir"]) / "native.json")
-                if (native.get("schema") == "almond-native" and native.get("token") == self.args.token
+                if (native.get("schema") == "rhinobeyond-native" and native.get("token") == self.args.token
                         and native.get("operation_id") == value.get("operation_id")
                         and native.get("sequence", 0) >= state["native_sequence"]):
                     unacknowledged = any(not item["acknowledged"] for item in state["requests"])
@@ -733,7 +733,7 @@ class ProjectRuntime(Middleware):
         self.unconfirmed = evidence["uncertain"]
 
     async def on_call_tool(self, context, call_next):
-        from almond_mcp.public_names import internal_tool_name
+        from rhinobeyond.public_names import internal_tool_name
 
         name = internal_tool_name(context.message.name)
         if name == "get_rhino_execution":
@@ -875,7 +875,7 @@ class ProjectRuntime(Middleware):
         request_context = getattr(server_context, "request_context", None)
         meta = (getattr(request_context, "meta", None) if request_context is not None
                 else getattr(context.message, "meta", None)) or {}
-        caller_request_id = meta.get("almond/caller_request_id") if isinstance(meta, dict) else None
+        caller_request_id = meta.get("rhinobeyond/caller_request_id") if isinstance(meta, dict) else None
         if caller_request_id is not None:
             if (not isinstance(caller_request_id, str) or len(caller_request_id) != 32
                     or any(char not in "0123456789abcdef" for char in caller_request_id)):
@@ -910,8 +910,8 @@ class ProjectRuntime(Middleware):
             self.last["caller_request_id"] = caller_request_id
         self.operation_active = True
         previous = {key: os.environ.get(key) for key in (
-            "TEMP", "TMP", "TMPDIR", "ALMOND_ARTIFACT_DIR", "ALMOND_CAPTURE_ROOT",
-            "ALMOND_CAPTURE_SAVE_ERROR")}
+            "TEMP", "TMP", "TMPDIR", "RHINOBEYOND_ARTIFACT_DIR", "RHINOBEYOND_CAPTURE_ROOT",
+            "RHINOBEYOND_CAPTURE_SAVE_ERROR")}
         old_tempdir = tempfile.tempdir
         batch = RequestBatch(self.args.token, operation_id)
         self.batch = batch
@@ -923,9 +923,9 @@ class ProjectRuntime(Middleware):
             try:
                 for key in ("TEMP", "TMP", "TMPDIR"):
                     os.environ[key] = str(operation_dir)
-                os.environ["ALMOND_ARTIFACT_DIR"] = work["artifact_dir"]
-                os.environ["ALMOND_CAPTURE_ROOT"] = str(Path(self.locations["call_root"]) / "captures")
-                os.environ["ALMOND_CAPTURE_SAVE_ERROR"] = capture_save_error
+                os.environ["RHINOBEYOND_ARTIFACT_DIR"] = work["artifact_dir"]
+                os.environ["RHINOBEYOND_CAPTURE_ROOT"] = str(Path(self.locations["call_root"]) / "captures")
+                os.environ["RHINOBEYOND_CAPTURE_SAVE_ERROR"] = capture_save_error
                 tempfile.tempdir = str(operation_dir)
                 result = public_result(await self._run_to_completion(context.copy(message=message), call_next), name)
                 return _attach_reconciliation_warning(result) if reconciled else result

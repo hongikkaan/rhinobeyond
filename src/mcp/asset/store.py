@@ -1,4 +1,4 @@
-"""Feature-owned asset index queries using AlmondStore's shared connection."""
+"""Feature-owned asset index queries using RhinoBeyondStore's shared connection."""
 from __future__ import annotations
 
 from enum import Enum, auto
@@ -6,7 +6,7 @@ import re
 import sqlite3
 from typing import Any
 
-from almond_mcp.store_common import RETIRED_LIBRARY_ID, _utc_now, _json, _decode
+from rhinobeyond.store_common import RETIRED_LIBRARY_ID, _utc_now, _json, _decode
 
 
 class AssetResult(Enum):

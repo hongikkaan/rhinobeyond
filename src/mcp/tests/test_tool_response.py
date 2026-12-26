@@ -5,7 +5,7 @@ from fastmcp.tools import ToolResult
 from mcp.types import Annotations, CallToolResult, ImageContent, TextContent
 import pytest
 
-from almond_mcp.tool_response import (RESPONSE_INCLUDE_TEXT, RESPONSE_STRUCTURED_ONLY, adapt_tool_result,
+from rhinobeyond.tool_response import (RESPONSE_INCLUDE_TEXT, RESPONSE_STRUCTURED_ONLY, adapt_tool_result,
                                       format_tool_result, transform_response, without_duplicate_text)
 
 
@@ -83,7 +83,7 @@ def test_format_tool_result_supports_structured_only_and_include_text(result_typ
 
 @pytest.mark.parametrize("mode", (RESPONSE_STRUCTURED_ONLY, RESPONSE_INCLUDE_TEXT))
 def test_asset_error_marked_before_projection_preserves_evidence(mode):
-    from almond_mcp.tool_response import publish_result
+    from rhinobeyond.tool_response import publish_result
 
     body = {"status": "error", "message": "missing", "error_code": "not_found", "private": 1}
     text = TextContent(type="text", text=json.dumps(body))

@@ -2,7 +2,7 @@
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
-from almond_mcp.plan.updates import StringListPatch
+from rhinobeyond.plan.updates import StringListPatch
 
 PLAN_INPUT_REFS_DESCRIPTION = (
     '이번 버전 설계의 출발·참고 입력 참조 배열(전체 교체). 항목마다 `<항목 유형>: <이름·경로 등 참조 내용>`을 적는다. '
@@ -12,7 +12,7 @@ PLAN_INPUT_REFS_DESCRIPTION = (
 )
 PLAN_OUTPUT_REFS_DESCRIPTION = (
     '이번 Plan 버전에서 만들어 제출한 구체적 설계 산출물 배열(전체 교체). '
-    '예: `file: .almond/produced/<file_id>/plan_xxx/01/review.pdf`, `layout: 1F_PLAN`, `named view: Entry_Iso`. '
+    '예: `file: .rhinobeyond/produced/<file_id>/plan_xxx/01/review.pdf`, `layout: 1F_PLAN`, `named view: Entry_Iso`. '
     '작업 중인 `.3dm` 프로젝트 모델 파일은 여기에 넣지 말고 `file_name`에 등록한다. '
     '생략·`null`은 유지, `[]`는 비운다.'
 )

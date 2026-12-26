@@ -4,7 +4,7 @@ using System.IO;
 using Newtonsoft.Json.Linq;
 using Rhino;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     internal static class WorksessionObservation
     {

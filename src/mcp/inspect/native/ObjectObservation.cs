@@ -12,7 +12,7 @@ using Rhino.Collections;
 using Rhino.DocObjects;
 using Rhino.Geometry;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     // Fixed read-only queries. Hierarchy expansion never adds unrelated document objects.
     public static partial class ObjectObservation
@@ -280,7 +280,7 @@ namespace RhinoAlmondBridge
                 rows.Add(row);
             }
             var answer = new JObject {
-                ["status"] = "success", ["schema"] = "almond-object-observation/v1",
+                ["status"] = "success", ["schema"] = "rhinobeyond-object-observation/v1",
                 ["model_path"] = doc.Path, ["document_units"] = doc.ModelUnitSystem.ToString(),
                 ["tolerance_model_units"] = doc.ModelAbsoluteTolerance, ["scope"] = scope,
                 ["source_count"] = candidates.Length, ["matched_count"] = matched.Length,

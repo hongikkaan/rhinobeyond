@@ -2,7 +2,7 @@ using Newtonsoft.Json.Linq;
 using Rhino.DocObjects;
 using Rhino.FileIO;
 using Rhino.Geometry;
-using RhinoAlmondBridge;
+using RhinoBeyondBridge;
 
 internal static class MetadataQueryCases
 {

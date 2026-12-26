@@ -1,7 +1,7 @@
 """Register asset tools and resources against the calling server's live context."""
-from almond_mcp.tool_response import document_required, error_payload
-from almond_mcp.tool_declarations import public_tool
-from almond_mcp.public_names import public_tool_name
+from rhinobeyond.tool_response import document_required, error_payload
+from rhinobeyond.tool_declarations import public_tool
+from rhinobeyond.public_names import public_tool_name
 
 import json
 import math
@@ -10,16 +10,16 @@ from typing import Literal
 
 from fastmcp.resources import ResourceContent, ResourceResult
 
-from almond_mcp.analysis import asset_loads
-from almond_mcp import managed_paths
-from almond_mcp.asset import asset_passport
-from almond_mcp.asset import model_index
-from almond_mcp.asset.model_index import display_category, display_name
-from almond_mcp.asset import drawing_assets, drafting
-from almond_mcp.asset.library_index import asset_categories
-from almond_mcp.asset.mutation import PlacementSpace, placement_rejected as _placement_rejected, send_placement
-from almond_mcp.asset import exchange
-from almond_mcp.asset.exchange_runtime import Exchange
+from rhinobeyond.analysis import asset_loads
+from rhinobeyond import managed_paths
+from rhinobeyond.asset import asset_passport
+from rhinobeyond.asset import model_index
+from rhinobeyond.asset.model_index import display_category, display_name
+from rhinobeyond.asset import drawing_assets, drafting
+from rhinobeyond.asset.library_index import asset_categories
+from rhinobeyond.asset.mutation import PlacementSpace, placement_rejected as _placement_rejected, send_placement
+from rhinobeyond.asset import exchange
+from rhinobeyond.asset.exchange_runtime import Exchange
 
 
 RECONNECT_INDEX = "Reconnect to load the published asset before making another change."
@@ -288,7 +288,7 @@ def register(mcp, context):
     trees, vehicles), site furniture, columns, balustrades,
     sanitary/kitchen fixtures, and unbranded
     furniture placeholders. Every asset is a GLB normalised to real-world
-    millimetres with a measured spatial contract and an Almond material_id,
+    millimetres with a measured spatial contract and a RhinoBeyond material_id,
     so placement, collision checks and material restore work without any
     third-party download. Place with place_asset.
     """
@@ -358,7 +358,7 @@ def register(mcp, context):
             return error_payload('Library has no passport; upgrade the asset pack.')
         out = {"status": "success", "passport": asset["passport"],
                "file_available": asset.get("file_available", False),
-               "preview_uri": f"almond://assets/{asset_id}/preview"}
+               "preview_uri": f"rhinobeyond://assets/{asset_id}/preview"}
         try:
             table = asset_loads.LoadTable.from_library(context.GENERATED_LIBRARY_DIR)
             entry = table.lookup(asset_id, asset.get("category", ""))
@@ -465,15 +465,15 @@ def register(mcp, context):
         package, manifest, embedded = drawing
         resource = "drawing" if embedded else "assets"
         return {"package_dir": managed_paths.relative_path(str(package), preserve_cross_drive=True),
-                "manifest": manifest, "plan_svg_uri": f"almond://{resource}/{asset_id}/drawing/plan/{drafting.PLAN_SCALE}"}
+                "manifest": manifest, "plan_svg_uri": f"rhinobeyond://{resource}/{asset_id}/drawing/plan/{drafting.PLAN_SCALE}"}
 
 
-    @mcp.resource("almond://assets/{asset_id}/sources", mime_type="application/json")
+    @mcp.resource("rhinobeyond://assets/{asset_id}/sources", mime_type="application/json")
     def generation_sources_resource(asset_id: str) -> ResourceResult:
         return ResourceResult([ResourceContent(get_asset_sources(asset_id), mime_type="application/json")])
 
 
-    @mcp.resource("almond://assets/{asset_id}/drawing/{view}/{scale}", mime_type="image/svg+xml")
+    @mcp.resource("rhinobeyond://assets/{asset_id}/drawing/{view}/{scale}", mime_type="image/svg+xml")
     def asset_drawing_resource(asset_id: str, view: str, scale: str) -> ResourceResult:
         if view not in {"plan", "front", "right"} or scale not in {"50", "100"}:
             raise ValueError("Unknown bundled view or scale")
@@ -485,28 +485,28 @@ def register(mcp, context):
         return ResourceResult([ResourceContent(content.decode("utf-8"), mime_type="image/svg+xml")])
 
 
-    @mcp.resource("almond://drawing/{asset_id}/drawing/{view}/{scale}", mime_type="image/svg+xml")
+    @mcp.resource("rhinobeyond://drawing/{asset_id}/drawing/{view}/{scale}", mime_type="image/svg+xml")
     def drawing_asset_view_resource(asset_id: str, view: str, scale: str) -> ResourceResult:
         return asset_drawing_resource(asset_id, view, scale)
 
 
-    @mcp.resource("almond://assets/catalogue", mime_type="application/json")
+    @mcp.resource("rhinobeyond://assets/catalogue", mime_type="application/json")
     def asset_catalogue_resource() -> ResourceResult:
         """Compact catalogue; retrieve individual passports/previews on demand."""
         return ResourceResult([ResourceContent({"library_id": "model_assets", "assets": [
             {"asset_id": a["asset_id"], "product": a.get("product", a["asset_id"]), "category": a.get("category", "other"),
              "dimensions_mm": a.get("dimensions_mm"), "file_available": a.get("file_available"),
              "model_status": a["model_status"], "source_only": a.get("source_only", False),
-             "record_uri": f"almond://repository/{a['asset_id']}"}
+             "record_uri": f"rhinobeyond://repository/{a['asset_id']}"}
             for a in model_index.for_context(context).assets.values()]}, mime_type="application/json")])
 
 
-    @mcp.resource("almond://assets/{asset_id}/passport", mime_type="application/json")
+    @mcp.resource("rhinobeyond://assets/{asset_id}/passport", mime_type="application/json")
     def asset_passport_resource(asset_id: str) -> ResourceResult:
         return ResourceResult([ResourceContent(get_asset_passport(asset_id), mime_type="application/json")])
 
 
-    @mcp.resource("almond://assets/{asset_id}/preview", mime_type="image/png")
+    @mcp.resource("rhinobeyond://assets/{asset_id}/preview", mime_type="image/png")
     def asset_preview_resource(asset_id: str) -> ResourceResult:
         """Existing Blender preview for a known catalogue id."""
         if asset_id not in context.generated_asset_indexer.assets:
@@ -589,11 +589,11 @@ def register(mcp, context):
         y_mm: float = 0,
         z_mm: float = 0,
         rotation_degrees: float = 0,
-        layer: str = "ALMOND-GEN",
+        layer: str = "RHINOBEYOND-GEN",
     ) -> str:
         """
     Imports a generated-library asset into the open Rhino document and places
-    it at a point (contract anchor = bottom centre, mm), restoring its Almond
+    it at a point (contract anchor = bottom centre, mm), restoring its RhinoBeyond
     material and object metadata and verifying the landed size against the
     contract. Use search_assets to choose an asset_id; afterwards inspect
     the resulting geometry and relevant Rhino views.
@@ -608,7 +608,7 @@ def register(mcp, context):
         if not asset:
             return json.dumps(error_payload(f"Unknown generated asset_id: {asset_id}"))
         if not asset.get("file_available"):
-            return json.dumps(error_payload('Model file missing for {0}; run almond-mcp fetch-assets to restore it from the bundle.'.format(asset_id)))
+            return json.dumps(error_payload('Model file missing for {0}; run rhinobeyond fetch-assets to restore it from the bundle.'.format(asset_id)))
         values = [x_mm, y_mm, z_mm, rotation_degrees]
         if not all(isinstance(v, (int, float)) and math.isfinite(v) for v in values):
             return json.dumps(error_payload("Placement values must be finite numbers."))
@@ -637,7 +637,7 @@ def register(mcp, context):
 
 
     def asset_repository():
-        from almond_mcp.asset.asset_repository import AssetRepository
+        from rhinobeyond.asset.asset_repository import AssetRepository
 
         return AssetRepository({
             "drawing": Path(context.DRAWING_LIBRARY_DIR),
@@ -645,7 +645,7 @@ def register(mcp, context):
             "generated": Path(context.GENERATED_LIBRARY_DIR),
         }, model_index=model_index.for_context(context))
 
-    @mcp.resource("almond://repository/{asset_id}")
+    @mcp.resource("rhinobeyond://repository/{asset_id}")
     def repository_asset_resource(asset_id: str) -> str:
         """Unified object metadata, source evidence, representations and local files."""
         repository = asset_repository()
@@ -653,7 +653,7 @@ def register(mcp, context):
         if not record:
             raise ValueError("Unknown repository asset ID")
         record = repository.verify_record(record)
-        # HTTP URLs are relative to `almond-mcp library`; provide resolved locations
+        # HTTP URLs are relative to `rhinobeyond library`; provide resolved locations
         # for MCP clients that do not have a browser server running.
         urls = {record["model"], record["preview"], record["contract"], record.get("generation_image"), record.get("source_file")}
         if record["drawing"]:

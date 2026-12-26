@@ -5,19 +5,82 @@ using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
-using AlmondEngine;
+using RhinoBeyond.Engine;
 using Rhino;
 
 var root = Directory.CreateDirectory(Path.GetFullPath(args.Single())).FullName;
 CheckRuntimeLayout(root);
+CheckStorageTransition(root);
 CheckStorageLease(root);
 await CheckNativeDispatch(root);
 await CheckNativeDispatch(Directory.CreateDirectory(Path.Combine(root, "late")).FullName, true);
 
+static void CheckStorageTransition(string root)
+{
+    var local = Directory.CreateDirectory(Path.Combine(root, "transition")).FullName;
+    var model = Path.Combine(local, "fixture.3dm");
+    File.WriteAllText(model, "fixture");
+    var previous = Directory.CreateDirectory(Path.Combine(local, ".almond")).FullName;
+    File.WriteAllText(Path.Combine(previous, "scene.sqlite3"), "synthetic sentinel");
+    foreach (bool create in new[] { false, true })
+    {
+        try
+        {
+            SessionFiles.Paths(model, "A", Guid.NewGuid().ToString("N"), create);
+            throw new InvalidOperationException("Earlier project storage was shadowed.");
+        }
+        catch (IOException error) when (error.Message.Contains(previous)) { }
+    }
+    if (Directory.Exists(Path.Combine(local, ".rhinobeyond")))
+        throw new InvalidOperationException("A rejected session created new project storage.");
+
+    var incomplete = Directory.CreateDirectory(Path.Combine(local, "incomplete")).FullName;
+    var incompleteModel = Path.Combine(incomplete, "fixture.3dm");
+    File.WriteAllText(incompleteModel, "fixture");
+    var storage = Directory.CreateDirectory(Path.Combine(incomplete, ".rhinobeyond")).FullName;
+    foreach (var file in new[] { "scene.sqlite3-wal", "scene.sqlite3" })
+    {
+        File.WriteAllBytes(Path.Combine(storage, file), Array.Empty<byte>());
+        try
+        {
+            SessionFiles.Paths(incompleteModel, "A", Guid.NewGuid().ToString("N"), create: true);
+            throw new InvalidOperationException("An incomplete project was accepted.");
+        }
+        catch (IOException error) when (error.Message.Contains("offline recovery")) { }
+        if (Directory.Exists(Path.Combine(storage, ".sessions")))
+            throw new InvalidOperationException("A rejected project acquired a session.");
+    }
+
+    const string name = "DrawingAssetfiles", variable = "RHINO_MCP_DRAWING_ASSET_DIR";
+    var current = Path.Combine(local, "RhinoBeyond", name);
+    string Resolve(string? selected = null) => StorageTransition.Library(local, name, selected, variable);
+    if (Resolve() != current) throw new InvalidOperationException("Unexpected fresh library root.");
+    var source = Directory.CreateDirectory(Path.Combine(local, "Almond", name)).FullName;
+    try { Resolve(); throw new InvalidOperationException("A linked source was silently redirected."); }
+    catch (IOException error) when (error.Message.Contains(variable)) { }
+    Directory.CreateDirectory(current);
+    try { Resolve(); throw new InvalidOperationException("Ambiguous libraries were silently selected."); }
+    catch (IOException error) when (error.Message.Contains(variable)) { }
+    if (Resolve(source) != source || Resolve(current) != current)
+        throw new InvalidOperationException("Explicit library selection was ignored.");
+
+    var cached = new Dictionary<string, string> {
+        ["RHINO_MCP_LIBRARY_DIR"] = local, ["RHINO_MCP_CAPSULE_DIR"] = local,
+        ["RHINO_MCP_DRAWING_ASSET_DIR"] = source, ["RHINO_MCP_DIAGRAM_ASSET_DIR"] = source
+    };
+    var worker = new Dictionary<string, string>(cached) { ["RHINO_MCP_DIAGRAM_ASSET_DIR"] = current };
+    try
+    {
+        NativeLibraryRoots.Validate(cached, JsonSerializer.SerializeToElement(worker));
+        throw new InvalidOperationException("A diagram library mismatch was accepted.");
+    }
+    catch (IOException error) when (error.Message.Contains("RHINO_MCP_DIAGRAM_ASSET_DIR")) { }
+}
+
 static void CheckRuntimeLayout(string root)
 {
     var src = Path.Combine(root, "src");
-    foreach (var plugin in new[] { "AlmondRhino", "RhinoAlmondBridge" })
+    foreach (var plugin in new[] { "RhinoBeyond", "RhinoBeyondBridge" })
     foreach (var bundle in new[] { "plugin-runtime", "plugin-build-test" })
     {
         var assembly = Path.Combine(src, "rhp", plugin, bundle, plugin + ".rhp");
@@ -91,19 +154,19 @@ static async Task CheckNativeDispatch(string root, bool schedulingFailure = fals
 
     SessionFiles.WriteJson(paths.ReadyPath, new
     {
-        schema = "almond-project", storage_protocol = storageProtocol, token, valid = true, pid = process.Id,
+        schema = "rhinobeyond-project", storage_protocol = storageProtocol, token, valid = true, pid = process.Id,
         process_start_ticks = ticks, document_serial = documentSerial, port, label = "A",
         model_path = model, document_path = model, storage = paths.Storage, temp = paths.Temp,
         session_dir = paths.SessionDir, ready_path = paths.ReadyPath
     });
     SessionFiles.WriteJson(paths.WorkerPath, new
     {
-        schema = "almond-worker", token, pid = process.Id, process_start_ticks = ticks,
+        schema = "rhinobeyond-worker", token, pid = process.Id, process_start_ticks = ticks,
         library_dirs = plugin.LibraryDirectories
     });
     SessionFiles.WriteJson(paths.OperationPath, new
     {
-        schema = "almond-operation", token, operation_id = operation, state = "running",
+        schema = "rhinobeyond-operation", token, operation_id = operation, state = "running",
         worker_pid = process.Id, worker_start_ticks = ticks, temp = operationTemp
     });
 
@@ -223,7 +286,7 @@ static async Task CheckNativeDispatch(string root, bool schedulingFailure = fals
         await client.ConnectAsync(IPAddress.Loopback, port, timeout.Token);
         var bytes = JsonSerializer.SerializeToUtf8Bytes(new
         {
-            schema = "almond-native-request", storage_protocol = storageProtocol, token = session,
+            schema = "rhinobeyond-native-request", storage_protocol = storageProtocol, token = session,
             operation_id = operation, request_id = request, payload = """{"type":"fixture_change"}"""
         });
         using var stream = client.GetStream();
@@ -256,7 +319,7 @@ static async Task CheckExternalDrain(BoundBridge bridge, SessionPaths paths, uin
     var completion = Path.Combine(requestDirectory.FullName, "complete.json");
     SessionFiles.WriteJson(paths.RhinocodePath, new
     {
-        schema = "almond-rhinocode-execution", version = 1, token, operation_id = operation,
+        schema = "rhinobeyond-rhinocode-execution", version = 1, token, operation_id = operation,
         request_id = request, nonce, source_hash = hash, language = "python", target,
         // The child process has exited. Its PID now identifies a different process.
         child = new { pid = process.Id, process_start_ticks = (startTicks - 1).ToString() }
@@ -285,7 +348,7 @@ static async Task CheckExternalDrain(BoundBridge bridge, SessionPaths paths, uin
 
     void PublishReceipt(string receiptNonce) => SessionFiles.WriteJson(completion, new
     {
-        schema = "almond-rhinocode-completion", version = 1, token, operation_id = operation,
+        schema = "rhinobeyond-rhinocode-completion", version = 1, token, operation_id = operation,
         request_id = request, nonce = receiptNonce, source_hash = hash, target, execution_complete = true,
         status = "success", mutation_state = "completed"
     });
@@ -323,14 +386,15 @@ sealed class DocumentHandler(string root, string response) : Rhino.PlugIns.PlugI
     {
         ["RHINO_MCP_LIBRARY_DIR"] = root,
         ["RHINO_MCP_CAPSULE_DIR"] = root,
-        ["RHINO_MCP_DRAWING_ASSET_DIR"] = root
+        ["RHINO_MCP_DRAWING_ASSET_DIR"] = root,
+        ["RHINO_MCP_DIAGRAM_ASSET_DIR"] = root
     };
 
     public int Calls { get; private set; }
     public Action? DuringEdit { get; set; }
 
     public string HandleRequest(BridgeDispatchContext context, string request) =>
-        RhinoAlmondBridge.DocumentDispatch.Run(context, request, (doc, _) =>
+        RhinoBeyondBridge.DocumentDispatch.Run(context, request, (doc, _) =>
         {
             Calls++;
             doc.Changed = true;

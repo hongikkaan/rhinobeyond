@@ -3,7 +3,7 @@ using System;
 using Rhino;
 using Rhino.Commands;
 
-namespace AlmondEngine
+namespace RhinoBeyond.Engine
 {
     /// <summary>One modeless Undo owner. Empty records and another owner's history are never undone.</summary>
     public static class NativeUndoRecord

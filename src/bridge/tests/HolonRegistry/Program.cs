@@ -1,7 +1,7 @@
 using Newtonsoft.Json.Linq;
 using Rhino;
 using Rhino.FileIO;
-using RhinoAlmondBridge;
+using RhinoBeyondBridge;
 
 var model = Path.GetFullPath("holon-registry.3dm");
 var doc = new RhinoDoc(model);
@@ -13,7 +13,7 @@ var childGuid = doc.Groups[childGroup].Id.ToString("D");
 var parentGuid = doc.Groups[parentGroup].Id.ToString("D");
 
 // Two document fixtures share Scene names, never each other's updates.
-const string namesKey = "Almond.SceneNames";
+const string namesKey = "RhinoBeyond.SceneNames";
 var secondDoc = new RhinoDoc(Path.GetFullPath("scene-second.3dm"));
 var secondItem = secondDoc.Objects.Add();
 var secondGroup = secondDoc.Groups.Add("Other group", new[] { secondItem });
@@ -36,6 +36,16 @@ Check(HasValues(JArray.Parse(doc.Objects.FindId(item).Attributes.GetUserString(n
 Project(doc, childGuid);
 Check(doc.Groups[childGroup].GetUserString(namesKey) == null && doc.Objects.FindId(item).Attributes.GetUserString(namesKey) == null,
     "Removing the last displayed Scene clears only the reserved key");
+
+var oldDisplay = new RhinoDoc(Path.GetFullPath("previous-display.3dm"));
+var oldGroup = oldDisplay.Groups.Add("Original group", new[] { oldDisplay.Objects.Add() });
+oldDisplay.Groups[oldGroup].SetUserString("Almond.SceneNames", "[\"Hall\"]");
+var conflict = Request(oldDisplay, "project_scene_names", null);
+conflict["scenes"] = new JArray();
+var rejectedDisplay = ComponentRegistry.Handle(oldDisplay, conflict);
+Check((string)rejectedDisplay["status"] == "error" &&
+    oldDisplay.Groups[oldGroup].GetUserString("Almond.SceneNames") == "[\"Hall\"]" &&
+    oldDisplay.Groups[oldGroup].GetUserString(namesKey) == null, "Preserve earlier Scene tags on conflict");
 
 // Registry registration and Scene transfer share the existing native Undo record.
 var transferDoc = new RhinoDoc(Path.GetFullPath("scene-transfer.3dm"));

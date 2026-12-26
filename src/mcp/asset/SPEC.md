@@ -6,10 +6,10 @@ Rhino 패널 조작은 [패널 사용법](guides/rhino-archive-quickstart.md), �
 
 ## 라이브러리 탐색
 
-Rhino에서는 `Almond` 또는 `AlmondLibraryBrowser`를 연다. Python만으로 탐색하려면 준비된 환경에서 다음 명령을 실행한다.
+Rhino에서는 `Beyond` 또는 `BeyondLibraryBrowser`를 연다. Python만으로 탐색하려면 준비된 환경에서 다음 명령을 실행한다.
 
 ```powershell
-& ./src/engine/.venv/Scripts/python.exe -B -m almond_mcp.cli library --open
+& ./src/engine/.venv/Scripts/python.exe -B -m rhinobeyond.cli library --open
 ```
 
 기본 주소는 `http://127.0.0.1:8767/`, 다른 포트는 `--port 8768`로 지정한다. Ctrl+C로 종료한다. Rhino와 인터넷 없이 로컬 파일을 탐색할 수 있다. 파일이 없는 항목은 사용 불가 상태와 원본 링크를 표시한다.
@@ -21,13 +21,13 @@ Rhino에서는 `Almond` 또는 `AlmondLibraryBrowser`를 연다. Python만으로
 | 파생 투영 도면 | `asset/drawing/Draftingfiles` |
 | 도면 표현 규칙 | [`asset/drawing/DrawingRecipes`](../../../asset/drawing/DrawingRecipes/README.md) |
 
-실행 환경의 `RHINO_MCP_*_DIR`이 저장소 경로보다 우선한다. 파일이나 manifest를 변경한 뒤 Rhino 패널은 Reload로 현재 목록을 다시 읽고 Python standalone archive는 재시작한다. 현재 등록 목록 조회에는 설치된 Almond Python 환경이 필요하며 MCP 연결은 필요 없다. 검색은 이름·ID·분류·태그·drawing role을 사용하며 즐겨찾기는 브라우저 localStorage에 남는다. HTTP 서버는 loopback에 바인딩하고 Host 검사와 파일 allowlist를 사용한다. 업로드나 임의 파일 탐색 기능은 없다.
+실행 환경의 `RHINO_MCP_*_DIR`이 저장소 경로보다 우선한다. 파일이나 manifest를 변경한 뒤 Rhino 패널은 Reload로 현재 목록을 다시 읽고 Python standalone archive는 재시작한다. 현재 등록 목록 조회에는 설치된 RhinoBeyond Python 환경이 필요하며 MCP 연결은 필요 없다. 검색은 이름·ID·분류·태그·drawing role을 사용하며 즐겨찾기는 브라우저 localStorage에 남는다. HTTP 서버는 loopback에 바인딩하고 Host 검사와 파일 allowlist를 사용한다. 업로드나 임의 파일 탐색 기능은 없다.
 
 - `asset_00-search_list` tool은 빈 검색어로 전체 목록을 조회한다. 정확한 ID는 해당 자산으로 범위를 좁히며, 일반 검색은 ID·이름·분류·태그·도면 역할 등의 메타데이터에서 모든 검색어를 찾는다. 이름·ID의 검색어 일치를 우선하며 동점은 ID 순이다. `category`, `asset_dimension`(`2d`, `3d`, `all`), 최대 폭·깊이·높이(mm) 필터를 함께 쓸 수 있다. 최대 치수를 설정한 축은 확인 가능한 등록 치수만 비교한다.
 - 원본 3D가 아직 변환되지 않았거나 2D 도면이 파생된 모델의 `asset_dimension`은 `3d`다. 검색 결과의 각 행은 `name`, `category`, `volume_m3`를 담는다. `next_offset`이 있으면 같은 조건과 해당 offset으로 다음 페이지를 조회한다. `next_step_guide`에 따라 전체 이름을 `asset_01-get` tool에 전달하면 상세 정보를 확인할 수 있다.
-- `almond://repository/{asset_id}`: 출처·표현·로컬 경로를 포함한 MCP record.
-- 단독 서버와 문서 전용 서버는 `almond://assets/catalogue`와 여섯 URI 템플릿을 제공한다. 목록의 `record_uri`에서 등록 정보와 로컬 파일을, `almond://assets/{asset_id}/sources`에서 원본 출처를, `almond://assets/{asset_id}/passport`에서 portable passport와 PNG 미리보기 URI를 읽는다.
-- 도면 상세의 `plan_svg_uri`는 생성 라이브러리의 `almond://assets/{asset_id}/drawing/{view}/{scale}` 또는 등록 패키지의 `almond://drawing/{asset_id}/drawing/{view}/{scale}`를 가리킨다. beyond 연결은 MCP 도구를 제공하며 리소스를 광고하지 않는다.
+- `rhinobeyond://repository/{asset_id}`: 출처·표현·로컬 경로를 포함한 MCP record.
+- 단독 서버와 문서 전용 서버는 `rhinobeyond://assets/catalogue`와 여섯 URI 템플릿을 제공한다. 목록의 `record_uri`에서 등록 정보와 로컬 파일을, `rhinobeyond://assets/{asset_id}/sources`에서 원본 출처를, `rhinobeyond://assets/{asset_id}/passport`에서 portable passport와 PNG 미리보기 URI를 읽는다.
+- 도면 상세의 `plan_svg_uri`는 생성 라이브러리의 `rhinobeyond://assets/{asset_id}/drawing/{view}/{scale}` 또는 등록 패키지의 `rhinobeyond://drawing/{asset_id}/drawing/{view}/{scale}`를 가리킨다. beyond 연결은 MCP 도구를 제공하며 리소스를 광고하지 않는다.
 - `/api/catalogue`, `/api/assets/{asset_id}.json`: HTTP 목록과 개별 record. 공개 provenance·metadata에서 절대 로컬 경로를 제외하며, 명시적 MCP file handle과 native 내부 snapshot allowlist에서만 제공한다. 내보낸 목록은 모델 파일 묶음이 아니다.
 
 ## 모델 에셋 준비·등록·배치
@@ -72,7 +72,7 @@ File3dm에서 형상·중첩 변환을 읽어 mm 단위 triangle/bounds를 측�
 
 ## 생성 파일 복구
 
-`almond-mcp fetch-assets`는 누락되거나 해시가 다른 생성 GLB와 `.almond.json`을 체크아웃 또는 설치 wheel에서 복구한다. 해당 파일을 교체하기 전에 대상 manifest와 번들의 SHA-256을 대조한다. 한 자산의 두 파일을 함께 복구하다가 교체에 실패하면 기존 파일을 복원한다. 같은 경로가 번들이며 그 파일이 손상됐다면 오류를 보고한다.
+`rhinobeyond fetch-assets`는 누락되거나 해시가 다른 생성 GLB와 `.almond.json`을 체크아웃 또는 설치 wheel에서 복구한다. 해당 파일을 교체하기 전에 대상 manifest와 번들의 SHA-256을 대조한다. 한 자산의 두 파일을 함께 복구하다가 교체에 실패하면 기존 파일을 복원한다. 같은 경로가 번들이며 그 파일이 손상됐다면 오류를 보고한다.
 
 기본 경로는 체크아웃의 생성 라이브러리 또는 wheel 버전에 해당하는 사용자 데이터 폴더다. 기존 manifest를 사용하는 사용자 경로는 `RHINO_MCP_GENERATED_ASSET_DIR`로 지정한다. 상태만 확인하려면 `--report-only` 또는 기존 `--no-download`를 쓴다. Drawing·Diagram의 커뮤니티 모델은 기존 원본 페이지와 저장 경로를 안내한다. `--open`은 누락된 커뮤니티 모델의 원본 페이지만 연다.
 
@@ -80,7 +80,7 @@ File3dm에서 형상·중첩 변환을 읽어 mm 단위 triangle/bounds를 측�
 
 별도 Generated/Meshy 도구는 종료됐고 공통 모델/2D 조회가 legacy source를 함께 보여준다. 기존 생성 manifest·resource reader·하중 소비자와 GLB 파생 package는 출처·이력 호환을 유지한다. Diagram 자산은 계속 제공한다.
 
-기존 GLB의 passport는 `asset.extras.almond.passport`, `.almond.json` sidecar와 manifest에 있다. 실제 치수·polygon count와 목표값·편차, anchor·footprint·clearance, 재료·생성 기록·미확인 사항을 구분한다. importer가 extras를 잃을 수 있으므로 sidecar와 checksum을 보존한다.
+새 교환에는 `asset.extras.rhinobeyond.passport`, `.rhinobeyond.json`과 `RHINOBEYOND::` 재질 이름을 쓴다. 원본 패키지는 바이트와 해시를 유지한다. 기존 GLB의 passport는 `asset.extras.almond.passport`, `.almond.json` sidecar와 manifest에 있다. 실제 치수·polygon count와 목표값·편차, anchor·footprint·clearance, 재료·생성 기록·미확인 사항을 구분한다. importer가 extras를 잃을 수 있으므로 sidecar와 checksum을 보존한다.
 
 기존 생성 GLB는 mm·Y-up이다. 일반 glTF의 metre 관례와 구분하며 뷰어의 0.001 표시 배율은 다운로드 형상을 바꾸지 않는다. 생성 자산 내부 helper는 GLB와 sidecar 계약을 함께 읽어 재료·metadata와 배치를 복원한다.
 

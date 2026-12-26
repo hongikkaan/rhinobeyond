@@ -15,6 +15,7 @@ import sys
 import time
 
 from process_identity import process_identity_from_handle, process_start_ticks
+from retained_records import retained_schema
 from project import read_json, write_json
 
 
@@ -32,7 +33,10 @@ def _read_owned(directory, name, owner):
     if path.stat().st_size > 65536:
         raise ValueError("Owned process record exceeds its size limit.")
     value = read_json(path)
-    if value.get("schema") != "almond-owned-process" or value.get("owner") != owner:
+    # A retained exit or identity is evidence only. Never authorize a legacy dispatch.
+    valid = (value.get("schema") == "rhinobeyond-owned-process" if name == "dispatch.json"
+             else retained_schema(value, "owned-process"))
+    if not valid or value.get("owner") != owner:
         raise ValueError("Process record does not match the exact request owner.")
     return value
 
@@ -54,7 +58,7 @@ def read_owned_exit(directory, owner):
 def launch_owned(argv, directory, owner, *, cwd=None, stdout=subprocess.PIPE, stderr=subprocess.PIPE):
     directory = Path(directory).absolute()
     request = directory / "launch.json"
-    write_json(request, {"schema": "almond-owned-process", "owner": owner,
+    write_json(request, {"schema": "rhinobeyond-owned-process", "owner": owner,
                          "argv": list(argv), "cwd": cwd})
     # Windows venv python.exe can be a redirector with a different PID from the
     # executing interpreter. Start the interpreter itself and retain this exact
@@ -75,7 +79,7 @@ def authorize_owned(process, directory, owner):
             child = read_owned_identity(directory, owner)
             if child != expected:
                 raise ValueError("Launch acknowledgement does not match the owned process handle.")
-            write_json(Path(directory) / "dispatch.json", {"schema": "almond-owned-process",
+            write_json(Path(directory) / "dispatch.json", {"schema": "rhinobeyond-owned-process",
                        "owner": owner, "child": child})
             return child
         except FileNotFoundError:
@@ -130,7 +134,7 @@ def _run(request_path):
     request = read_json(request_path)
     directory, owner = request_path.parent, request["owner"]
     child = {"pid": os.getpid(), "process_start_ticks": process_start_ticks(os.getpid())}
-    record = {"schema": "almond-owned-process", "owner": owner, "child": child}
+    record = {"schema": "rhinobeyond-owned-process", "owner": owner, "child": child}
     dispatched = False
     try:
         write_json(directory / "child.json", record)

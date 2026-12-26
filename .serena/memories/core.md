@@ -1,4 +1,4 @@
-# Almond MCP
+# RhinoBeyond MCP
 
 - Rhino 8 모델링·도면을 위한 MCP와 Rhino 플러그인. `AGENTS.md`는 작업 규칙, `SPEC.md`는 모듈 경계, `GLOSSARY.md`는 제품·설계 용어의 원본이다.
 - Python MCP·CLI: `mem:mcp/core`. 문서 runtime·beyond 호스트·카탈로그: `mem:beyond/core`. Bridge·패널·Terminal·공유 Engine: `mem:rhp/core`.

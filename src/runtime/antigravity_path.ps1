@@ -1,6 +1,6 @@
 # Resolve an installed Antigravity CLI (agy.exe) without editing user settings.
 # Version probes start no agent, MCP service, installer or updater.
-function Get-AlmondAntigravityVersion([string]$Path) {
+function Get-RhinoBeyondAntigravityVersion([string]$Path) {
     if ([string]::IsNullOrWhiteSpace($Path) -or
         -not [IO.Path]::IsPathRooted($Path) -or
         [IO.Path]::GetExtension($Path) -ine '.exe' -or
@@ -37,10 +37,10 @@ function Get-AlmondAntigravityVersion([string]$Path) {
     }
 }
 
-function Resolve-AlmondAntigravity([string]$PreferredPath = 'auto') {
+function Resolve-RhinoBeyondAntigravity([string]$PreferredPath = 'auto') {
     # A valid explicit setting wins. A stale/misspelled setting falls back to discovery.
     if ($PreferredPath -and $PreferredPath -ine 'auto') {
-        $preferred = Get-AlmondAntigravityVersion ([Environment]::ExpandEnvironmentVariables($PreferredPath))
+        $preferred = Get-RhinoBeyondAntigravityVersion ([Environment]::ExpandEnvironmentVariables($PreferredPath))
         if ($null -ne $preferred) { return $preferred.Path }
     }
     $candidates = @()
@@ -56,11 +56,11 @@ function Resolve-AlmondAntigravity([string]$PreferredPath = 'auto') {
     $candidates += @(Get-Command agy -CommandType Application -All -ErrorAction SilentlyContinue |
         ForEach-Object { $_.Source })
     $available = @(foreach ($candidate in ($candidates | Select-Object -Unique)) {
-        $probe = Get-AlmondAntigravityVersion $candidate
+        $probe = Get-RhinoBeyondAntigravityVersion $candidate
         if ($null -ne $probe) { $probe }
     })
     if ($available.Count -eq 0) {
-        throw 'No runnable Antigravity CLI (agy.exe) was found in the installed locations. Install Antigravity CLI, then run almond agy or Almond Start again. No settings or software were installed or updated.'
+        throw 'No runnable Antigravity CLI (agy.exe) was found in the installed locations. Install Antigravity CLI, then run agy or RhinoBeyond Start again. No settings or software were installed or updated.'
     }
     # Prefer a newer installed CLI, not an older PATH shim. Equal-core stable builds win.
     $selected = $available | Sort-Object CoreVersion, Stable -Descending | Select-Object -First 1

@@ -1,8 +1,8 @@
-"""One native structural study from one JSON request: the Rhino panel's solver (``almond-mcp solve``).
+"""One native structural study from one JSON request: the Rhino panel's solver (``rhinobeyond solve``).
 
-The Almond panel exports its conditioned line model (and, when asked, the placed library assets) from
+The RhinoBeyond panel exports its conditioned line model (and, when asked, the placed library assets) from
 Rhino, pipes ``{"protocol": 1, "model": ..., "placements": [...], "settings": {...}}`` to
-``almond-mcp solve`` and draws the returned overlay through the bridge's ``structure_draw`` conduit.
+``rhinobeyond solve`` and draws the returned overlay through the bridge's ``structure_draw`` conduit.
 The MCP tools share :func:`draw_message`, so both routes draw identical overlays.
 
 Imports only the numerical modules (no MCP server, no index build), so a solve starts quickly.
@@ -13,7 +13,7 @@ import json
 import math
 from pathlib import Path
 
-from almond_mcp import __version__, paths
+from rhinobeyond import __version__, paths
 from . import asset_loads, design_codes, native_structure
 
 PROTOCOL = 1
@@ -125,9 +125,9 @@ def draw_message(request: dict, result: dict, span: float, validation: dict) -> 
         draw["buckling_alpha"] = buckling["alpha_cr"]
         draw["color_by"] = "displacement"
         if not request.get("title"):
-            draw["title"] = "ALMOND  //  NATIVE FEA  ·  BUCKLING  ·  " + buckling["combination"]
+            draw["title"] = "RHINOBEYOND  //  NATIVE FEA  ·  BUCKLING  ·  " + buckling["combination"]
     elif combos and not request.get("title"):
-        draw["title"] = "ALMOND  //  NATIVE FEA  ·  u: " + " / ".join(combos["utilization"]) + "  ·  d: SLS G + Q"
+        draw["title"] = "RHINOBEYOND  //  NATIVE FEA  ·  u: " + " / ".join(combos["utilization"]) + "  ·  d: SLS G + Q"
     if reports["indicative"]:
         draw["verdict_label"] = "INDICATIVE"            # no pass/fail without the material's design code
     report, floor_report = reports["asset_loads"], reports["floor_loads"]
@@ -206,7 +206,7 @@ def run(request: dict) -> dict:
 
 
 def main(stdin, stdout) -> int:
-    """``almond-mcp solve``: one JSON request on stdin, one JSON reply on stdout."""
+    """``rhinobeyond solve``: one JSON request on stdin, one JSON reply on stdout."""
     try:
         request = json.loads(stdin.read().lstrip("\ufeff") or "{}")
         if not isinstance(request, dict):

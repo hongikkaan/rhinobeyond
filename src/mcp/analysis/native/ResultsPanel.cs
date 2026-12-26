@@ -12,7 +12,7 @@ using Newtonsoft.Json.Linq;
 using Rhino;
 using Rhino.Commands;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     /// <summary>The latest analysis record, shared by the Structure workspace and the Results panel.</summary>
     internal static class AnalysisResults
@@ -28,11 +28,11 @@ namespace RhinoAlmondBridge
 
         internal static void Open(RhinoDoc doc)
         {
-            string url = AlmondLibraryCommand.ArchiveUrl;     // starts the archive host if needed
-            Guid results = AlmondResultsPanel.PanelId, almond = AlmondLibraryPanel.PanelId;
-            // first time: dock as a tab beside the Almond panel (both icons in the same strip), not floating
-            Guid bar = !Rhino.UI.Panels.IsPanelVisible(results) && Rhino.UI.Panels.IsPanelVisible(almond)
-                ? Rhino.UI.Panels.PanelDockBar(almond) : Guid.Empty;
+            string url = BeyondLibraryCommand.ArchiveUrl;     // starts the archive host if needed
+            Guid results = BeyondResultsPanel.PanelId, rhinobeyond = BeyondLibraryPanel.PanelId;
+            // first time: dock as a tab beside the RhinoBeyond panel (both icons in the same strip), not floating
+            Guid bar = !Rhino.UI.Panels.IsPanelVisible(results) && Rhino.UI.Panels.IsPanelVisible(rhinobeyond)
+                ? Rhino.UI.Panels.PanelDockBar(rhinobeyond) : Guid.Empty;
             if (bar != Guid.Empty) Rhino.UI.Panels.OpenPanel(bar, results, true);
             else Rhino.UI.Panels.OpenPanel(results, true);
         }
@@ -66,9 +66,9 @@ namespace RhinoAlmondBridge
 
     // A second dockable panel: every member's results, wide enough for a table.
     [Guid("6a3f0d9e-4c1b-4f57-9a62-2c8e5f1d7b44")]
-    public class AlmondResultsPanel : Panel
+    public class BeyondResultsPanel : Panel
     {
-        public static Guid PanelId => typeof(AlmondResultsPanel).GUID;
+        public static Guid PanelId => typeof(BeyondResultsPanel).GUID;
         private readonly Panel _body = new Panel();
         private readonly string _session = Guid.NewGuid().ToString("N");
         private WebView _view;
@@ -76,7 +76,7 @@ namespace RhinoAlmondBridge
         private bool _ready, _disposed;
         private JObject _shownReport;
 
-        public AlmondResultsPanel()
+        public BeyondResultsPanel()
         {
             MinimumSize = new Eto.Drawing.Size(320, 240);
             Content = _body;
@@ -96,7 +96,7 @@ namespace RhinoAlmondBridge
         {
             Application.Instance.AsyncInvoke(() => {
                 if (_disposed || !_ready || _view == null) return;
-                _view.ExecuteScript("window.almondResultsReceive && window.almondResultsReceive(" +
+                _view.ExecuteScript("window.rhinoBeyondResultsReceive && window.rhinoBeyondResultsReceive(" +
                     (report == null ? "null" : JsonConvert.SerializeObject(report, new JsonSerializerSettings { StringEscapeHandling = StringEscapeHandling.EscapeHtml })) + ");");
                 _shownReport = report == null ? null : (JObject)report.DeepClone();
             });
@@ -106,7 +106,7 @@ namespace RhinoAlmondBridge
         {
             Application.Instance.AsyncInvoke(() => {
                 if (_disposed || !_ready || _view == null) return;
-                _view.ExecuteScript("window.almondThemeReceive && window.almondThemeReceive(" + AlmondLibraryPanel.HostPalette(out var bg) + ");");
+                _view.ExecuteScript("window.rhinoBeyondThemeReceive && window.rhinoBeyondThemeReceive(" + BeyondLibraryPanel.HostPalette(out var bg) + ");");
                 BackgroundColor = _body.BackgroundColor = bg;
             });
         }
@@ -115,7 +115,7 @@ namespace RhinoAlmondBridge
         {
             try
             {
-                _archive = new Uri(AlmondLibraryCommand.ArchiveUrl);
+                _archive = new Uri(BeyondLibraryCommand.ArchiveUrl);
                 var view = new WebView();
                 view.DocumentLoaded += (s, e) => {
                     _ready = e.Uri != null && e.Uri.Authority == _archive.Authority && e.Uri.AbsolutePath == "/results.html";
@@ -126,26 +126,26 @@ namespace RhinoAlmondBridge
                     bool local = e.Uri.Scheme == _archive.Scheme && e.Uri.Authority == _archive.Authority;
                     if (local && e.Uri.AbsolutePath == "/results.html") return;
                     e.Cancel = true;
-                    var action = Regex.Match(e.Uri.AbsolutePath, "^/almond-action/" + _session + "/results/(select|export_csv|refresh)$");
+                    var action = Regex.Match(e.Uri.AbsolutePath, "^/rhinobeyond-action/" + _session + "/results/(select|export_csv|refresh)$");
                     if (local && _ready && action.Success) Act(action.Groups[1].Value, e.Uri.Query);
-                    else if (!local) AlmondLibraryCommand.OpenBrowser(e.Uri.AbsoluteUri);
+                    else if (!local) BeyondLibraryCommand.OpenBrowser(e.Uri.AbsoluteUri);
                 };
-                view.OpenNewWindow += (s, e) => { if (e.Uri != null) AlmondLibraryCommand.OpenBrowser(e.Uri.AbsoluteUri); };
+                view.OpenNewWindow += (s, e) => { if (e.Uri != null) BeyondLibraryCommand.OpenBrowser(e.Uri.AbsoluteUri); };
                 _body.Content = view;
                 _view = view;
-                string palette = AlmondLibraryPanel.HostPalette(out var bg);
+                string palette = BeyondLibraryPanel.HostPalette(out var bg);
                 BackgroundColor = _body.BackgroundColor = bg;
                 view.Url = new Uri(_archive, "results.html?panel=1&bridge=" + _session + "&palette=" + Uri.EscapeDataString(palette));
             }
             catch (Exception ex)
             {
-                _body.Content = new Label { Text = "The Almond results page could not start.\n\n" + ex.Message, Wrap = WrapMode.Word };
-                RhinoApp.WriteLine("Almond Results panel: {0}", ex.Message);
+                _body.Content = new Label { Text = "The RhinoBeyond results page could not start.\n\n" + ex.Message, Wrap = WrapMode.Word };
+                RhinoApp.WriteLine("RhinoBeyond Results panel: {0}", ex.Message);
             }
         }
 
         private void Notice(string text) =>
-            _view?.ExecuteScript("window.almondResultsNotice && window.almondResultsNotice(" + JsonConvert.SerializeObject(text) + ");");
+            _view?.ExecuteScript("window.rhinoBeyondResultsNotice && window.rhinoBeyondResultsNotice(" + JsonConvert.SerializeObject(text) + ");");
 
         private static bool ReportDoesNotMatch(RhinoDoc doc, JObject report)
         {
@@ -178,7 +178,7 @@ namespace RhinoAlmondBridge
                 if (action == "export_csv")
                 {
                     string csv = AnalysisResults.MembersCsv(_shownReport);
-                    var dialog = new SaveFileDialog { Title = "Save member results", FileName = "almond-members.csv" };
+                    var dialog = new SaveFileDialog { Title = "Save member results", FileName = "rhinobeyond-members.csv" };
                     dialog.Filters.Add(new FileFilter("CSV", ".csv"));
                     bool saved = dialog.ShowDialog(Rhino.UI.RhinoEtoApp.MainWindow) == DialogResult.Ok;
                     if (saved) File.WriteAllText(dialog.FileName, csv, new UTF8Encoding(true));   // BOM: Excel reads it as UTF-8
@@ -189,13 +189,13 @@ namespace RhinoAlmondBridge
         }
     }
 
-    public sealed class AlmondResultsCommand : Rhino.Commands.Command
+    public sealed class BeyondResultsCommand : Rhino.Commands.Command
     {
-        public override string EnglishName => "AlmondResults";
+        public override string EnglishName => "BeyondResults";
         protected override Rhino.Commands.Result RunCommand(RhinoDoc doc, RunMode mode)
         {
             try { AnalysisResults.Open(doc); return Rhino.Commands.Result.Success; }
-            catch (Exception ex) { RhinoApp.WriteLine("AlmondResults: {0}", ex.Message); return Rhino.Commands.Result.Failure; }
+            catch (Exception ex) { RhinoApp.WriteLine("BeyondResults: {0}", ex.Message); return Rhino.Commands.Result.Failure; }
         }
     }
 }

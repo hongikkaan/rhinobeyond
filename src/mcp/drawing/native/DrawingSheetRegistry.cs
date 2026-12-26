@@ -10,7 +10,7 @@ using Rhino.Display;
 using Rhino.DocObjects;
 using Rhino.Geometry;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     /// <summary>One registered layout/detail for an already authored model-space XY drawing.</summary>
     public static class DrawingSheetRegistry

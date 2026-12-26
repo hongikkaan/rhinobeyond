@@ -7,7 +7,7 @@ using System.Reflection;
 using Rhino;
 using Rhino.Geometry;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     // ─────────────────────────────────────────────────────────────────────────
     // KarambaAdapter: the ONLY file that talks to Karamba3D (karambaCommon).
@@ -220,7 +220,7 @@ namespace RhinoAlmondBridge
                 if (!string.IsNullOrEmpty(OverridePluginPath))
                     candidates.Add(OverridePluginPath);
 
-                string envDir = Environment.GetEnvironmentVariable("ALMOND_KARAMBA_DIR");
+                string envDir = Environment.GetEnvironmentVariable("RHINOBEYOND_KARAMBA_DIR");
                 if (!string.IsNullOrEmpty(envDir))
                     candidates.Add(envDir);
 
@@ -270,7 +270,7 @@ namespace RhinoAlmondBridge
                 if (dllDir == null)
                 {
                     // Do not latch the failure: Karamba may be installed (or
-                    // ALMOND_KARAMBA_DIR set) later in the session, so the
+                    // RHINOBEYOND_KARAMBA_DIR set) later in the session, so the
                     // next analysis call should probe again.
                     _loadAttempted = false;
                     _loadFailure = "api_unavailable: karambaCommon.dll not found. Probed: " +
@@ -880,8 +880,8 @@ namespace RhinoAlmondBridge
                         {
                             { "height", thickCm },
                             { "material", material },
-                            { "name", "ALMOND_SHELL" },
-                            { "family", "ALMOND" },
+                            { "name", "RHINOBEYOND_SHELL" },
+                            { "family", "RHINOBEYOND" },
                         },
                         null);
                     shellCroSecs.Add(shellSec);
@@ -1164,8 +1164,8 @@ namespace RhinoAlmondBridge
                         return InvokeNamed(croSecFactory, croSecFactory.GetType(), "Box",
                             new Dictionary<string, object>
                             {
-                                { "name", "ALMOND_BOX" },
-                                { "family", "ALMOND" },
+                                { "name", "RHINOBEYOND_BOX" },
+                                { "family", "RHINOBEYOND" },
                                 { "material", material },
                                 { "height", hCm },
                                 { "width", wCm },
@@ -1192,8 +1192,8 @@ namespace RhinoAlmondBridge
             return InvokeNamed(croSecFactory, croSecFactory.GetType(), "CircularHollow",
                 new Dictionary<string, object>
                 {
-                    { "name", "ALMOND_CHS" },
-                    { "family", "ALMOND" },
+                    { "name", "RHINOBEYOND_CHS" },
+                    { "family", "RHINOBEYOND" },
                     { "material", material },
                     { "height", diaCm },
                     { "thickness", Math.Max(wallCm, 0.1) },

@@ -31,7 +31,7 @@ VERBATIM_FIELDS = {
 
 
 def bound_model_path(value: str = "") -> str:
-    bound = os.environ.get("ALMOND_MODEL_PATH", "")
+    bound = os.environ.get("RHINOBEYOND_MODEL_PATH", "")
     if not value:
         if not bound:
             raise ValueError("No bound model path is available for this connection.")
@@ -42,7 +42,7 @@ def bound_model_path(value: str = "") -> str:
 
 
 def project_path(relative: str, *, base: Path | None = None) -> Path:
-    root = Path(os.environ["ALMOND_PROJECT_ROOT"]).resolve() if base is None else base.resolve()
+    root = Path(os.environ["RHINOBEYOND_PROJECT_ROOT"]).resolve() if base is None else base.resolve()
     candidate = Path(relative)
     if candidate.is_absolute() or candidate.drive or any(part == ".." for part in candidate.parts):
         raise ValueError("Use a relative path inside the managed project/artifact folder.")
@@ -59,7 +59,7 @@ def project_path(relative: str, *, base: Path | None = None) -> Path:
 
 
 def relative_path(value: str, root: str | None = None, *, preserve_cross_drive: bool = False) -> str:
-    root = root or os.environ.get("ALMOND_PROJECT_ROOT")
+    root = root or os.environ.get("RHINOBEYOND_PROJECT_ROOT")
     if not root or not value or not os.path.isabs(value):
         return value
     try:

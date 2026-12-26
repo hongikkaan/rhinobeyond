@@ -3,7 +3,7 @@ import json
 from typing import Literal
 from uuid import UUID
 
-from almond_mcp.tool_response import document_required, error_payload
+from rhinobeyond.tool_response import document_required, error_payload
 
 
 _PLACEMENT_TIMEOUT = 90.0

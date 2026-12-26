@@ -7,8 +7,8 @@ value has been checked against the published document:
      "parameters": {"gamma_G": {"value": 1.35, "source": "NA to SS EN 1990 Table NA.A1.2(B)",
                                 "verified": false}, ...}}
 
-Profiles load from the built-in ``almond_mcp/analysis/profiles`` folder and the user's folder
-(``%LOCALAPPDATA%\\Almond\\design-codes``, or ``ALMOND_DESIGN_CODE_DIR``), so a practice can add a
+Profiles load from the built-in ``rhinobeyond/analysis/profiles`` folder and the user's folder
+(``%LOCALAPPDATA%\\RhinoBeyond\\design-codes``, or ``RHINOBEYOND_DESIGN_CODE_DIR``), so a practice can add a
 National Annex without touching the solver. Unverified values are allowed but reported with every
 result. ``off`` is the built-in "no code" choice: unfactored G + Q, material factors 1.0, an L/250
 deflection screen.
@@ -21,7 +21,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from almond_mcp import paths
+from rhinobeyond import paths
 
 BUILT_IN = Path(__file__).resolve().parent / "profiles"
 DEFAULT = "eurocode"
@@ -93,8 +93,13 @@ OFF_PROFILE = Profile(
 
 
 def user_dir() -> Path:
-    explicit = os.environ.get("ALMOND_DESIGN_CODE_DIR")
-    return Path(explicit) if explicit else paths.user_data_dir() / "design-codes"
+    explicit = os.environ.get("RHINOBEYOND_DESIGN_CODE_DIR")
+    if explicit:
+        return Path(explicit)
+    from rhinobeyond.asset.user_storage import check_default
+    root = paths.user_data_dir()
+    check_default(root, "design-codes", "RHINOBEYOND_DESIGN_CODE_DIR")
+    return root / "design-codes"
 
 
 def parse(data: dict, origin: str = "built-in") -> Profile:

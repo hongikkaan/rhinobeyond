@@ -11,7 +11,7 @@ Placement onto the frame:
 - wall-mounted assets, ground-only items (trees, cars, street furniture) and structural
   elements are reported, not applied;
 - loads are the nominal product's estimate: a placement whose plan size is far from the
-  catalogue product (outside 0.67-1.5x) is flagged, not rescaled (Almond's placement scale
+  catalogue product (outside 0.67-1.5x) is flagged, not rescaled (RhinoBeyond's placement scale
   usually corrects generated-mesh proportions rather than describing a different product);
 - the load goes to the nearest member and, when the asset sits between two parallel
   members, is shared by the lever rule (a floor spanning one way between them). Members are

@@ -1,12 +1,12 @@
-"""Normalise Meshy-generated GLBs into the Almond generated-asset library.
+"""Normalise Meshy-generated GLBs into the RhinoBeyond generated-asset library.
 
-Input:  asset/models/GeneratedAssetfiles/catalogue.json   (what to make: prompts, nominal
+Input:  <library>/catalogue.json   (what to make: prompts, nominal
                                               dimensions, spatial contract)
-        asset/models/GeneratedAssetfiles/provenance.json  (Meshy task ids per asset)
-        asset/models/GeneratedAssetfiles/raw/<asset_id>.glb (raw Meshy download)
-Output: asset/models/GeneratedAssetfiles/models/<asset_id>.glb          normalised mesh
-        asset/models/GeneratedAssetfiles/models/<asset_id>.almond.json  asset contract
-        asset/models/GeneratedAssetfiles/manifest.json                  library manifest
+        <library>/provenance.json  (Meshy task ids per asset)
+        <library>/raw/<asset_id>.glb (raw Meshy download)
+Output: <library>/models/<asset_id>.glb          normalised mesh
+        <library>/models/<asset_id>.rhinobeyond.json  asset contract
+        <library>/manifest.json                  library manifest
 
 Per asset the script:
   1. parses the GLB and measures the world-space bounding box (glTF is
@@ -15,14 +15,14 @@ Per asset the script:
      long plan axis disagrees with the catalogue's width/depth convention;
   3. scales uniformly so the height equals the catalogue height, and moves
      bottom-centre onto the origin, by inserting one root node;
-  4. renames every material to ALMOND::<render_material_id> with the
+  4. renames every material to RHINOBEYOND::<render_material_id> with the
      library base colour, so the generated-asset placement helper restores the canonical
-     Almond material and metadata in Rhino;
+     RhinoBeyond material and metadata in Rhino;
   5. records the *measured* dimensions (never the nominal ones) so that
      search filters and layout validation see the real geometry.
 
 Pure standard library - no numpy, no trimesh - so it runs anywhere the
-server runs.  Run:  python src/mcp/asset/generation/build_generated_assets.py [--only id ...]
+server runs.  Run:  python src/mcp/asset/generation/build_generated_assets.py --library <new-library> [--only id ...]
 """
 from __future__ import annotations
 
@@ -38,10 +38,10 @@ REPO = Path(__file__).resolve().parents[4]
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO / "src" / "mcp"))
 
-from almond_mcp.asset.files import file_sha256
-from almond_mcp import __version__  # noqa: E402
-from almond_mcp.asset import exchange  # noqa: E402
-from almond_mcp.asset.asset_passport import enrich_asset  # noqa: E402
+from rhinobeyond.asset.files import file_sha256
+from rhinobeyond import __version__  # noqa: E402
+from rhinobeyond.asset import exchange  # noqa: E402
+from rhinobeyond.asset.asset_passport import enrich_asset  # noqa: E402
 
 LIBRARY_DIR = REPO / "asset" / "models" / "GeneratedAssetfiles"
 MATERIAL_MANIFEST = REPO / "src" / "mcp" / "profiles" / "material" / "manifest.json"
@@ -50,8 +50,7 @@ GLB_MAGIC = 0x46546C67
 CHUNK_JSON = 0x4E4F534A
 CHUNK_BIN = 0x004E4942
 
-# Original generated model URLs retained for attribution in the manifest.
-RAW_BASE = "https://raw.githubusercontent.com/liangjunglj-cpu/almond-mcp/master/GeneratedAssetfiles"
+# Original source: https://raw.githubusercontent.com/liangjunglj-cpu/almond-mcp/master/GeneratedAssetfiles
 
 ASSET_LICENSE = "CC-BY-4.0"
 ASSET_LICENSE_NOTE = (
@@ -256,8 +255,8 @@ def normalise(asset: dict, raw_path: Path, out_dir: Path, materials: dict[str, d
     lo, hi, tris = world_bounds(gltf, binary)
     width, height, depth = (round(hi[a] - lo[a], 1) for a in range(3))
 
-    # 4. materials: the catalogue's Almond identity for every material, except
-    #    materials the source already named ALMOND::<id> (procedural assets
+    # 4. materials: the catalogue's RhinoBeyond identity for every material, except
+    #    materials the source already named RHINOBEYOND::<id> (procedural assets
     #    ship e.g. wood + foliage), which keep their own library identity.
     material_id = asset["render_material_id"]
 
@@ -303,9 +302,9 @@ def normalise(asset: dict, raw_path: Path, out_dir: Path, materials: dict[str, d
         if "mesh" in node:
             node["name"] = gltf["meshes"][node["mesh"]]["name"]
 
-    gltf.setdefault("asset", {})["generator"] = "almond-mcp build_generated_assets"
+    gltf.setdefault("asset", {})["generator"] = "rhinobeyond build_generated_assets"
     gltf["asset"]["extras"] = {
-        "almond": {"asset_id": asset["asset_id"], "library_id": "generated_assets",
+        "rhinobeyond": {"asset_id": asset["asset_id"], "library_id": "generated_assets",
                    "material_id": material_id, "units": "mm",
                    "dimensions_mm": {"width": width, "depth": depth, "height": height}}
     }
@@ -342,7 +341,7 @@ def normalise(asset: dict, raw_path: Path, out_dir: Path, materials: dict[str, d
         "geometry_mode": asset.get("geometry_mode", "3d_entourage"),
         "lod": asset.get("lod", "medium"),
         "category": asset["category"],
-        "series": "ALMOND-GEN",
+        "series": "RHINOBEYOND-GEN",
         "product": asset["product"],
         "variant": asset["variant"],
         "dimensions_mm": {"width": width, "depth": depth, "height": height},
@@ -355,8 +354,9 @@ def normalise(asset: dict, raw_path: Path, out_dir: Path, materials: dict[str, d
         "warehouse_url": "",
         "file": f"models/{glb_path.name}",
         "contract_file": f"models/{contract_path.name}",
-        "download_url": f"{RAW_BASE}/models/{glb_path.name}",
-        "contract_download_url": f"{RAW_BASE}/models/{contract_path.name}",
+        # New derivatives have no published URL. Only the original manifest records one.
+        "download_url": "",
+        "contract_download_url": "",
         "sha256": file_sha256(glb_path),
         "file_size_bytes": glb_path.stat().st_size,
         "triangle_count": tris,
@@ -401,13 +401,15 @@ def normalise(asset: dict, raw_path: Path, out_dir: Path, materials: dict[str, d
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--library", default=str(LIBRARY_DIR))
+    parser.add_argument("--library", required=True)
     parser.add_argument("--only", nargs="*", default=[], help="asset ids to rebuild")
     parser.add_argument("--allow-missing", action="store_true",
                         help="skip assets whose raw GLB is absent instead of failing")
     args = parser.parse_args(argv)
 
     library = Path(args.library)
+    if library.resolve() == LIBRARY_DIR.resolve():
+        parser.error("Choose a separate --library for new output. The original pack is read only.")
     catalogue = json.loads((library / "catalogue.json").read_text(encoding="utf-8"))
     provenance_path = library / "provenance.json"
     provenance = {}
@@ -450,7 +452,7 @@ def main(argv: list[str] | None = None) -> int:
         "asset_pack_version": __version__,
         "passport_schema_version": 1,
         "library_id": catalogue["library_id"],
-        "library_name": catalogue["library_name"],
+        "library_name": "RhinoBeyond generated asset library",
         "catalogue_region": "Generated (Meshy) - no vendor catalogue",
         "catalogue_checked": _dt.date.today().isoformat(),
         "schema_version": "2.0",
@@ -461,7 +463,7 @@ def main(argv: list[str] | None = None) -> int:
         "placement_policy": {
             "participates_in_room_furniture_search": True,
             "participates_in_room_collision_by_default": True,
-            "default_rhino_layer": "ALMOND-GEN",
+            "default_rhino_layer": "RHINOBEYOND-GEN",
         },
         "spatial_contract": {
             "units": "millimeters",

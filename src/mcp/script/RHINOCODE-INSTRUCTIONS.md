@@ -14,7 +14,7 @@
   - **Python**: `result = {...}`에 JSON 직렬화 가능한 값을 할당합니다.
   - **C# (`csharp` / `csharp-script`)**: 래퍼 `Action` 본문으로 실행되는 **statement body**만 작성하고 JSON 문자열 `result_json = "...";`에 결과를 넣습니다. 구형 `class Script { public static ... Run(RhinoDoc doc) }` 형식은 쓰지 마세요.
   - `project_root`는 프로젝트 루트 절대경로, `artifact_dir`는 `plan_03-set_working` tool이 선택한 현재 회차 `<NN>`의 프로젝트 상대경로입니다. 산출물 파일은 `os.path.join(project_root, artifact_dir, "out.json")`처럼 기록합니다.
-  - cwd는 `script_01-run_project_python` tool이 `<NN>` 폴더, `script_02-run_rhino` tool이 프로젝트 루트입니다. `ALMOND_PROJECT_ROOT`, `ALMOND_MODEL_PATH`, `ALMOND_ARTIFACT_DIR`은 실행 중에만 바인딩됩니다.
+  - cwd는 `script_01-run_project_python` tool이 `<NN>` 폴더, `script_02-run_rhino` tool이 프로젝트 루트입니다. `RHINOBEYOND_PROJECT_ROOT`, `RHINOBEYOND_MODEL_PATH`, `RHINOBEYOND_ARTIFACT_DIR`은 실행 중에만 바인딩됩니다.
 - **외부 venv와 런타임 격리**: 외부 MCP 워커의 가상환경 패키지가 Rhino Python에도 있다고 가정하거나 자동 설치하지 마세요. PID·포트·pipeId·토큰은 런타임이 관리하므로 다른 Rhino 프로세스/문서 식별자를 소스에 복사하지 마세요.
 - **Undo·Redraw 관리**: 래퍼가 `finally`에서 Undo record, `doc.Views.RedrawEnabled`, `scriptcontext.doc`, cwd, 환경 변수를 자동 관리·복구합니다. 사용자 코드에서 수동 Undo record를 열거나 닫지 마세요.
 - **스레드·대화형 입력 금지**: 모든 변경은 Rhino UI 스레드에서 동기 실행됩니다. 백그라운드 스레드 문서 수정, `Pause`, 뷰포트 선택 대기, 다이얼로그 호출 대신 **명시적 객체 GUID**를 사용하세요.

@@ -6,7 +6,7 @@ using Newtonsoft.Json.Linq;
 using Rhino.Collections;
 using Rhino.DocObjects;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     public static partial class ObjectObservation
     {

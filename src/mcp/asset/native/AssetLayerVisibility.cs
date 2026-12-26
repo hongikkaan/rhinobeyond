@@ -5,7 +5,7 @@ using System.Linq;
 using Rhino.DocObjects;
 using Rhino.FileIO;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     // Capture each occurrence and definition member separately before moving any object.
     internal sealed class AssetLayerVisibility

@@ -1,4 +1,4 @@
-"""Compose the Codex capture contract from live AlmondRhino advertisements."""
+"""Compose the Codex capture contract from live RhinoBeyond advertisements."""
 from copy import deepcopy
 from uuid import UUID
 

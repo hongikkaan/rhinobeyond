@@ -2,9 +2,9 @@
 import json
 from collections import defaultdict
 
-from almond_mcp.managed_paths import relative_output
-from almond_mcp.query_output import project_query
-from almond_mcp.tool_response import error_payload, wrapped_json_result
+from rhinobeyond.managed_paths import relative_output
+from rhinobeyond.query_output import project_query
+from rhinobeyond.tool_response import error_payload, wrapped_json_result
 
 
 VIEW_CATALOGUES = ("named_views", "layouts")

@@ -17,12 +17,12 @@ for key in list(os.environ):
 os.environ["LOCALAPPDATA"] = str(Path(sys.prefix) / "fresh-data")
 os.environ["FASTMCP_CHECK_FOR_UPDATES"] = "off"
 
-import almond_mcp
-from almond_mcp.asset.asset_repository import AssetRepository, create_server
+import rhinobeyond
+from rhinobeyond.asset.asset_repository import AssetRepository, create_server
 from fastmcp import Client
 from fastmcp.client.transports import StdioTransport
 
-assert Path(almond_mcp.__file__).is_relative_to(Path(sys.prefix)), "Must use an installed wheel"
+assert Path(rhinobeyond.__file__).is_relative_to(Path(sys.prefix)), "Must use an installed wheel"
 repository = AssetRepository()
 catalogue = repository.catalogue()
 assert catalogue["counts"]["assets"] == 57
@@ -42,7 +42,7 @@ finally:
 
 
 async def main():
-    transport = StdioTransport(command=sys.executable, args=["-m", "almond_mcp.cli", "serve"],
+    transport = StdioTransport(command=sys.executable, args=["-m", "rhinobeyond.cli", "serve"],
                                env=dict(os.environ), cwd=str(Path(sys.prefix)))
     async with Client(transport, timeout=60) as client:
         tools = await client.list_tools()
@@ -55,7 +55,7 @@ async def main():
         result = await client.call_tool("asset_01-get", {"name": row["name"]})
         asset = result.structured_content["asset"]
         assert asset["asset_dimension"] == "3d" and asset["source_only"]
-        record = json.loads((await client.read_resource(f"almond://repository/{asset['asset_id']}"))[0].text)
+        record = json.loads((await client.read_resource(f"rhinobeyond://repository/{asset['asset_id']}"))[0].text)
         assert record["source_only"] and not record["drawing_ready"]
         assert len(record["local_files"]) == 18
         assert record["provenance"]["recorded_generation"]["mesh_task_id"]
@@ -66,14 +66,14 @@ async def main():
         for row in organic["assets"]:
             result = await client.call_tool("asset_01-get", {"name": row["name"]})
             asset = result.structured_content["asset"]
-            detail = json.loads((await client.read_resource(f"almond://repository/{asset['asset_id']}"))[0].text)
+            detail = json.loads((await client.read_resource(f"rhinobeyond://repository/{asset['asset_id']}"))[0].text)
             assert detail["generation_image"] in detail["local_files"]
             assert detail["metadata"]["triangle_count"] >= 70000
             assert all(Path(p).is_file() for p in detail["local_files"].values())
-        return {"version":almond_mcp.__version__, "mcp_tools":len(tools),
+        return {"version":rhinobeyond.__version__, "mcp_tools":len(tools),
                 "object_archive":catalogue["counts"], "fresh_install_available":50,
                 "optional_elements_uninstalled":7, "installed_http":"passed",
-                "installed_mcp_search_resource":"passed", "installed_path":almond_mcp.__file__}
+                "installed_mcp_search_resource":"passed", "installed_path":rhinobeyond.__file__}
 
 
 if __name__ == "__main__":

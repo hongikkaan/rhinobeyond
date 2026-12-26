@@ -6,7 +6,7 @@ using Rhino.Display;
 using Rhino.DocObjects;
 using Rhino.Geometry;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     // An atomic, relative operation on one active model perspective, not a scene edit.
     internal static class ViewManipulation

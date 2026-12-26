@@ -13,7 +13,7 @@ param(
     [string]$SourceCommit,
 
     [Parameter(ParameterSetName = 'Squash')]
-    [string]$DailyWorktree = 'C:/TOOL/Rhino/mcp/almond-mcp'
+    [string]$DailyWorktree = 'C:/TOOL/Rhino/mcp/RhinoBeyond'
 )
 
 $ErrorActionPreference = 'Stop'

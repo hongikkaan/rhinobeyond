@@ -10,13 +10,13 @@ from typing import Literal
 
 from pydantic import StrictBool
 
-from almond_mcp.managed_paths import bound_model_path, project_path, relative_path
-from almond_mcp.store_common import _decode, _json, _utc_now
-from almond_mcp.tool_declarations import public_tool
-from almond_mcp.tool_response import DocumentConnectionRequired, document_required, error_payload
+from rhinobeyond.managed_paths import bound_model_path, project_path, relative_path
+from rhinobeyond.store_common import _decode, _json, _utc_now
+from rhinobeyond.tool_declarations import public_tool
+from rhinobeyond.tool_response import DocumentConnectionRequired, document_required, error_payload
 
 
-ARTIFACT_ROOT = ".almond/produced"
+ARTIFACT_ROOT = ".rhinobeyond/produced"
 VERSION_DIR_PREFIX = ""
 TEMP_CLEANUP_FAILED = "temp_cleanup_failed"
 CLEANUP_UNKNOWN = "unknown"
@@ -120,7 +120,7 @@ def _primary_file_id(db, plan_id: str) -> str:
 
 
 def hierarchical_plan_dir(db, plan_id: str, *, custom_leaf: str = "") -> str:
-    """Compute hierarchical .almond/produced/[<file_id>/]<ancestor_ids...>/<plan_id>."""
+    """Compute hierarchical .rhinobeyond/produced/[<file_id>/]<ancestor_ids...>/<plan_id>."""
     chain = _ancestor_chain(db, plan_id)
     if not chain:
         file_id = _primary_file_id(db, plan_id)
@@ -168,13 +168,13 @@ class PlanArtifacts:
             intent = self.read_json(self.rename_path)
         except FileNotFoundError:
             return
-        if intent.get("schema") != "almond-workspace-rename":
+        if intent.get("schema") != "rhinobeyond-workspace-rename":
             raise ValueError("Invalid workspace rename recovery record.")
         plan = self.store._read_generation_plan(db, intent["plan_id"])
         original, destination = intent["original"], intent["destination"]
         source = project_path(original, base=self.root)
         target = self.artifact_root(destination)
-        allowed_roots = [project_path(p, base=self.root) for p in (ARTIFACT_ROOT, "tmp", ".almond/tmp")]
+        allowed_roots = [project_path(p, base=self.root) for p in (ARTIFACT_ROOT, "tmp", ".rhinobeyond/tmp")]
         if not any(source.is_relative_to(r) and source != r for r in allowed_roots):
             raise ValueError("Invalid workspace rename recovery source.")
         if plan is None or plan["plan_artifact_dir"] not in (original, destination):
@@ -193,7 +193,7 @@ class PlanArtifacts:
         target = project_path(value, base=self.root)
         if not target.is_relative_to(produced) or target == produced:
             raise ValueError(
-                "Plan artifacts must be under .almond/produced. "
+                "Plan artifacts must be under .rhinobeyond/produced. "
                 "Use plan_09-rename_artifact_folder tool with this Plan ID to migrate its legacy folder."
             )
         return target
@@ -405,7 +405,7 @@ class PlanArtifacts:
                 )
             if target.exists() or db.execute("SELECT 1 FROM generation_plans WHERE artifact_dir = ? COLLATE NOCASE", (destination,)).fetchone():
                 raise ValueError("The target artifact folder already exists or belongs to another Plan.")
-            allowed_roots = [project_path(relative, base=self.root) for relative in (ARTIFACT_ROOT, "tmp", ".almond/tmp")]
+            allowed_roots = [project_path(relative, base=self.root) for relative in (ARTIFACT_ROOT, "tmp", ".rhinobeyond/tmp")]
             if not any(source.is_relative_to(r) and source != r for r in allowed_roots):
                 raise ValueError("Only a directly owned Plan artifact folder can be renamed.")
 
@@ -444,7 +444,7 @@ class PlanArtifacts:
                 self.write_json(
                     self.rename_path,
                     {
-                        "schema": "almond-workspace-rename",
+                        "schema": "rhinobeyond-workspace-rename",
                         "plan_id": plan_id,
                         "original": original,
                         "destination": destination,

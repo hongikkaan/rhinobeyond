@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+    <Compile Include="../../../mcp/rhino/ModelKeyReader.cs" />
     <Compile Include="../../../mcp/scene/native/ComponentRegistry.cs" />
     <Compile Include="../../../mcp/scene/native/ComponentSemanticRegistry.cs" />
   </ItemGroup>

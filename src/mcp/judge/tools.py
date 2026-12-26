@@ -1,4 +1,4 @@
-"""Public Almond MCP registration for OpenGateway pre-inspection tools."""
+"""Public RhinoBeyond MCP registration for OpenGateway pre-inspection tools."""
 from __future__ import annotations
 
 import os
@@ -7,19 +7,19 @@ from typing import Any, Literal
 
 from pydantic import StrictBool, StrictFloat, StrictInt
 
-from almond_mcp.capture.capture_artifacts import capture_directory
-from almond_mcp.judge.inspectors import audit_claims, audit_feedback, inspect_pdf, inspect_view
-from almond_mcp.judge.local_metrics import file_sha256
-from almond_mcp.judge.opengateway_decisions import judge
-from almond_mcp.managed_paths import project_path, relative_path
-from almond_mcp.tool_declarations import public_tool
-from almond_mcp.tool_response import error_payload
+from rhinobeyond.capture.capture_artifacts import capture_directory
+from rhinobeyond.judge.inspectors import audit_claims, audit_feedback, inspect_pdf, inspect_view
+from rhinobeyond.judge.local_metrics import file_sha256
+from rhinobeyond.judge.opengateway_decisions import judge
+from rhinobeyond.managed_paths import project_path, relative_path
+from rhinobeyond.tool_declarations import public_tool
+from rhinobeyond.tool_response import error_payload
 
 _VERBATIM_KEYS = frozenset({"plan_record", "model_answers", "answers"})
 
 
 def _base_root() -> Path:
-    return Path(os.environ.get("ALMOND_PROJECT_ROOT") or os.getcwd()).resolve()
+    return Path(os.environ.get("RHINOBEYOND_PROJECT_ROOT") or os.getcwd()).resolve()
 
 
 def _relativize(value: Any, root: Path) -> Any:
@@ -44,10 +44,10 @@ def _managed_rel(path_value: str | None, root: Path) -> Path | None:
 
 
 def _stage_dir(root: Path, subdir: str) -> Path:
-    if os.environ.get("ALMOND_PROJECT_ROOT"):
+    if os.environ.get("RHINOBEYOND_PROJECT_ROOT"):
         base_cap, _ = capture_directory("temp")
     else:
-        base_cap = project_path(".almond/tmp/captures", base=root)
+        base_cap = project_path(".rhinobeyond/tmp/captures", base=root)
     target = base_cap / f"judge_{subdir}"
     target.mkdir(parents=True, exist_ok=True)
     return target
@@ -63,7 +63,7 @@ def _normalize_result(result: dict, root: Path) -> dict:
 
 
 def _discover_scene_db(root: Path, context: Any) -> Path | None:
-    local_db = root / ".almond/scene.sqlite3"
+    local_db = root / ".rhinobeyond/scene.sqlite3"
     if local_db.is_file() and not local_db.is_symlink():
         return local_db.resolve()
     store = getattr(context, "retrieval_store", None)
@@ -249,7 +249,7 @@ def register(mcp, context):
 
         db_path = _discover_scene_db(root, context) if plan_id else None
         if plan_id and db_path is None:
-            return error_payload("현재 프로젝트의 .almond/scene.sqlite3를 찾을 수 없습니다.", error_code="db_not_found")
+            return error_payload("현재 프로젝트의 .rhinobeyond/scene.sqlite3를 찾을 수 없습니다.", error_code="db_not_found")
 
         spec: dict[str, Any] = {
             "project_root": str(root),

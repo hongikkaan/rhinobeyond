@@ -56,16 +56,17 @@ obj/
 /src/rhp/*/data/
 /src/runtime/tests/data/
 .almond/
+.rhinobeyond/
 /src/rhp/*/plugin-*/
 *.3dm
 *.3dmbak
 *.rhp
 *.dll
 # Shipped Rhino runtime: committed together with its C# source.
-!src/rhp/RhinoAlmondBridge/plugin-runtime/
-!src/rhp/RhinoAlmondBridge/plugin-runtime/**
-!src/rhp/AlmondRhino/plugin-runtime/
-!src/rhp/AlmondRhino/plugin-runtime/**
+!src/rhp/RhinoBeyondBridge/plugin-runtime/
+!src/rhp/RhinoBeyondBridge/plugin-runtime/**
+!src/rhp/RhinoBeyond/plugin-runtime/
+!src/rhp/RhinoBeyond/plugin-runtime/**
 
 # Local Understand Anything artifacts
 /.ua/

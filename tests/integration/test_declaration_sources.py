@@ -39,7 +39,7 @@ def test_root_declaration_source(tmp_path):
 
     def build(*args):
         return subprocess.run(["node", str(tmp_path / COMPILER), *args], cwd=tmp_path,
-                              env={**os.environ, "ALMOND_TEST_PYTHON": sys.executable},
+                              env={**os.environ, "RHINOBEYOND_TEST_PYTHON": sys.executable},
                               capture_output=True, text=True, encoding="utf-8")
 
     result = build()

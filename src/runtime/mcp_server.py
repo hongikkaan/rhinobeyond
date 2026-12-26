@@ -1,4 +1,4 @@
-"""External Almond MCP launcher for the editable checkout.
+"""External RhinoBeyond MCP launcher for the editable checkout.
 
 Example (Windows, outside Rhino):
   Normally started by the single top-level start button through codex.ps1.
@@ -13,10 +13,10 @@ import argparse
 import sys
 from importlib.metadata import version
 from pathlib import Path
-from almond_mcp.plan.workspace import register as register_plan_workspace
-from almond_mcp.script.project import register as register_project_scripts
-from almond_mcp.managed_paths import relative_output
-from almond_mcp.tool_response import RESPONSE_INCLUDE_TEXT, RESPONSE_STRUCTURED_ONLY
+from rhinobeyond.plan.workspace import register as register_plan_workspace
+from rhinobeyond.script.project import register as register_project_scripts
+from rhinobeyond.managed_paths import relative_output
+from rhinobeyond.tool_response import RESPONSE_INCLUDE_TEXT, RESPONSE_STRUCTURED_ONLY
 from document_session import run_document_session
 from project import read_binding, verify_process
 
@@ -26,7 +26,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--port", type=int, required=True,
                         help="Extra Rhino bridge port, e.g. 5501 through 5510")
     parser.add_argument("--state-db", type=Path,
-                        help="Must match the selected model's .almond database")
+                        help="Must match the selected model's .rhinobeyond database")
     parser.add_argument("--session", type=Path, required=True)
     parser.add_argument("--token", required=True)
     parser.add_argument("--expected-version", help="Require this exact installed rhinobeyond version")
@@ -52,12 +52,12 @@ def main(argv: list[str] | None = None, *, validate_binding=None, configure=None
 
 async def configure_project_context(mcp, args, binding, locations, *, sender=None, runtime=None):
     """Register tools that use the current connection's workspace."""
-    from almond_mcp.context import project as project_context
+    from rhinobeyond.context import project as project_context
 
     def verify_current_binding():
         current, _ = read_binding(args.session, args.token)
         if current != binding:
-            raise RuntimeError('Connection changed. Exit the client and reconnect with almond.')
+            raise RuntimeError('Connection changed. Exit the client and reconnect with codex or agy.')
         verify_process(current)
 
     def project_store():
@@ -100,5 +100,5 @@ if __name__ == "__main__":
     except KeyboardInterrupt:
         raise SystemExit(130)
     except Exception as exc:
-        print("[AlmondParallel] Startup/runtime error: {0}".format(exc), file=sys.stderr)
+        print("[RhinoBeyondParallel] Startup/runtime error: {0}".format(exc), file=sys.stderr)
         raise SystemExit(1)

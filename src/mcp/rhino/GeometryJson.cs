@@ -1,7 +1,7 @@
 using Newtonsoft.Json.Linq;
 using Rhino.Geometry;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     internal static class GeometryJson
     {

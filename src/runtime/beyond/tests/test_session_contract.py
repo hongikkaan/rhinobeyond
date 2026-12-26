@@ -321,13 +321,13 @@ def test_host_wrappers_expose_expected_response_modes_over_stdio(tmp_path):
     assert antigravity_host.RESPONSE_MODE == beyond_host.RESPONSE_INCLUDE_TEXT
 
     async def inspect_wrapper(wrapper_path, *, include_text):
-        env = dict(os.environ, ALMOND_BEYOND_DATA=str(tmp_path / wrapper_path.stem))
+        env = dict(os.environ, RHINOBEYOND_BEYOND_DATA=str(tmp_path / wrapper_path.stem))
         # Isolate the advertisement directory without editing the checkout.
         runner = (
             "from pathlib import Path; import os, sys; "
             f"sys.path.insert(0, {str(host_runtime.ROOT)!r}); "
             "import beyond_host; "
-            "beyond_host.DATA = Path(os.environ['ALMOND_BEYOND_DATA']); "
+            "beyond_host.DATA = Path(os.environ['RHINOBEYOND_BEYOND_DATA']); "
             "beyond_host.DATA.mkdir(parents=True, exist_ok=True); "
             f"import {wrapper_path.stem} as host; "
             "host.main(data=beyond_host.DATA)"
@@ -417,9 +417,14 @@ def test_detached_process_uses_wmi_fallback_when_job_breakaway_denied(monkeypatc
 
     monkeypatch.setattr(detached_process.kernel, "CreateProcessW", lambda *_: 0)
     monkeypatch.setattr(detached_process.ctypes, "get_last_error", lambda: 5)
-    monkeypatch.setattr(detached_process.subprocess, "run", lambda *_, **__: SimpleNamespace(
-        returncode=0, stdout="43210\n", stderr="",
-    ))
+    monkeypatch.setenv("RHINOBEYOND_SESSION_TOKEN", "parent-only")
+
+    def fake_run(*args, env, **kwargs):
+        assert "RHINOBEYOND_SESSION_TOKEN" not in env
+        assert env["RB_WMI_CWD"] == str(tmp_path)
+        return SimpleNamespace(returncode=0, stdout="43210\n", stderr="")
+
+    monkeypatch.setattr(detached_process.subprocess, "run", fake_run)
     monkeypatch.setattr(detached_process.kernel, "OpenProcess", lambda *_args: 999)
     monkeypatch.setattr(detached_process, "in_job", lambda _handle: False)
     closed = []
@@ -429,3 +434,27 @@ def test_detached_process_uses_wmi_fallback_when_job_breakaway_denied(monkeypatc
     assert proc.pid == 43210
     proc.close()
     assert closed == [999]
+
+
+@pytest.mark.parametrize("output", ["", "43210"])
+def test_uncertain_wmi_launch_never_starts_a_second_instance(monkeypatch, tmp_path, output):
+    import detached_process
+
+    monkeypatch.setattr(detached_process.subprocess, "run", lambda *_, **__: SimpleNamespace(
+        returncode=0, stdout=output, stderr="",
+    ))
+    monkeypatch.setattr(detached_process.kernel, "OpenProcess", lambda *_: 0)
+    monkeypatch.setattr(detached_process.kernel, "CreateProcessW", lambda *_: pytest.fail("second launch"))
+    with pytest.raises(RuntimeError, match="unexpected output|OpenProcess failed"):
+        detached_process.launch_detached(["C:/Rhino.exe"], cwd=str(tmp_path), env={})
+
+
+def test_confirmed_wmi_refusal_allows_breakaway_attempt(monkeypatch, tmp_path):
+    import detached_process
+
+    monkeypatch.setattr(detached_process.subprocess, "run", lambda *_, **__: SimpleNamespace(
+        returncode=1, stdout="declined:2", stderr="",
+    ))
+    monkeypatch.setattr(detached_process.kernel, "CreateProcessW", lambda *_: 0)
+    with pytest.raises(RuntimeError, match="failed both"):
+        detached_process.launch_detached(["C:/Rhino.exe"], cwd=str(tmp_path), env={})

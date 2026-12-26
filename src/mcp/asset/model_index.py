@@ -6,8 +6,8 @@ from threading import RLock
 import time
 from types import SimpleNamespace
 
-from almond_mcp.asset.library_index import AssetLibraryIndexer
-from almond_mcp.asset import drafting
+from rhinobeyond.asset.library_index import AssetLibraryIndexer
+from rhinobeyond.asset import drafting
 
 _VERIFIED = OrderedDict()
 _LOCK = RLock()

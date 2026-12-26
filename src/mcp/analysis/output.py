@@ -1,5 +1,5 @@
 """Code names and verification status first, numeric parameters on request."""
-from almond_mcp.query_output import select_fields, requires_full_evidence
+from rhinobeyond.query_output import select_fields, requires_full_evidence
 
 GROUPS = {
     "parameters": {"uls_expression", "uls_default", "deflection_limit_ratio", "imposed_floor_kn_m2", "values"},
@@ -8,7 +8,7 @@ GROUPS = {
 }
 
 _METHOD_LABELS = {
-    "native": "Almond native",
+    "native": "RhinoBeyond native",
     "api": "Karamba API",
     "template": "Audited template",
     "rule_based": "Rule-based estimate (not FEA)",

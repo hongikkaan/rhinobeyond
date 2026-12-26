@@ -4,14 +4,14 @@ import json
 from fastmcp.tools import ToolResult
 from pydantic import StrictBool, StrictInt
 
-from almond_mcp.inspect import object_queries
-from almond_mcp.inspect.context_query import query as query_document
-from almond_mcp.inspect.object_inputs import ObjectFilters, ObjectResultMode, ObjectScope
-from almond_mcp.managed_paths import bound_model_path
-from almond_mcp.query_output import query_output
-from almond_mcp.standalone import needs_document
-from almond_mcp.tool_declarations import public_tool
-from almond_mcp.tool_response import error_payload
+from rhinobeyond.inspect import object_queries
+from rhinobeyond.inspect.context_query import query as query_document
+from rhinobeyond.inspect.object_inputs import ObjectFilters, ObjectResultMode, ObjectScope
+from rhinobeyond.managed_paths import bound_model_path
+from rhinobeyond.query_output import query_output
+from rhinobeyond.standalone import needs_document
+from rhinobeyond.tool_declarations import public_tool
+from rhinobeyond.tool_response import error_payload
 
 
 def register(mcp, context):

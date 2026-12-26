@@ -189,12 +189,19 @@ def _connect_ro_sqlite(db_path: Path) -> sqlite3.Connection:
 
 
 def _resolve_scene_db(project_root: Path, state: dict[str, Any]) -> Path:
+    previous = project_root / "modeling" / ".almond"
+    try:
+        previous.lstat()
+    except FileNotFoundError:
+        pass
+    else:
+        raise OSError(f"Previous project storage exists at {previous}. Review both locations offline before dispatch.")
     raw = state.get("scene_db")
     if raw:
         p = Path(_norm_slash(raw))
         if p.is_file():
             return p
-    return project_root / "modeling" / ".almond" / "scene.sqlite3"
+    return project_root / "modeling" / ".rhinobeyond" / "scene.sqlite3"
 
 
 def _query_scene_db_for_building(
@@ -444,7 +451,7 @@ def _resolve_plan_dir(
     db_artifact_dir: str | None,
     last_pdf_path: str | None,
 ) -> Path | None:
-    produced_root = project_root / "modeling" / ".almond" / "produced"
+    produced_root = project_root / "modeling" / ".rhinobeyond" / "produced"
     candidates: list[Path] = []
 
     if db_artifact_dir:
@@ -1500,7 +1507,7 @@ def cmd_verify(args: argparse.Namespace, writer: LedgerWriter) -> int:
     if version_dir and Path(_norm_slash(version_dir)).name == f"{version_no:02d}":
         round_dir = project_root / "modeling" / _norm_slash(version_dir)
     pdf_audit = {"exists": False}
-    produced = (project_root / "modeling" / ".almond" / "produced").resolve()
+    produced = (project_root / "modeling" / ".rhinobeyond" / "produced").resolve()
     if target_pdf_str:
         pdf = Path(target_pdf_str)
         if expected_action != "work" and (
@@ -1532,7 +1539,7 @@ def cmd_verify(args: argparse.Namespace, writer: LedgerWriter) -> int:
             if not any((project_root / "modeling" / ref).resolve() == pdf.resolve()
                        for ref in refs if ref.lower().endswith(".pdf") and "://" not in ref):
                 discrepancies.append(f"DB_OUTPUT_REFS_NOT_UPDATED_WITH_PDF: {pdf.name}")
-            if any(ref.lower().startswith("modeling/.almond/") for ref in refs):
+            if any(ref.lower().startswith("modeling/.rhinobeyond/") for ref in refs):
                 discrepancies.append("DB_OUTPUT_REFS_HAS_REDUNDANT_MODELING_PREFIX")
             if expected_action == "execute" and (not snapshot or snapshot["current"]["version_no"] != version_no
                                                  or version_no != review.approved_version(b)):

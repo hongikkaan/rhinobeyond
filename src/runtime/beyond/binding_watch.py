@@ -155,7 +155,7 @@ class BindingWatcher:
         self.closed = False
         self.failure = None
         self.joined = None
-        self.thread = threading.Thread(target=self._run, name="AlmondRhino binding notifications", daemon=True)
+        self.thread = threading.Thread(target=self._run, name="RhinoBeyond binding notifications", daemon=True)
         try:
             self.thread.start()
         except BaseException:
@@ -165,7 +165,7 @@ class BindingWatcher:
     def _submit(self, action, key=None, binding=None, done=None):
         with self.lock:
             if self.closed or self.failure is not None:
-                raise RuntimeError("AlmondRhino binding watcher is unavailable.")
+                raise RuntimeError("RhinoBeyond binding watcher is unavailable.")
             self.commands.put((action, key, binding, done))
             self.kernel.SetEvent(self.wake)
 
@@ -220,7 +220,7 @@ class BindingWatcher:
                         continue
                     try:
                         if key in active or len(active) >= _MAX_BINDINGS:
-                            raise RuntimeError("Invalid AlmondRhino binding watch registration.")
+                            raise RuntimeError("Invalid RhinoBeyond binding watch registration.")
                         active[key] = (_DirectoryWatch(kernel, binding), done)
                         # The broker checks authenticated RHP status after
                         # registration. Never open ready.json: even share-delete
@@ -255,7 +255,7 @@ class BindingWatcher:
                     except queue.Empty:
                         break
                     if action == "add":
-                        self._finish(done, RuntimeError("AlmondRhino binding notification stopped."))
+                        self._finish(done, RuntimeError("RhinoBeyond binding notification stopped."))
             for key in active:
                 self.loop.call_soon_threadsafe(self.notify, key, "Binding notification stopped; inspect Rhino.")
         finally:

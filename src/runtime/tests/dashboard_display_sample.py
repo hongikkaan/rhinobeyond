@@ -5,7 +5,7 @@ from pathlib import Path
 import sqlite3
 import sys
 
-from almond_mcp.retrieval_store import AlmondStore
+from rhinobeyond.retrieval_store import RhinoBeyondStore
 from dashboard.display import FILTERS, LABELS, PLAN_STORAGE, STATUS_TONES, VIEWS, item
 from dashboard_sample import add_version_display_sample, create_sample, serve_database
 
@@ -78,7 +78,7 @@ def _display_sample(path, plan, scene):
 if __name__ == "__main__":
     database = Path(sys.argv[1])
     plan, phase, scene = create_sample(database)
-    AlmondStore(database).upsert_project_file("로비 A+#&=.3dm")
+    RhinoBeyondStore(database).upsert_project_file("로비 A+#&=.3dm")
     add_version_display_sample(database, plan)
     _display_sample(database, plan, scene)
     original = database.read_bytes()

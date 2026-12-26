@@ -1,6 +1,6 @@
 {
   "library_id": "materials",
-  "library_name": "Almond PBR material library",
+  "library_name": "RhinoBeyond PBR material library",
   "schema_version": 1,
   "notes": "Self-authored semantic material definitions. Channels follow the metallic/roughness PBR model (values 0..1, base_color sRGB 0..255). ue_material_slot is the suggested Unreal material/slot name so imports can be remapped deterministically; user-text metadata written by assign_material carries every field for Datasmith.",
   "materials": [

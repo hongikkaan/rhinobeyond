@@ -13,10 +13,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path, PureWindowsPath
 from urllib.parse import quote, urlsplit
 
-from almond_mcp import __version__, paths
-from almond_mcp.asset import drafting
-from almond_mcp.asset.library_index import AssetLibraryIndexer
-from almond_mcp.asset.model_index import ModelAssetIndex, verify_model
+from rhinobeyond import __version__, paths
+from rhinobeyond.asset import drafting
+from rhinobeyond.asset.library_index import AssetLibraryIndexer
+from rhinobeyond.asset.model_index import ModelAssetIndex, verify_model
 
 UI_ROOT = Path(__file__).resolve().parents[1] / "library_ui"
 if not UI_ROOT.is_dir():
@@ -125,7 +125,7 @@ class AssetRepository:
                     "source_url": (asset.get("warehouse_url") or "https://www.meshy.ai/") if library == "generated" else asset.get("warehouse_url", ""),
                     "publisher": asset.get("warehouse_publisher") or ("Almond generated asset library" if library == "generated" else "Not recorded"),
                     "provenance": _public_metadata(sources.get(aid)), "metadata": _public_metadata(asset),
-                    "drawing": None, "uri": f"almond://repository/{aid}",
+                    "drawing": None, "uri": f"rhinobeyond://repository/{aid}",
                     "record_url": "/api/assets/" + quote(aid, safe="") + ".json",
                 }
                 conversion = model_source and fmt != "3dm"
@@ -191,7 +191,7 @@ class AssetRepository:
     def catalogue(self, *, verify=True) -> dict:
         assets = [self.verify_record(a) if verify else dict(a) for a in self.records.values()]
         return {"schema_version": 1, "version": __version__,
-                "title": "Almond Object Archive", "indexed_at": datetime.now(timezone.utc).isoformat(),
+                "title": "RhinoBeyond Object Archive", "indexed_at": datetime.now(timezone.utc).isoformat(),
                 "counts": {"assets": len(assets), "models": sum(a["kind"] == "model" for a in assets),
                            "elements": sum(a["kind"] == "element" for a in assets),
                            "drawing_packages": sum(bool(a["drawing"]) for a in assets),
@@ -243,7 +243,7 @@ def create_server(port=8767, repository: AssetRepository | None = None):
             filename = None
             if route == "/api/catalogue":
                 content = json.dumps(repo.catalogue(), ensure_ascii=False).encode()
-                filename = "almond-object-archive.json"
+                filename = "rhinobeyond-object-archive.json"
             elif route.startswith("/api/assets/"):
                 record = next((a for a in repo.records.values() if a["record_url"] == route), None)
                 if record:
@@ -289,12 +289,12 @@ def serve_library(port=8767, open_browser=False):
 
     with create_server(port) as server:
         url = f"http://127.0.0.1:{server.server_port}/"
-        print(f"Almond Object Archive: {url}\nPress Ctrl+C to stop.", flush=True)
+        print(f"RhinoBeyond Object Archive: {url}\nPress Ctrl+C to stop.", flush=True)
         if open_browser:
             webbrowser.open(url)
         try:
-            if os.environ.get("ALMOND_DESKTOP_STOP_EVENT"):
-                from almond_mcp.runtime.desktop_runtime import serve_until_desktop_exit
+            if os.environ.get("RHINOBEYOND_DESKTOP_STOP_EVENT"):
+                from rhinobeyond.runtime.desktop_runtime import serve_until_desktop_exit
                 serve_until_desktop_exit(server)
             else:
                 server.serve_forever()
@@ -328,12 +328,12 @@ def snapshot(repository=None) -> dict:
 def main():
     import argparse
     import sys
-    from almond_mcp.runtime.library_paths import configure_library_paths
+    from rhinobeyond.runtime.library_paths import configure_library_paths
     parser = argparse.ArgumentParser()
     parser.add_argument("--snapshot", action="store_true", required=True)
     parser.parse_args()
     try:
-        from almond_mcp.runtime.desktop_runtime import ensure_desktop_runtime
+        from rhinobeyond.runtime.desktop_runtime import ensure_desktop_runtime
         ensure_desktop_runtime()
         configure_library_paths()
         print(json.dumps(snapshot(), ensure_ascii=False, allow_nan=False))

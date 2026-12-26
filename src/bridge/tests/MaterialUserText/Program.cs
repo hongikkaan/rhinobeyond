@@ -2,7 +2,7 @@ using Rhino.DocObjects;
 using Rhino.FileIO;
 using Rhino.Geometry;
 using Rhino.Runtime;
-using RhinoAlmondBridge;
+using RhinoBeyondBridge;
 
 const string role = "structural_role";
 const string detail = "construction_detail";

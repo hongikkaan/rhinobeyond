@@ -6,18 +6,16 @@ Never runs automatically at runtime.
 from __future__ import annotations
 
 import argparse
-from contextlib import closing
 import json
 from pathlib import Path
 import re
-import shutil
 import sqlite3
 import uuid
 
-_PRODUCED_MARKER = ".almond/produced/"
+from rhinobeyond.plan.maintenance import FILE_ID, component, locations, maintenance
+
+_PRODUCED_MARKER = ".rhinobeyond/produced/"
 _VERSION_DIR_RE = re.compile(r"^Version_(\d+)$", re.IGNORECASE)
-_VERSION_SEG_RE = re.compile(r"/Version_(\d+)(?=/|$)", re.IGNORECASE)
-_UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE)
 
 
 def _tree_stats(root: Path) -> tuple[int, int]:
@@ -33,11 +31,13 @@ def _tree_stats(root: Path) -> tuple[int, int]:
 
 
 def _extract_produced_rel(raw: str) -> tuple[str, str, str] | None:
-    """Split a ref string into (prefix, produced_rel_path_fwd, suffix) or None if it has no .almond/produced/."""
+    """Split a ref string into (prefix, produced_rel_path_fwd, suffix) or None if it has no .rhinobeyond/produced/."""
     if not isinstance(raw, str):
         return None
+    if re.match(r"^(layout|named view):", raw, re.I):
+        return None
     idx_fwd = raw.lower().find(_PRODUCED_MARKER)
-    idx_bwd = raw.lower().find(".almond\\produced\\")
+    idx_bwd = raw.lower().find(".rhinobeyond\\produced\\")
     if idx_fwd >= 0 and (idx_bwd < 0 or idx_fwd < idx_bwd):
         idx = idx_fwd
     elif idx_bwd >= 0:
@@ -46,41 +46,13 @@ def _extract_produced_rel(raw: str) -> tuple[str, str, str] | None:
         return None
     prefix = raw[:idx]
     rest = raw[idx:]
-    # Trim trailing prose/whitespace/brackets if any (e.g., "file: .almond/produced/a.pdf (note)")
+    # Trim trailing prose/whitespace/brackets if any (e.g., "file: .rhinobeyond/produced/a.pdf (note)")
     norm_rest = rest.replace("\\", "/")
     return prefix, norm_rest, ""
 
 
-def _rewrite_ref_string(
-    raw: str,
-    prefix_map: dict[str, str],
-    *,
-    rename_versions: bool,
-) -> str:
-    if not isinstance(raw, str):
-        return raw
-    uses_backslash = "\\.almond\\produced\\" in raw.lower() or "\\almond\\produced\\" in raw.lower() or (
-        "\\" in raw and "/" not in raw
-    )
-    parts = _extract_produced_rel(raw)
-    if parts is None:
-        return raw
-    prefix, norm_rest, _ = parts
-    updated = norm_rest
-    # Apply longest matching old prefix first so nested paths rewrite cleanly.
-    for old_p, new_p in sorted(prefix_map.items(), key=lambda kv: len(kv[0]), reverse=True):
-        if updated == old_p or updated.startswith(old_p + "/"):
-            updated = new_p + updated[len(old_p):]
-            break
-    if rename_versions:
-        updated = _VERSION_SEG_RE.sub(lambda m: f"/{int(m.group(1)):02d}", updated)
-    if uses_backslash:
-        updated = updated.replace("/", "\\")
-    return prefix + updated
-
-
 def _resolve_ref_to_path(raw: str, project_root: Path) -> Path | None:
-    """Resolve a DB ref string referencing .almond/produced/ into a local Path (None if not a produced ref)."""
+    """Resolve a DB ref string referencing .rhinobeyond/produced/ into a local Path (None if not a produced ref)."""
     parts = _extract_produced_rel(raw)
     if parts is None:
         return None
@@ -88,6 +60,12 @@ def _resolve_ref_to_path(raw: str, project_root: Path) -> Path | None:
     # Strip any trailing parenthetical annotation like " (9매 A4)" if present.
     cleaned = norm_rest.strip().strip('"').strip("'")
     return project_root / cleaned
+
+
+def _reference_exists(raw: str, path: Path) -> bool:
+    if re.match(r"^(?:file|파일):", raw, re.I):
+        return path.is_file()
+    return path.exists()
 
 
 def _audit_refs(conn: sqlite3.Connection, project_root: Path) -> list[dict]:
@@ -117,67 +95,136 @@ def _audit_refs(conn: sqlite3.Connection, project_root: Path) -> list[dict]:
                 if not isinstance(item, str):
                     continue
                 p = _resolve_ref_to_path(item, project_root)
-                if p is not None and not p.exists():
+                if p is not None and not _reference_exists(item, p):
                     missing.append({"table": "plan_versions", "id": f"{row['plan_id']}:v{row['version_no']}", "col": col, "path": item})
     return missing
 
 
-def _build_existing_uuid_top_map(produced_root: Path, known_file_ids: set[str]) -> dict[str, list[str]]:
-    """Map legacy flat top-level dir name -> list of existing <file_id>/<top> relative prefixes."""
-    mapping: dict[str, list[str]] = {}
-    if not produced_root.exists():
-        return mapping
-    for fid_dir in sorted(produced_root.iterdir()):
-        if not (fid_dir.is_dir() and fid_dir.name.lower() in known_file_ids and _UUID_RE.match(fid_dir.name)):
+def _plan_reference_updates(conn, root, inventory, pairs, file_ids, rename_versions, collisions):
+    """Resolve references once against the preflight snapshot, before any rename or SQL update."""
+    owners = {}
+    ids = {name.casefold(): fid for name, fid in file_ids.items()}
+    for pid, name in conn.execute(
+        "SELECT plan_id, file_name FROM generation_plan_files ORDER BY plan_id, position"
+    ):
+        owners.setdefault(pid, ids[name.casefold()])
+
+    # Moves run deepest first. A version and its containing plan may both move.
+    moves = dict(pairs)
+
+    def destination(path):
+        result = path
+        for parent in (path, *path.parents):
+            if parent in moves:
+                result = moves[parent] / result.relative_to(parent)
+        return result
+
+    def spellings(path):
+        for item in {path, destination(path)}:
+            rel = item.relative_to(root)
+            yield rel
+            if len(rel.parts) > 3 and FILE_ID.fullmatch(rel.parts[2]):
+                yield Path(*rel.parts[:2], *rel.parts[3:])
+
+    # Normalize only registered version directories, never arbitrary descendants.
+    boundaries = {root / directory: (pid, None) for pid, directory in
+                  conn.execute("SELECT plan_id, artifact_dir FROM generation_plans") if directory}
+    version_aliases = set()
+    for pid, number, directory in conn.execute("SELECT plan_id, version_no, artifact_dir FROM plan_versions"):
+        if not directory:
             continue
-        for child in sorted(fid_dir.iterdir()):
-            if child.is_dir():
-                mapping.setdefault(child.name, []).append(f"{_PRODUCED_MARKER}{fid_dir.name}/{child.name}")
-    return mapping
-
-
-def _resolve_stale_ref(
-    raw: str,
-    prefix_map: dict[str, str],
-    *,
-    rename_versions: bool,
-    project_root: Path,
-    uuid_top_map: dict[str, list[str]],
-    plan_file_id: str,
-) -> str:
-    """Rewrite a ref using prefix_map first, then fall back to already-migrated <file_id>/ folders on disk."""
-    rewritten_prefix = _rewrite_ref_string(raw, prefix_map, rename_versions=False)
-    if rewritten_prefix != raw:
-        return _rewrite_ref_string(raw, prefix_map, rename_versions=rename_versions)
-    parts = _extract_produced_rel(raw)
-    if parts is None:
-        return raw
-    uses_backslash = "\\.almond\\produced\\" in raw.lower() or "\\almond\\produced\\" in raw.lower() or (
-        "\\" in raw and "/" not in raw
-    )
-    prefix, norm_rest, _ = parts
-    tail = norm_rest[len(_PRODUCED_MARKER):]
-    top = tail.split("/", 1)[0]
-    if _UUID_RE.match(top):
-        updated = _VERSION_SEG_RE.sub(lambda m: f"/{int(m.group(1)):02d}", norm_rest) if rename_versions else norm_rest
-        if updated != norm_rest and (project_root / updated).exists():
-            return prefix + (updated.replace("/", "\\") if uses_backslash else updated)
-        return raw
-    candidates = uuid_top_map.get(top, [])
-    if not candidates:
-        return raw
-    ordered = sorted(
-        candidates,
-        key=lambda c: (0 if plan_file_id and f"/{plan_file_id}/" in c else 1, c),
-    )
-    suffix = tail[len(top):]
-    for base in ordered:
-        cand = base + suffix
+        boundaries[root / directory] = (pid, number)
         if rename_versions:
-            cand = _VERSION_SEG_RE.sub(lambda m: f"/{int(m.group(1)):02d}", cand)
-        if (project_root / cand).exists():
-            return prefix + (cand.replace("/", "\\") if uses_backslash else cand)
-    return raw
+            for alias in spellings(root / directory):
+                version_aliases.add(alias.with_name(f"{number:02d}"))
+
+    def owned_by(source, pid, number):
+        # A nested plan starts a new ownership boundary even below a version.
+        registration = next((boundaries[p] for p in (source, *source.parents) if p in boundaries), None)
+        owner = owners.get(pid)
+        top = destination(source).relative_to(root).parts[2]
+        return (registration == (pid, number) and owner is not None
+                and (not FILE_ID.fullmatch(top) or top.lower() == owner.lower()))
+
+    def key(rel):
+        for part in (rel, *rel.parents):
+            match = _VERSION_DIR_RE.fullmatch(part.name)
+            if match:
+                numeric = part.with_name(f"{int(match[1]):02d}")
+                if numeric in version_aliases:
+                    return numeric / rel.relative_to(part)
+        return rel
+
+    # A flat name is a lookup hint only, never proof of ownership.
+    candidates = None
+
+    def lookup(rel):
+        nonlocal candidates
+        if candidates is None:
+            candidates = {}
+            for source in inventory:
+                for alias in spellings(source):
+                    candidates.setdefault(key(alias), set()).add(source)
+        return candidates.get(key(rel))
+
+    def rewrite(raw, row=None, column=None, index=None):
+        parts = _extract_produced_rel(raw)
+        if not parts:
+            return raw
+        prefix, rel, _ = parts
+        original = root / rel
+        if original in inventory:
+            # Preserve real cross-plan references, including those moved by this command.
+            source = original
+        else:
+            if row is None:
+                raise ValueError(f"Managed directory absent from inventory: {rel}")
+            matches = lookup(Path(rel))
+            if not matches:
+                return raw
+            pid = row["plan_id"]
+            source = next(iter(matches)) if len(matches) == 1 else None
+            if source is None or not owned_by(source, pid, row["version_no"]):
+                paths = sorted(matches)
+                collisions.append({
+                    "type": "unproven_reference", "table": "plan_versions",
+                    "plan_id": pid, "version_no": row["version_no"], "column": column,
+                    "index": index, "path": raw,
+                    "candidates": [p.relative_to(root).as_posix() for p in paths],
+                    "targets": [destination(p).relative_to(root).as_posix() for p in paths],
+                })
+                return raw
+            # Check kind only after ambiguity and ownership, and only for recovery.
+            if not _reference_exists(raw, source):
+                return raw
+        target = destination(source)
+        if target == original:
+            return raw
+        updated = target.relative_to(root).as_posix()
+        if raw[len(prefix):].startswith(".rhinobeyond\\"):
+            updated = updated.replace("/", "\\")
+        return prefix + updated
+
+    plans = []
+    for pid, directory in conn.execute("SELECT plan_id, artifact_dir FROM generation_plans"):
+        updated = rewrite(directory)
+        if directory != updated:
+            plans.append((updated, pid))
+
+    versions = []
+    for row in conn.execute("SELECT * FROM plan_versions"):
+        changes = {}
+        updated = rewrite(row["artifact_dir"])
+        if updated != row["artifact_dir"]:
+            changes["artifact_dir"] = updated
+        for column in ("input_refs_json", "output_refs_json", "artifact_refs_json"):
+            items = json.loads(row[column])
+            values = [rewrite(item, row, column, i) for i, item in enumerate(items)]
+            if values != items:
+                changes[column] = json.dumps(values, ensure_ascii=False)
+        if changes:
+            versions.append((row["plan_id"], row["version_no"], changes))
+    return plans, versions
 
 
 def _find_version_dirs_deepest_first(produced_root: Path) -> list[Path]:
@@ -196,29 +243,27 @@ def align_database(
     rename_version_dirs: bool = False,
     extra_owners: dict[str, str] | None = None,
 ) -> dict:
-    db_path = db_path.expanduser().resolve(strict=True)
-    project_root = db_path.parent.parent if db_path.parent.name.lower() == ".almond" else db_path.parent
-    produced_root = project_root / ".almond" / "produced"
+    project_root, db_path = locations(db_path)
+    if extra_owners and (not migrate_folders or len({component(k).casefold() for k in extra_owners}) != len(extra_owners)):
+        raise ValueError("Use distinct --extra-owner folders with --migrate-folders")
+    with maintenance(db_path, dry_run) as (conn, moves):
+        produced_root = moves.produced
+        pre_files, pre_bytes = _tree_stats(produced_root)
+        report: dict = {
+            "db_path": str(db_path),
+            "project_root": str(project_root),
+            "dry_run": dry_run,
+            "backup_path": None,
+            "added_column": False,
+            "assigned_ids": 0,
+            "pre_produced_files": pre_files,
+            "pre_produced_bytes": pre_bytes,
+            "planned_top_moves": [],
+            "planned_version_renames": [],
+            "unmapped_top_dirs": [],
+            "collisions": [],
+        }
 
-    pre_files, pre_bytes = _tree_stats(produced_root)
-    report: dict = {
-        "db_path": str(db_path),
-        "project_root": str(project_root),
-        "dry_run": dry_run,
-        "backup_path": None,
-        "added_column": False,
-        "assigned_ids": 0,
-        "pre_produced_files": pre_files,
-        "pre_produced_bytes": pre_bytes,
-        "planned_top_moves": [],
-        "planned_version_renames": [],
-        "unmapped_top_dirs": [],
-        "collisions": [],
-    }
-
-    uri = db_path.as_uri() + ("?mode=ro" if dry_run else "")
-    with closing(sqlite3.connect(uri, uri=True)) as conn:
-        conn.row_factory = sqlite3.Row
         cols = [dict(r) for r in conn.execute("PRAGMA table_info(project_files)")]
         col_names = {c["name"] for c in cols}
         if any(c["name"] == "file_id" and c["pk"] for c in cols):
@@ -237,8 +282,7 @@ def align_database(
                 report["assigned_ids"] += 1
         report["added_column"] = "file_id" not in col_names
 
-        # Build top-level folder move plan (flat .almond/produced/<name> -> .almond/produced/<file_id>/<name>).
-        prefix_map: dict[str, str] = {}
+        # Build top-level folder move plan (flat .rhinobeyond/produced/<name> -> .rhinobeyond/produced/<file_id>/<name>).
         known_file_ids = {fid.lower() for fid in file_id_map.values()}
         if migrate_folders:
             plans = conn.execute(
@@ -257,7 +301,7 @@ def align_database(
                     continue
                 tail = norm_dir[len(_PRODUCED_MARKER):]
                 top = tail.split("/", 1)[0]
-                if top.lower() in known_file_ids and _UUID_RE.match(top):
+                if top.lower() in known_file_ids and FILE_ID.fullmatch(top):
                     continue
                 pfile = plan["primary_file"]
                 if not pfile or pfile not in file_id_map:
@@ -269,20 +313,23 @@ def align_database(
                     top_owner[top] = fid
 
             for folder_name, fname in (extra_owners or {}).items():
+                if (component(folder_name).casefold() in known_file_ids or FILE_ID.fullmatch(folder_name)
+                        or not (produced_root / folder_name).is_dir()):
+                    raise ValueError(f"Invalid --extra-owner folder: {folder_name}")
+                component(fname)
                 if fname not in file_id_map:
                     raise ValueError(f"Unknown project file in --extra-owner: {fname}")
                 fid = file_id_map[fname]
-                if folder_name in top_owner and top_owner[folder_name] != fid:
-                    report["collisions"].append({"type": "conflicting_extra_owner", "top_dir": folder_name, "fids": [top_owner[folder_name], fid]})
-                else:
-                    top_owner[folder_name] = fid
+                if folder_name.casefold() in {top.casefold() for top in top_owner}:
+                    raise ValueError(f"Duplicate owner: {folder_name}")
+                top_owner[folder_name] = fid
 
             if produced_root.exists():
                 for child in sorted(produced_root.iterdir()):
                     if not child.is_dir():
                         report["unmapped_top_dirs"].append(f"[FILE] {child.name}")
                         continue
-                    if child.name.lower() in known_file_ids and _UUID_RE.match(child.name):
+                    if child.name.lower() in known_file_ids and FILE_ID.fullmatch(child.name):
                         continue
                     if child.name not in top_owner:
                         report["unmapped_top_dirs"].append(child.name)
@@ -294,11 +341,15 @@ def align_database(
                 dst = project_root / new_rel
                 if dst.exists() and src.exists():
                     report["collisions"].append({"type": "dst_exists", "old": old_rel, "new": new_rel})
-                prefix_map[old_rel] = new_rel
                 report["planned_top_moves"].append({"old": old_rel, "new": new_rel, "src_exists": src.exists()})
 
         if rename_version_dirs:
+            managed_versions = {
+                project_root / row[0] for row in conn.execute("SELECT artifact_dir FROM plan_versions") if row[0]
+            }
             for vd in _find_version_dirs_deepest_first(produced_root):
+                if vd not in managed_versions:
+                    raise ValueError(f"Version directory is not owned by a plan version: {vd}")
                 m = _VERSION_DIR_RE.match(vd.name)
                 if not m:
                     continue
@@ -310,17 +361,15 @@ def align_database(
                     report["collisions"].append({"type": "version_dst_exists", "old": rel_old, "new": rel_new})
                 report["planned_version_renames"].append({"old": rel_old, "new": rel_new})
 
-        pv_cols = {r[1] for r in conn.execute("PRAGMA table_info(plan_versions)")}
-        has_artifact_refs = "artifact_refs_json" in pv_cols
-        existing_uuid_top_map = _build_existing_uuid_top_map(produced_root, known_file_ids)
-        plan_primary_fid: dict[str, str] = {}
-        for prow in conn.execute(
-            """SELECT pf.plan_id, pf.file_name FROM generation_plan_files pf
-               ORDER BY pf.plan_id, pf.position"""
-        ):
-            if prow["plan_id"] not in plan_primary_fid and prow["file_name"] in file_id_map:
-                plan_primary_fid[prow["plan_id"]] = file_id_map[prow["file_name"]]
-
+        pairs = [(project_root / entry["old"], project_root / entry["new"])
+                 for entry in report["planned_version_renames"] + report["planned_top_moves"]]
+        if not report["collisions"]:
+            moves.preflight(pairs)
+        plan_updates, version_updates = [], []
+        if migrate_folders or rename_version_dirs:
+            plan_updates, version_updates = _plan_reference_updates(
+                conn, project_root, moves.expected, pairs, file_id_map, rename_version_dirs, report["collisions"]
+            )
         if dry_run:
             report["ok"] = (len(report["unmapped_top_dirs"]) == 0 and len(report["collisions"]) == 0)
             return report
@@ -330,147 +379,71 @@ def align_database(
                 f"Migration aborted by preflight guard: unmapped={report['unmapped_top_dirs']}, collisions={report['collisions']}"
             )
 
-    if backup:
-        backup_path = db_path.with_suffix(db_path.suffix + ".before_file_id")
-        shutil.copy2(db_path, backup_path)
-        report["backup_path"] = str(backup_path)
+        if backup:
+            report["backup_path"] = moves.backup(db_path, db_path.with_suffix(db_path.suffix + ".before_file_id"))
 
-    moved_pairs: list[tuple[Path, Path]] = []
-    try:
-        # 1. Perform filesystem moves (top-level <file_id>/ first, then deepest-first Version_NN -> NN).
-        if migrate_folders:
-            for move in report["planned_top_moves"]:
-                src = project_root / move["old"]
-                dst = project_root / move["new"]
-                if src.exists():
-                    dst.parent.mkdir(parents=True, exist_ok=True)
-                    src.rename(dst)
-                    moved_pairs.append((src, dst))
+        # Rename versions before moving their containing plan, reversing that order on failure.
+        for src, dst in pairs:
+            moves.move(src, dst)
+        report["renamed_version_dirs"] = len(report["planned_version_renames"])
 
-        renamed_version_count = 0
-        if rename_version_dirs:
-            for vd in _find_version_dirs_deepest_first(produced_root):
-                m = _VERSION_DIR_RE.match(vd.name)
-                if not m:
-                    continue
-                dst = vd.with_name(f"{int(m.group(1)):02d}")
-                if dst.exists():
-                    raise RuntimeError(f"Version rename collision: {vd} -> {dst}")
-                vd.rename(dst)
-                moved_pairs.append((vd, dst))
-                renamed_version_count += 1
-        report["renamed_version_dirs"] = renamed_version_count
+        if "file_id" not in col_names:
+            conn.execute("ALTER TABLE project_files ADD COLUMN file_id TEXT")
+        for fname, fid in file_id_map.items():
+            conn.execute("UPDATE project_files SET file_id = ? WHERE file_name = ? AND (file_id IS NULL OR trim(file_id) = '')", (fid, fname))
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_project_files_file_id ON project_files(file_id)")
 
-        # 2. Apply DB updates inside a single transaction.
-        with closing(sqlite3.connect(db_path)) as conn:
-            conn.row_factory = sqlite3.Row
-            conn.execute("PRAGMA foreign_keys=ON")
-            conn.execute("BEGIN IMMEDIATE")
-            if "file_id" not in col_names:
-                conn.execute("ALTER TABLE project_files ADD COLUMN file_id TEXT")
-            for fname, fid in file_id_map.items():
-                conn.execute("UPDATE project_files SET file_id = ? WHERE file_name = ? AND (file_id IS NULL OR trim(file_id) = '')", (fid, fname))
-            conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_project_files_file_id ON project_files(file_id)")
+        for directory, pid in plan_updates:
+            conn.execute("UPDATE generation_plans SET artifact_dir = ? WHERE plan_id = ?", (directory, pid))
+        for pid, number, updates in version_updates:
+            sets = ", ".join(f"{k}=?" for k in updates)
+            conn.execute(
+                f"UPDATE plan_versions SET {sets} WHERE plan_id=? AND version_no=?",
+                (*updates.values(), pid, number),
+            )
 
-            if migrate_folders or rename_version_dirs:
-                for row in conn.execute("SELECT plan_id, artifact_dir FROM generation_plans WHERE artifact_dir IS NOT NULL AND trim(artifact_dir) != ''").fetchall():
-                    new_dir = _rewrite_ref_string(row["artifact_dir"], prefix_map, rename_versions=rename_version_dirs)
-                    if new_dir != row["artifact_dir"]:
-                        conn.execute("UPDATE generation_plans SET artifact_dir = ? WHERE plan_id = ?", (new_dir, row["plan_id"]))
+        integrity = [r[0] for r in conn.execute("PRAGMA integrity_check").fetchall()]
+        fk_issues = [tuple(r) for r in conn.execute("PRAGMA foreign_key_check").fetchall()]
+        if integrity != ["ok"]:
+            raise RuntimeError(f"PRAGMA integrity_check failed: {integrity}")
+        if fk_issues:
+            raise RuntimeError(f"PRAGMA foreign_key_check failed: {fk_issues}")
 
-                pv_ref_cols = [c for c in ("input_refs_json", "output_refs_json", "artifact_refs_json") if c in pv_cols]
-                pv_select = ", ".join(["plan_id", "version_no", "artifact_dir", *pv_ref_cols])
-                for ver in conn.execute(f"SELECT {pv_select} FROM plan_versions").fetchall():
-                    updates = {}
-                    plan_fid = plan_primary_fid.get(ver["plan_id"], "")
-                    if ver["artifact_dir"] and ver["artifact_dir"].strip():
-                        new_vdir = _resolve_stale_ref(
-                            ver["artifact_dir"],
-                            prefix_map,
-                            rename_versions=rename_version_dirs,
-                            project_root=project_root,
-                            uuid_top_map=existing_uuid_top_map,
-                            plan_file_id=plan_fid,
-                        )
-                        if new_vdir != ver["artifact_dir"]:
-                            updates["artifact_dir"] = new_vdir
-                    for col in pv_ref_cols:
-                        raw = ver[col]
-                        if not raw:
-                            continue
-                        items = json.loads(raw)
-                        if isinstance(items, list):
-                            new_items = [
-                                _resolve_stale_ref(
-                                    x,
-                                    prefix_map,
-                                    rename_versions=rename_version_dirs,
-                                    project_root=project_root,
-                                    uuid_top_map=existing_uuid_top_map,
-                                    plan_file_id=plan_fid,
-                                )
-                                if isinstance(x, str)
-                                else x
-                                for x in items
-                            ]
-                            if new_items != items:
-                                updates[col] = json.dumps(new_items, ensure_ascii=False)
-                    if updates:
-                        sets = ", ".join(f"{k}=?" for k in updates)
-                        conn.execute(
-                            f"UPDATE plan_versions SET {sets} WHERE plan_id=? AND version_no=?",
-                            (*updates.values(), ver["plan_id"], ver["version_no"]),
-                        )
+        post_missing = _audit_refs(conn, project_root)
 
-            integrity = [r[0] for r in conn.execute("PRAGMA integrity_check").fetchall()]
-            fk_issues = [tuple(r) for r in conn.execute("PRAGMA foreign_key_check").fetchall()]
-            if integrity != ["ok"]:
-                raise RuntimeError(f"PRAGMA integrity_check failed: {integrity}")
-            if fk_issues:
-                raise RuntimeError(f"PRAGMA foreign_key_check failed: {fk_issues}")
+        post_files, post_bytes = _tree_stats(produced_root)
+        remaining_flat = []
+        if migrate_folders and produced_root.exists():
+            for child in sorted(produced_root.iterdir()):
+                if not (child.is_dir() and child.name.lower() in known_file_ids and FILE_ID.fullmatch(child.name)):
+                    remaining_flat.append(child.name)
+        remaining_version_dirs = [str(d.relative_to(project_root).as_posix()) for d in _find_version_dirs_deepest_first(produced_root)] if rename_version_dirs else []
 
-            post_missing = _audit_refs(conn, project_root)
-            conn.commit()
-    except Exception:
-        # Best-effort rollback of filesystem moves in reverse order.
-        for src, dst in reversed(moved_pairs):
-            if dst.exists() and not src.exists():
-                dst.rename(src)
-        raise
+        pre_missing_keys = {(m["table"], m["id"], m["col"]) for m in report["pre_missing_refs"]}
+        newly_broken = [m for m in post_missing if (m["table"], m["id"], m["col"]) not in pre_missing_keys]
 
-    post_files, post_bytes = _tree_stats(produced_root)
-    remaining_flat = []
-    if migrate_folders and produced_root.exists():
-        for child in sorted(produced_root.iterdir()):
-            if not (child.is_dir() and child.name.lower() in known_file_ids and _UUID_RE.match(child.name)):
-                remaining_flat.append(child.name)
-    remaining_version_dirs = [str(d.relative_to(project_root).as_posix()) for d in _find_version_dirs_deepest_first(produced_root)] if rename_version_dirs else []
-
-    pre_missing_keys = {(m["table"], m["id"], m["col"]) for m in report["pre_missing_refs"]}
-    newly_broken = [m for m in post_missing if (m["table"], m["id"], m["col"]) not in pre_missing_keys]
-
-    report.update({
-        "integrity_check": integrity,
-        "foreign_key_check": fk_issues,
-        "post_produced_files": post_files,
-        "post_produced_bytes": post_bytes,
-        "file_count_parity": pre_files == post_files,
-        "byte_parity": pre_bytes == post_bytes,
-        "remaining_flat_dirs": remaining_flat,
-        "remaining_version_dirs": remaining_version_dirs,
-        "post_missing_refs_count": len(post_missing),
-        "newly_broken_refs": newly_broken,
-    })
-    if not (
-        report["file_count_parity"]
-        and report["byte_parity"]
-        and not remaining_flat
-        and not remaining_version_dirs
-        and not newly_broken
-    ):
-        raise RuntimeError(f"Post-migration strict audit failed: {json.dumps(report, ensure_ascii=False)}")
-    report["ok"] = True
-    return report
+        report.update({
+            "integrity_check": integrity,
+            "foreign_key_check": fk_issues,
+            "post_produced_files": post_files,
+            "post_produced_bytes": post_bytes,
+            "file_count_parity": pre_files == post_files,
+            "byte_parity": pre_bytes == post_bytes,
+            "remaining_flat_dirs": remaining_flat,
+            "remaining_version_dirs": remaining_version_dirs,
+            "post_missing_refs_count": len(post_missing),
+            "newly_broken_refs": newly_broken,
+        })
+        if not (
+            report["file_count_parity"]
+            and report["byte_parity"]
+            and not remaining_flat
+            and not remaining_version_dirs
+            and not newly_broken
+        ):
+            raise RuntimeError(f"Post-migration strict audit failed: {json.dumps(report, ensure_ascii=False)}")
+        report["ok"] = True
+        return report
 
 
 def main(argv=None):
@@ -487,6 +460,10 @@ def main(argv=None):
         if "=" not in entry:
             parser.error(f"--extra-owner must be folder=file_name: {entry}")
         folder_name, fname = entry.split("=", 1)
+        if not folder_name.strip() or not fname.strip() or folder_name.strip().casefold() in {
+            name.casefold() for name in extra_owners
+        }:
+            parser.error("Empty or duplicate --extra-owner")
         extra_owners[folder_name.strip()] = fname.strip()
     print(json.dumps(
         align_database(

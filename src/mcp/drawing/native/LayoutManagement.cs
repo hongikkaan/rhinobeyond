@@ -9,7 +9,7 @@ using Rhino.Display;
 using Rhino.DocObjects;
 using Rhino.Geometry;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     /// <summary>
     /// Native CRUD handlers for Rhino Page Views (Layouts) and Detail Viewports.

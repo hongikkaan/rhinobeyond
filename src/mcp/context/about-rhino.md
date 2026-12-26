@@ -22,8 +22,8 @@ BlockEditNew에서는 block 안의 중첩 group을 저장할 수 없다. Rhino 8
 - 편집할 때 대상이 **instance**, **공유 definition의 구성원**, 또는 **중첩된 구성원** 중 무엇인지 구분한다.
 - Instance의 ID, definition 내부 객체의 ID, 편집기가 작업 대상으로 노출하는 ID는 서로 다른 맥락의 식별자다. 편집 진입·완료, 저장, 멤버 교체나 재구성 뒤에는 현재 맥락에서 대상과 ID를 다시 확인한다. ID가 매번 바뀐다는 뜻은 아니다.
 - Definition 내부 경로와 누적 변환은 대상의 구성과 배치 위치를 파악하는 데 쓰인다. 경로가 맞더라도 편집기가 그 객체를 현재 편집 대상으로 소유하는지, 변경할 수 있는지는 별도로 확인한다.
-- Almond의 중첩 block 영향 조회는 읽기 전용이다. 결과가 잘리거나 불완전하면 다른 배치에 영향이 없다고 판단하지 않는다.
-- `BlockEditNew`의 편집 맥락과 ID 노출 방식은 Almond와 해당 편집기 버전의 지원 범위에 따라 확인한다. 표준 Rhino BlockEdit의 동작을 그대로 가정하지 않는다.
+- RhinoBeyond의 중첩 block 영향 조회는 읽기 전용이다. 결과가 잘리거나 불완전하면 다른 배치에 영향이 없다고 판단하지 않는다.
+- `BlockEditNew`의 편집 맥락과 ID 노출 방식은 RhinoBeyond와 해당 편집기 버전의 지원 범위에 따라 확인한다. 표준 Rhino BlockEdit의 동작을 그대로 가정하지 않는다.
 
 ## 작업에 활용하기
 
@@ -34,4 +34,4 @@ BlockEditNew에서는 block 안의 중첩 group을 저장할 수 없다. Rhino 8
 ## 참고
 
 - Rhino 8: [Group](https://docs.mcneel.com/rhino/8/help/en-us/commands/group.htm), [Block](https://docs.mcneel.com/rhino/8/help/en-us/commands/block.htm), [객체의 group 목록](https://developer.rhino3d.com/api/rhinocommon/rhino.docobjects.objectattributes/getgrouplist)
-- Almond 편집 맥락은 현재 `inspect_01-analyze_nested_blocks`와 관련 편집 도구의 설명을 따른다.
+- RhinoBeyond 편집 맥락은 현재 `inspect_01-analyze_nested_blocks`와 관련 편집 도구의 설명을 따른다.

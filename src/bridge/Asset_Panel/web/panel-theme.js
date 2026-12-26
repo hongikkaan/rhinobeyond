@@ -12,7 +12,7 @@
   const mix = (a, b, weight) => '#' + rgb(a).map((n, i) => Math.round(n * (1 - weight) + rgb(b)[i] * weight).toString(16).padStart(2, '0')).join('');
   const light = {paper:'#f0f0f0', ink:'#202020', control:'#e5e5e5', field:'#ffffff', line:'#b5b5b5', hover:'#d7e7f7'};
   const dark = {paper:'#333333', ink:'#eeeeee', control:'#414141', field:'#272727', line:'#656565', hover:'#4e5964'};
-  window.almondThemeReceive = input => {
+  window.rhinoBeyondThemeReceive = input => {
     const value = input && typeof input === 'object' ? input : {};
     const valid = v => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
     const base = valid(value.paper) ? (luminance(value.paper) < .3 ? dark : light) : light;
@@ -39,7 +39,7 @@
   let palette;
   try { palette = JSON.parse(params.get('palette') || 'null'); } catch { /* Use system fallback outside Rhino. */ }
   const system = matchMedia('(prefers-color-scheme: dark)');
-  const fallback = () => window.almondThemeReceive(params.get('theme') === 'dark' ? dark : params.get('theme') === 'light' ? light : system.matches ? dark : light);
-  if (palette) window.almondThemeReceive(palette); else fallback();
+  const fallback = () => window.rhinoBeyondThemeReceive(params.get('theme') === 'dark' ? dark : params.get('theme') === 'light' ? light : system.matches ? dark : light);
+  if (palette) window.rhinoBeyondThemeReceive(palette); else fallback();
   if (!palette && !params.has('theme')) system.addEventListener('change', fallback);
 })();

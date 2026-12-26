@@ -8,7 +8,7 @@ using Rhino.Display;
 using Rhino.DocObjects;
 using Rhino.Geometry;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     /// <summary>
     /// Fixed observations dispatched on Rhino's UI thread through the existing bridge.

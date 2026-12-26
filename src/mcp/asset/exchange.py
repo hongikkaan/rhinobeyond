@@ -10,7 +10,7 @@ on a Blender 5.1 -> GLB -> Rhino 8 round trip (see docs/cross-app-blender.md):
 * materials are duplicated one-per-mesh instead of shared.
 
 So the file carries geometry, and an *asset contract* travelling beside it
-carries meaning. Because the contract names an Almond ``material_id``, the
+carries meaning. Because the contract names a RhinoBeyond ``material_id``, the
 receiving application can restore metadata, correct the colours from the
 canonical library, and collapse duplicate materials. This module builds and
 reads those contracts; the Rhino-side execution lives in exchange_runtime.py.
@@ -23,12 +23,14 @@ import re
 from pathlib import Path
 from typing import Any
 
-from almond_mcp.asset.files import file_sha256
+from rhinobeyond.asset import legacy_format
+from rhinobeyond.asset.files import file_sha256
 
 
 CONTRACT_VERSION = 1
-CONTRACT_SUFFIX = ".almond.json"
-MATERIAL_PREFIX = "ALMOND::"
+CONTRACT_SUFFIX = ".rhinobeyond.json"
+MATERIAL_PREFIX = "RHINOBEYOND::"
+READ_PREFIXES = (MATERIAL_PREFIX, legacy_format.MATERIAL_PREFIX)
 
 _ID_RE = re.compile(r"[A-Za-z0-9._-]{1,80}")
 
@@ -39,10 +41,11 @@ def material_name(material_id: str) -> str:
 
 
 def material_id_from_name(name: str) -> str:
-    """Inverse of material_name; '' when the name is not an Almond material."""
-    if not name or not name.startswith(MATERIAL_PREFIX):
-        return ""
-    return name[len(MATERIAL_PREFIX):]
+    """Inverse of material_name; '' when the name is not a RhinoBeyond material."""
+    for prefix in READ_PREFIXES:
+        if name and name.startswith(prefix):
+            return name[len(prefix):]
+    return ""
 
 
 def srgb_to_linear(value: float) -> float:
@@ -115,7 +118,7 @@ def load_contract(path: str | Path) -> dict[str, Any]:
     if int(contract.get("schema_version", 0)) > CONTRACT_VERSION:
         raise ValueError(
             f"Contract schema {contract['schema_version']} is newer than this "
-            f"almond-mcp understands (max {CONTRACT_VERSION}); upgrade almond-mcp."
+            f"rhinobeyond understands (max {CONTRACT_VERSION}); upgrade rhinobeyond."
         )
     glb = contract_path.parent / contract["file"]
     if not glb.is_file():
@@ -125,7 +128,7 @@ def load_contract(path: str | Path) -> dict[str, Any]:
         if actual != contract["model_sha256"].upper():
             raise ValueError("Model checksum does not match the asset contract")
     if contract.get("passport"):
-        from almond_mcp.asset.asset_passport import AssetPassport
+        from rhinobeyond.asset.asset_passport import AssetPassport
         passport = AssetPassport.model_validate(contract["passport"]).model_dump()
         if passport["asset_id"] != contract["asset_id"] or passport["dimensions_mm"] != contract["dimensions_mm"]:
             raise ValueError("Passport does not match contract identity/dimensions")
@@ -137,6 +140,9 @@ def load_contract(path: str | Path) -> dict[str, Any]:
 def contract_paths(output_dir: str | Path, asset_id: str) -> tuple[Path, Path]:
     """(glb_path, contract_path) for an asset written into output_dir."""
     directory = Path(output_dir)
+    if not _ID_RE.fullmatch(asset_id):
+        raise ValueError("Invalid exchange asset ID")
+    legacy_format.check_output(directory, asset_id)
     directory.mkdir(parents=True, exist_ok=True)
     return directory / f"{asset_id}.glb", directory / f"{asset_id}{CONTRACT_SUFFIX}"
 
@@ -166,12 +172,14 @@ def dimension_report(contract: dict[str, Any], measured_mm: dict[str, float],
 def blender_export_script(asset_id: str, name: str, output_dir: str,
                           selection_only: bool = True) -> str:
     """Python for Blender (run it through blender-mcp's execute_code) that
-    exports the selection as an Almond contract + GLB.
+    exports the selection as a RhinoBeyond contract + GLB.
 
     Note the ``to_mesh()`` measurement: Blender reports inflated bounding
     boxes for curve objects (observed +1 m per axis), so evaluated mesh data
     is the only trustworthy source of dimensions.
     """
+    if not _ID_RE.fullmatch(asset_id):
+        raise ValueError("Invalid exchange asset ID")
     out = json.dumps(str(output_dir))
     return f'''
 import bpy, json, math, mathutils
@@ -207,10 +215,14 @@ groups = {{}}
 for o in objs:
     for slot in o.material_slots:
         m = slot.material
-        if m and m.name.startswith("ALMOND::"):
-            groups.setdefault(m.name[len("ALMOND::"):], []).append(o.name)
+        for prefix in {READ_PREFIXES!r}:
+            if m and m.name.startswith(prefix):
+                groups.setdefault(m.name[len(prefix):], []).append(o.name)
+                break
 materials = [{{"material_id": k, "objects": sorted(set(v))}} for k, v in sorted(groups.items())]
 
+if (OUT / (ASSET_ID + "{legacy_format.CONTRACT_SUFFIX}")).exists():
+    raise ValueError("Choose an output outside the original asset pack.")
 glb = OUT / (ASSET_ID + ".glb")
 for o in bpy.context.scene.objects:
     o.select_set(o in objs)
@@ -232,14 +244,14 @@ contract = {{
 }}
 path = OUT / (ASSET_ID + "{CONTRACT_SUFFIX}")
 path.write_text(json.dumps(contract, indent=2), encoding="utf-8")
-print("ALMOND_CONTRACT " + str(path))
+print("RHINOBEYOND_CONTRACT " + str(path))
 print("dimensions_mm " + json.dumps(contract["dimensions_mm"]))
 '''
 
 
 def blender_material_script(materials: list[dict[str, Any]],
                             assignments: list[dict[str, Any]]) -> str:
-    """Python for Blender that creates Almond materials (sRGB converted to
+    """Python for Blender that creates RhinoBeyond materials (sRGB converted to
     linear so colours match the library) and assigns them to named objects."""
     lib = {}
     for material in materials:
@@ -258,8 +270,8 @@ import bpy
 LIB = {json.dumps(lib)}
 ASSIGN = {json.dumps(assignments)}
 
-def almond_material(mid):
-    name = "ALMOND::" + mid
+def rhinobeyond_material(mid):
+    name = "RHINOBEYOND::" + mid
     mat = bpy.data.materials.get(name) or bpy.data.materials.new(name=name)
     spec = LIB[mid]
     mat.use_nodes = True
@@ -281,7 +293,7 @@ def almond_material(mid):
 
 applied = 0
 for entry in ASSIGN:
-    mat = almond_material(entry["material_id"])
+    mat = rhinobeyond_material(entry["material_id"])
     spec = LIB[entry["material_id"]]
     for obj_name in entry["objects"]:
         obj = bpy.data.objects.get(obj_name)
@@ -295,5 +307,5 @@ for entry in ASSIGN:
         obj["base_color"] = spec["srgb"]
         obj["source_app"] = "blender"
         applied += 1
-print("ALMOND_MATERIALS applied to " + str(applied) + " object(s)")
+print("RHINOBEYOND_MATERIALS applied to " + str(applied) + " object(s)")
 '''

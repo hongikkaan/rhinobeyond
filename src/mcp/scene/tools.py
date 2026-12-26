@@ -4,15 +4,15 @@ from typing import Literal
 
 from pydantic import StrictBool, StrictInt
 
-from almond_mcp.managed_paths import bound_model_path
-from almond_mcp.query_output import compact_ack, query_output, select_fields, select_records, validate_field_groups
-from almond_mcp.scene.document import capabilities, observe_objects, observe_scene_groups, send_component_request
-from almond_mcp.scene.holons import MEANING_OMITTED, MEMBERSHIP_MISMATCH
-from almond_mcp.scene.output import GROUPS, holon_output, project_holon
-from almond_mcp.store_common import ComponentReconciliationError
-from almond_mcp.standalone import needs_document
-from almond_mcp.tool_declarations import public_tool
-from almond_mcp.tool_response import error_payload
+from rhinobeyond.managed_paths import bound_model_path
+from rhinobeyond.query_output import compact_ack, query_output, select_fields, select_records, validate_field_groups
+from rhinobeyond.scene.document import capabilities, observe_objects, observe_scene_groups, send_component_request
+from rhinobeyond.scene.holons import MEANING_OMITTED, MEMBERSHIP_MISMATCH
+from rhinobeyond.scene.output import GROUPS, holon_output, project_holon
+from rhinobeyond.store_common import ComponentReconciliationError
+from rhinobeyond.standalone import needs_document
+from rhinobeyond.tool_declarations import public_tool
+from rhinobeyond.tool_response import error_payload
 
 
 MAX_FOCUS_BYTES = 256 * 1024

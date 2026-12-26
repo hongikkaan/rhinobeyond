@@ -6,15 +6,15 @@ from uuid import UUID
 import pytest
 from fastmcp import FastMCP
 
-from almond_mcp.output_contracts import public_tool_contract
-from almond_mcp.model import tools as modeling_tools
-from almond_mcp.research import tools as guidance_tools
-from almond_mcp.research.library import ConstructionLibrary
+from rhinobeyond.output_contracts import public_tool_contract
+from rhinobeyond.model import tools as modeling_tools
+from rhinobeyond.research import tools as guidance_tools
+from rhinobeyond.research.library import ConstructionLibrary
 
 
 GUID = str(UUID(int=1))
 MATERIAL = {
-    "material_id": "oak", "name": "Almond Oak", "category": "wood",
+    "material_id": "oak", "name": "RhinoBeyond Oak", "category": "wood",
     "ue_material_slot": "Oak", "base_color": [120, 90, 60],
     "metallic": 0, "roughness": 0.6, "opacity": 1,
 }

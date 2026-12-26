@@ -113,7 +113,7 @@ def restore_asset(root: Path, files: tuple[AssetFile, ...], bundle: Traversable,
                 if not isinstance(source_hash, str) or source_hash.upper() != target.sha256:
                     raise ValueError(f"manifest SHA-256 differs from the bundle: {source}")
                 target.path.parent.mkdir(parents=True, exist_ok=True)
-                work = Path(mkdtemp(prefix=".almond-repair-", dir=target.path.parent))
+                work = Path(mkdtemp(prefix=".rhinobeyond-repair-", dir=target.path.parent))
                 staging.append(work)
                 pending = work / "pending"
                 _stage(source, pending, target)

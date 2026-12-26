@@ -72,7 +72,7 @@ UserDictionary는 기존 SharedUserDictionary만 읽으며, 사전을 생성하�
 
 ### Rhino 요소별 메타데이터와 조회 범위
 
-| 요소 | 3DM 저장 대상 | Almond의 조회·필터 | 대상 지정·선택 |
+| 요소 | 3DM 저장 대상 | RhinoBeyond의 조회·필터 | 대상 지정·선택 |
 | --- | --- | --- | --- |
 | Layout | 페이지와 Detail의 문서 설정 | `inspect_03-get_document_context` tool의 `layouts`로 이름과 메인 뷰포트 GUID를 확인. Layout 자체의 사용자 메타데이터 조회·필터는 미지원. | `capture_04-defined_view` tool에 `target_kind="layout"`과 이름 또는 GUID를 지정. 용지 객체는 모델 객체 선택 범위 밖. |
 | Named View | Named View 테이블의 이름·저장된 카메라 | 같은 도구의 `named_views`로 이름과 Named View GUID를 확인. Named View 자체의 사용자 메타데이터 조회·필터는 미지원. | `capture_04-defined_view` tool에 `target_kind="named_view"`와 이름 또는 GUID를 지정. 모델 객체 선택과 별개로 처리. |

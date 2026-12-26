@@ -9,14 +9,14 @@ import pytest
 from fastmcp import FastMCP
 from PIL import Image
 
-from almond_mcp.scene import tools as scene_tools
-from almond_mcp.capture import tools as capture_tools
-from almond_mcp.inspect import tools as inspect_tools
-from almond_mcp.drawing import tools as drawing_tools
-from almond_mcp.intersect import tools as intersect_tools
-from almond_mcp.model import tools as material_tools
-from almond_mcp.model.library import MaterialLibrary
-from almond_mcp.retrieval_store import AlmondStore
+from rhinobeyond.scene import tools as scene_tools
+from rhinobeyond.capture import tools as capture_tools
+from rhinobeyond.inspect import tools as inspect_tools
+from rhinobeyond.drawing import tools as drawing_tools
+from rhinobeyond.intersect import tools as intersect_tools
+from rhinobeyond.model import tools as material_tools
+from rhinobeyond.model.library import MaterialLibrary
+from rhinobeyond.retrieval_store import RhinoBeyondStore
 
 
 FIRST, SECOND = (str(UUID(int=n)) for n in (1, 2))
@@ -30,7 +30,7 @@ def with_bridge(register, bridge):
 
 def test_stale_intersection_count(tmp_path, monkeypatch, call_tool):
     bound_model = str(tmp_path / "Atrium.3dm")
-    monkeypatch.setenv("ALMOND_MODEL_PATH", bound_model)
+    monkeypatch.setenv("RHINOBEYOND_MODEL_PATH", bound_model)
     requested_cursors = []
 
     def bridge(raw):
@@ -54,7 +54,7 @@ def test_stale_intersection_count(tmp_path, monkeypatch, call_tool):
 
 @pytest.mark.parametrize("positive_first", [False, True])
 def test_partial_intersection_count(tmp_path, monkeypatch, call_tool, positive_first):
-    monkeypatch.setenv("ALMOND_MODEL_PATH", str(tmp_path / "Atrium.3dm"))
+    monkeypatch.setenv("RHINOBEYOND_MODEL_PATH", str(tmp_path / "Atrium.3dm"))
     statuses = ["unknown", "positive_volume"]
     if positive_first:
         statuses.reverse()
@@ -82,7 +82,7 @@ def test_partial_intersection_count(tmp_path, monkeypatch, call_tool, positive_f
 
 @pytest.mark.parametrize("status", ["unknown", "unrecognized"])
 def test_unassessed_and_invalid_are_distinct(tmp_path, monkeypatch, call_tool, status):
-    monkeypatch.setenv("ALMOND_MODEL_PATH", str(tmp_path / "Atrium.3dm"))
+    monkeypatch.setenv("RHINOBEYOND_MODEL_PATH", str(tmp_path / "Atrium.3dm"))
 
     def bridge(raw):
         if json.loads(raw)["type"] == "get_rhino_context":
@@ -110,7 +110,7 @@ def test_invalid_scope(call_tool):
 
 
 def test_duplicate_and_overlap_counts(tmp_path, monkeypatch, call_tool):
-    monkeypatch.setenv("ALMOND_MODEL_PATH", str(tmp_path / "Rails.3dm"))
+    monkeypatch.setenv("RHINOBEYOND_MODEL_PATH", str(tmp_path / "Rails.3dm"))
     statuses = ["identical_geometry"] * 4 + ["unknown", "positive_volume", "zero_volume"]
 
     def bridge(raw):
@@ -131,7 +131,7 @@ def test_duplicate_and_overlap_counts(tmp_path, monkeypatch, call_tool):
 
 
 def test_object_geometry_and_dictionary(tmp_path, monkeypatch, call_tool):
-    monkeypatch.setenv("ALMOND_MODEL_PATH", str(tmp_path / "Atrium.3dm"))
+    monkeypatch.setenv("RHINOBEYOND_MODEL_PATH", str(tmp_path / "Atrium.3dm"))
     fields = ["geometry_valid", "solid", "manifold", "volume", "user_dictionary"]
     attributes = {"values": {"source_id": "author metadata"}, "total_keys": 1, "truncated": False}
     observed = {"id": FIRST, "geometry_valid": True, "solid": True, "manifold": True, "volume": 4000,
@@ -151,7 +151,7 @@ def test_object_geometry_and_dictionary(tmp_path, monkeypatch, call_tool):
 
 
 def test_filtered_hierarchy_membership(tmp_path, monkeypatch, call_tool):
-    monkeypatch.setenv("ALMOND_MODEL_PATH", str(tmp_path / "Atrium.3dm"))
+    monkeypatch.setenv("RHINOBEYOND_MODEL_PATH", str(tmp_path / "Atrium.3dm"))
     group = {"id": FIRST, "number": 1, "depth": 1, "parent_number": None, "entity_kind": "group",
              "children_state": "expanded", "member_count": 3, "observed_member_count": 3,
              "matched_member_count": 1, "membership_complete": True, "all_members_in_scope": False}
@@ -178,8 +178,8 @@ def test_filtered_hierarchy_membership(tmp_path, monkeypatch, call_tool):
 @pytest.mark.parametrize("operation", ["upsert", "unregister"])
 def test_lost_holon_reply(tmp_path, monkeypatch, call_tool, operation):
     model = tmp_path / "Atrium.3dm"
-    monkeypatch.setenv("ALMOND_MODEL_PATH", str(model))
-    store = AlmondStore(tmp_path / "project.sqlite3")
+    monkeypatch.setenv("RHINOBEYOND_MODEL_PATH", str(model))
+    store = RhinoBeyondStore(tmp_path / "project.sqlite3")
     server = FastMCP("Holon registration workflow")
     dispatched = []
 
@@ -218,8 +218,8 @@ def test_lost_holon_reply(tmp_path, monkeypatch, call_tool, operation):
 
 
 def test_holon_sync_requests_missing_parent(tmp_path, monkeypatch, call_tool):
-    monkeypatch.setenv("ALMOND_MODEL_PATH", str(tmp_path / "Atrium.3dm"))
-    store = AlmondStore(tmp_path / "project.sqlite3")
+    monkeypatch.setenv("RHINOBEYOND_MODEL_PATH", str(tmp_path / "Atrium.3dm"))
+    store = RhinoBeyondStore(tmp_path / "project.sqlite3")
     scene_id = store.create_scene("Entrance")["scene_id"]
     parent_id, child_id = "component_canopy", "component_roof"
 
@@ -247,7 +247,7 @@ def test_holon_sync_requests_missing_parent(tmp_path, monkeypatch, call_tool):
 
 @pytest.mark.parametrize("operation", ["Create", "Update"])
 def test_old_section_bridge_cannot_replace_drawing(tmp_path, monkeypatch, call_tool, operation):
-    monkeypatch.setenv("ALMOND_MODEL_PATH", str(tmp_path / "Courtyard.3dm"))
+    monkeypatch.setenv("RHINOBEYOND_MODEL_PATH", str(tmp_path / "Courtyard.3dm"))
     calls = []
 
     def bridge(raw, **_options):
@@ -265,7 +265,7 @@ def test_old_section_bridge_cannot_replace_drawing(tmp_path, monkeypatch, call_t
 
 def test_lost_section_reply(tmp_path, monkeypatch, call_tool):
     model = str(tmp_path / "Courtyard.3dm")
-    monkeypatch.setenv("ALMOND_MODEL_PATH", model)
+    monkeypatch.setenv("RHINOBEYOND_MODEL_PATH", model)
     received = []
 
     def bridge(raw, **_options):
@@ -291,7 +291,7 @@ def test_lost_section_reply(tmp_path, monkeypatch, call_tool):
     [("success", "completed", "executed"), ("runtime_error", "unconfirmed", "error")],
 )
 def test_section_cut_evidence(tmp_path, monkeypatch, call_tool, native_status, cut_status, expected_status):
-    monkeypatch.setenv("ALMOND_MODEL_PATH", str(tmp_path / "Courtyard.3dm"))
+    monkeypatch.setenv("RHINOBEYOND_MODEL_PATH", str(tmp_path / "Courtyard.3dm"))
     cut = {"clipping_id": FIRST, "status": cut_status, "object_ids": [SECOND]}
     drawing = {"requested": 1, "results": [cut], "status": cut_status}
     if native_status == "success":
@@ -365,7 +365,7 @@ def test_material_list_details(tmp_path, call_tool):
 def test_material_registration_guide(tmp_path, monkeypatch, call_tool):
     project = tmp_path / "Project"
     project.mkdir()
-    monkeypatch.setenv("ALMOND_PROJECT_ROOT", str(project))
+    monkeypatch.setenv("RHINOBEYOND_PROJECT_ROOT", str(project))
     library = tmp_path / "Custom materials"
     manifest = library / "manifest.json"
     oak = {
@@ -413,7 +413,7 @@ def test_material_registration_guide(tmp_path, monkeypatch, call_tool):
 
 
 def test_layout_capture_rejects_detail_labels(tmp_path, monkeypatch, call_tool):
-    monkeypatch.setenv("ALMOND_MODEL_PATH", str(tmp_path / "Atrium.3dm"))
+    monkeypatch.setenv("RHINOBEYOND_MODEL_PATH", str(tmp_path / "Atrium.3dm"))
     attempted = []
     server = with_bridge(capture_tools.register, attempted.append)
     reply, evidence = call_tool(server, "capture_04-defined_view", target_kind="layout", target="A4", labels=True)
@@ -423,9 +423,9 @@ def test_layout_capture_rejects_detail_labels(tmp_path, monkeypatch, call_tool):
 
 @pytest.mark.parametrize("destination", ["available", "blocked"])
 def test_capture_artifact_receipt(tmp_path, monkeypatch, call_tool, destination):
-    monkeypatch.setenv("ALMOND_PROJECT_ROOT", str(tmp_path))
-    monkeypatch.setenv("ALMOND_ARTIFACT_DIR", "design")
-    monkeypatch.setenv("ALMOND_MODEL_PATH", str(tmp_path / "Atrium.3dm"))
+    monkeypatch.setenv("RHINOBEYOND_PROJECT_ROOT", str(tmp_path))
+    monkeypatch.setenv("RHINOBEYOND_ARTIFACT_DIR", "design")
+    monkeypatch.setenv("RHINOBEYOND_MODEL_PATH", str(tmp_path / "Atrium.3dm"))
     artifacts = tmp_path / "design"
     artifacts.mkdir()
     capture_directory = artifacts / "captures"
@@ -453,7 +453,7 @@ def test_capture_artifact_receipt(tmp_path, monkeypatch, call_tool, destination)
         assert capture_directory.read_bytes() == b"Keep existing data"
         return
 
-    # Default: saves to temp even when ALMOND_ARTIFACT_DIR is set, and omits ImageContent unless requested.
+    # Default: saves to temp even when RHINOBEYOND_ARTIFACT_DIR is set, and omits ImageContent unless requested.
     result, _ = call_tool(server, "capture_03-current_view")
     assert not result.is_error
     assert result.content == []

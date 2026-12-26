@@ -6,7 +6,7 @@ import sqlite3
 from typing import Any
 import uuid
 
-from almond_mcp.store_common import _json, _utc_now
+from rhinobeyond.store_common import _json, _utc_now
 
 
 UNTITLED_SCENE = "Untitled scene"

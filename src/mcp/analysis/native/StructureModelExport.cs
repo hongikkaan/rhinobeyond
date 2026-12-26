@@ -6,17 +6,16 @@ using Newtonsoft.Json.Linq;
 using Rhino;
 using Rhino.Geometry;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     /// <summary>
-    /// "structure_model": the conditioned line model as plain JSON (meters), for Almond's
+    /// "structure_model": the conditioned line model as plain JSON (meters), for RhinoBeyond's
     /// native solver in the MCP server. Uses the same ModelConditioner and the same
     /// straightening of curved axes as the Karamba path, so both engines analyse
     /// identical geometry. No Karamba dependency.
     /// </summary>
     public static class StructureModelExport
     {
-        private static readonly string[] ReleaseKeys = { "release", "Almond.Release" };
         private readonly record struct SourceInfo(string Release, string Name, string Layer, double[] CurveStart, double[] CurveEnd);
 
         public static string Handle(JObject jobj) => Handle(RhinoDoc.ActiveDoc, jobj);
@@ -163,8 +162,7 @@ namespace RhinoAlmondBridge
             }
 
             var attributes = source.Attributes;
-            string release = ReleaseKeys.Select(key => attributes.GetUserString(key))
-                .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value))?.Trim();
+            string release = ModelKeyReader.Release(attributes.GetUserString);
             var curve = source.Geometry as Curve;
             var start = curve == null ? null : toMeters(curve.PointAtStart);
             var end = curve == null ? null : toMeters(curve.PointAtEnd);

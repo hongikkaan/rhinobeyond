@@ -14,10 +14,10 @@ from fastmcp import Client, FastMCP
 from PIL import Image
 import pytest
 
-from almond_mcp.capture import tools as capture_tools
-from almond_mcp.drawing import tools as drawing_tools
-from almond_mcp.retrieval_store import AlmondStore
-from almond_mcp.scene import tools as scene_tools
+from rhinobeyond.capture import tools as capture_tools
+from rhinobeyond.drawing import tools as drawing_tools
+from rhinobeyond.retrieval_store import RhinoBeyondStore
+from rhinobeyond.scene import tools as scene_tools
 
 
 def _png_bytes(width: int = 32, height: int = 32) -> bytes:
@@ -27,9 +27,9 @@ def _png_bytes(width: int = 32, height: int = 32) -> bytes:
 
 
 def test_drawing_07_export_layouts_pdf_validates_paths_and_returns_metadata(tmp_path, monkeypatch, call_tool):
-    monkeypatch.setenv("ALMOND_PROJECT_ROOT", str(tmp_path))
+    monkeypatch.setenv("RHINOBEYOND_PROJECT_ROOT", str(tmp_path))
     model = tmp_path / "Project.3dm"
-    monkeypatch.setenv("ALMOND_MODEL_PATH", str(model))
+    monkeypatch.setenv("RHINOBEYOND_MODEL_PATH", str(model))
     sent_requests = []
 
     def bridge(raw):
@@ -97,17 +97,17 @@ def test_drawing_07_export_layouts_pdf_validates_paths_and_returns_metadata(tmp_
     )
     assert not ok_resp.is_error
     assert ok_data["status"] == "executed"
-    assert ok_data["output_path"] == ".almond/tmp/exports/sheets.pdf"
+    assert ok_data["output_path"] == ".rhinobeyond/tmp/exports/sheets.pdf"
     assert ok_data["page_count"] == 2
     assert len(ok_data["pages"]) == 2
     assert ok_data["pages"][1]["empty_detail_warnings"]
-    assert (tmp_path / ".almond/tmp/exports/sheets.pdf").is_file()
+    assert (tmp_path / ".rhinobeyond/tmp/exports/sheets.pdf").is_file()
 
 
 def test_drawing_07_export_layouts_pdf_managed_path_guard(tmp_path, monkeypatch, call_tool):
-    monkeypatch.setenv("ALMOND_PROJECT_ROOT", str(tmp_path))
+    monkeypatch.setenv("RHINOBEYOND_PROJECT_ROOT", str(tmp_path))
     model = tmp_path / "Project.3dm"
-    monkeypatch.setenv("ALMOND_MODEL_PATH", str(model))
+    monkeypatch.setenv("RHINOBEYOND_MODEL_PATH", str(model))
     sent = []
 
     def bridge(raw):
@@ -123,38 +123,38 @@ def test_drawing_07_export_layouts_pdf_managed_path_guard(tmp_path, monkeypatch,
     server = FastMCP("LayoutPDFGuard")
     drawing_tools.register(server, SimpleNamespace(_send_and_receive=bridge))
 
-    # Reject direct project root absolute path, .almond non-managed subdir, and non-managed artifact dir.
-    for bad_path in (str(tmp_path / "root.pdf"), ".almond/other/bad.pdf"):
+    # Reject direct project root absolute path, .rhinobeyond non-managed subdir, and non-managed artifact dir.
+    for bad_path in (str(tmp_path / "root.pdf"), ".rhinobeyond/other/bad.pdf"):
         resp, data = call_tool(server, "drawing_07-export_layouts_pdf", output_path=bad_path)
         assert resp.is_error and data["error_code"] == "invalid_arguments"
-        assert "output_path must stay inside .almond/produced/" in data["message"]
+        assert "output_path must stay inside .rhinobeyond/produced/" in data["message"]
 
-    monkeypatch.setenv("ALMOND_ARTIFACT_DIR", "artifacts")
+    monkeypatch.setenv("RHINOBEYOND_ARTIFACT_DIR", "artifacts")
     resp, data = call_tool(server, "drawing_07-export_layouts_pdf", output_path="bad.pdf")
     assert resp.is_error and data["error_code"] == "invalid_arguments"
-    assert "output_path must stay inside .almond/produced/" in data["message"]
+    assert "output_path must stay inside .rhinobeyond/produced/" in data["message"]
     assert sent == []
 
-    # Relative path resolves under ALMOND_ARTIFACT_DIR when inside .almond/produced.
-    monkeypatch.setenv("ALMOND_ARTIFACT_DIR", ".almond/produced/plan_1/01")
+    # Relative path resolves under RHINOBEYOND_ARTIFACT_DIR when inside .rhinobeyond/produced.
+    monkeypatch.setenv("RHINOBEYOND_ARTIFACT_DIR", ".rhinobeyond/produced/plan_1/01")
     resp, data = call_tool(server, "drawing_07-export_layouts_pdf", output_path="sheets.pdf")
     assert not resp.is_error
-    assert data["output_path"] == ".almond/produced/plan_1/01/sheets.pdf"
-    assert (tmp_path / ".almond/produced/plan_1/01/sheets.pdf").is_file()
+    assert data["output_path"] == ".rhinobeyond/produced/plan_1/01/sheets.pdf"
+    assert (tmp_path / ".rhinobeyond/produced/plan_1/01/sheets.pdf").is_file()
 
-    # Without ALMOND_ARTIFACT_DIR, relative path resolves under ALMOND_CAPTURE_ROOT/../exports.
-    monkeypatch.delenv("ALMOND_ARTIFACT_DIR")
-    monkeypatch.setenv("ALMOND_CAPTURE_ROOT", str(tmp_path / ".almond/tmp/python" / ("a" * 32) / "captures"))
+    # Without RHINOBEYOND_ARTIFACT_DIR, relative path resolves under RHINOBEYOND_CAPTURE_ROOT/../exports.
+    monkeypatch.delenv("RHINOBEYOND_ARTIFACT_DIR")
+    monkeypatch.setenv("RHINOBEYOND_CAPTURE_ROOT", str(tmp_path / ".rhinobeyond/tmp/python" / ("a" * 32) / "captures"))
     resp, data = call_tool(server, "drawing_07-export_layouts_pdf", output_path="preview.pdf")
     assert not resp.is_error
-    assert data["output_path"] == f".almond/tmp/python/{'a' * 32}/exports/preview.pdf"
-    assert (tmp_path / f".almond/tmp/python/{'a' * 32}/exports/preview.pdf").is_file()
+    assert data["output_path"] == f".rhinobeyond/tmp/python/{'a' * 32}/exports/preview.pdf"
+    assert (tmp_path / f".rhinobeyond/tmp/python/{'a' * 32}/exports/preview.pdf").is_file()
 
-    # Explicit .almond/produced/ and .almond\tmp\ paths are preserved.
-    monkeypatch.delenv("ALMOND_CAPTURE_ROOT")
+    # Explicit .rhinobeyond/produced/ and .rhinobeyond\tmp\ paths are preserved.
+    monkeypatch.delenv("RHINOBEYOND_CAPTURE_ROOT")
     for rel, expected in (
-        (".almond/produced/plan_2/01/final.pdf", ".almond/produced/plan_2/01/final.pdf"),
-        (r".almond\tmp\draft.pdf", ".almond/tmp/draft.pdf"),
+        (".rhinobeyond/produced/plan_2/01/final.pdf", ".rhinobeyond/produced/plan_2/01/final.pdf"),
+        (r".rhinobeyond\tmp\draft.pdf", ".rhinobeyond/tmp/draft.pdf"),
     ):
         resp, data = call_tool(server, "drawing_07-export_layouts_pdf", output_path=rel)
         assert not resp.is_error
@@ -164,7 +164,7 @@ def test_drawing_07_export_layouts_pdf_managed_path_guard(tmp_path, monkeypatch,
 
 def test_drawing_08_resolve_plan_section_sources(tmp_path, monkeypatch, call_tool):
     model = str(tmp_path / "Project.3dm")
-    monkeypatch.setenv("ALMOND_MODEL_PATH", model)
+    monkeypatch.setenv("RHINOBEYOND_MODEL_PATH", model)
     drawing_id = str(UUID(int=101))
     wall_id = str(UUID(int=201))
     missing_id = str(UUID(int=999))
@@ -207,12 +207,12 @@ def test_drawing_08_resolve_plan_section_sources(tmp_path, monkeypatch, call_too
 
 
 def test_capture_02_iso4_and_capture_03_scene_support(tmp_path, monkeypatch, call_tool):
-    monkeypatch.setenv("ALMOND_PROJECT_ROOT", str(tmp_path))
-    monkeypatch.setenv("ALMOND_CAPTURE_ROOT", str(tmp_path / ".almond/tmp/python" / ("a" * 32) / "captures"))
+    monkeypatch.setenv("RHINOBEYOND_PROJECT_ROOT", str(tmp_path))
+    monkeypatch.setenv("RHINOBEYOND_CAPTURE_ROOT", str(tmp_path / ".rhinobeyond/tmp/python" / ("a" * 32) / "captures"))
     model = str(tmp_path / "Hall.3dm")
-    monkeypatch.setenv("ALMOND_MODEL_PATH", model)
+    monkeypatch.setenv("RHINOBEYOND_MODEL_PATH", model)
 
-    store = AlmondStore(tmp_path / "db.sqlite3")
+    store = RhinoBeyondStore(tmp_path / "db.sqlite3")
     scene_id = store.create_scene("Atrium")["scene_id"]
     obj_a, obj_b, missing_id = (str(UUID(int=i)) for i in (11, 12, 13))
     group_id = str(UUID(int=21))
@@ -367,7 +367,7 @@ def test_capture_02_iso4_and_capture_03_scene_support(tmp_path, monkeypatch, cal
 
 
 def test_view_01_and_view_02_replace_capture_05(tmp_path, monkeypatch, call_tool):
-    monkeypatch.setenv("ALMOND_MODEL_PATH", str(tmp_path / "Hall.3dm"))
+    monkeypatch.setenv("RHINOBEYOND_MODEL_PATH", str(tmp_path / "Hall.3dm"))
     vp_id = str(UUID(int=300))
     nv_id = str(UUID(int=301))
 
@@ -436,8 +436,8 @@ def test_view_01_and_view_02_replace_capture_05(tmp_path, monkeypatch, call_tool
 
 def test_scene_06_soft_degradation_and_scene_11_prune(tmp_path, monkeypatch, call_tool):
     model = str(tmp_path / "Hall.3dm")
-    monkeypatch.setenv("ALMOND_MODEL_PATH", model)
-    store = AlmondStore(tmp_path / "db.sqlite3")
+    monkeypatch.setenv("RHINOBEYOND_MODEL_PATH", model)
+    store = RhinoBeyondStore(tmp_path / "db.sqlite3")
     scene_id = store.create_scene("Gallery")["scene_id"]
     live_id, missing_id = str(UUID(int=501)), str(UUID(int=502))
 

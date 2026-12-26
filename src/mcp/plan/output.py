@@ -2,9 +2,9 @@
 from datetime import datetime, timedelta, timezone
 import json
 
-from almond_mcp.managed_paths import relative_output
-from almond_mcp.plan.updates import PlanningUpdate
-from almond_mcp.query_output import requires_full_evidence, select_fields
+from rhinobeyond.managed_paths import relative_output
+from rhinobeyond.plan.updates import PlanningUpdate
+from rhinobeyond.query_output import requires_full_evidence, select_fields
 
 
 PHASE_CORE = {"phase_id", "name", "status", "plan_count", "depends_on", "previous_id"}

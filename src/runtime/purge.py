@@ -1,4 +1,4 @@
-"""Interactive cleanup of this Almond installation, not all Rhino/Python/Codex.
+"""Interactive cleanup of this RhinoBeyond installation, not all Rhino/Python/Codex.
 
 No file deletion, TCP script requests, settings changes, elevation, taskkill /IM,
 or unbounded process-tree kills. --list [--json] is inspection-only.
@@ -108,7 +108,7 @@ def _agy_workspace(args):
             value = arg.split('=', 1)[1]
         if value:
             path = norm(value)
-            if ntpath.isabs(path) and re.search(r'\\\.almond\\tmp\\antigravity\\[0-9a-f]{32}$', path):
+            if ntpath.isabs(path) and re.search(r'\\\.rhinobeyond\\tmp\\antigravity\\[0-9a-f]{32}$', path):
                 workspaces.add(path)
     return workspaces.pop() if len(workspaces) == 1 else None
 
@@ -144,7 +144,7 @@ def _bound_worker_slot(options):
     drive, tail = ntpath.splitdrive(norm(session))
     if (not slot or not re.fullmatch(r'[0-9a-f]{32}', token)
             or not drive or not tail.startswith('\\')
-            or not tail.endswith(f'\\.almond\\.sessions\\{token}\\ready.json')):
+            or not tail.endswith(f'\\.rhinobeyond\\.sessions\\{token}\\ready.json')):
         return None
     return slot
 
@@ -182,26 +182,21 @@ def direct_target(p, engine):
             if arg in ('-c', '--config'):
                 try:
                     servers = tomllib.loads(args[i+1]).get('mcp_servers', {})
-                    # Recognize already-running old clients without publishing
-                    # a legacy MCP name. Never combine two servers' fields.
-                    for key in ('rhinobeyond', 'almond_parallel_cli'):
-                        item = servers.get(key, {})
-                        if isinstance(item, dict):
-                            overrides.setdefault(key, {}).update(item)
+                    item = servers.get("rhinobeyond", {})
+                    if isinstance(item, dict):
+                        overrides.update(item)
                 except (tomllib.TOMLDecodeError, AttributeError, TypeError):
                     continue
         runtimes = {norm(root / sub / 'Scripts' / 'python.exe') for root in roots for sub in ('.venv', 'python')}
         runtimes.add(norm(src / 'engine' / '.venv' / 'Scripts' / 'python.exe'))
-        for config in overrides.values():
-            if config.get('enabled') is False:
-                continue
-            child = config.get('args', [])
-            command = norm(config.get('command', ''))
-            if command not in runtimes or not isinstance(child, list) or not all(isinstance(x, str) for x in child):
-                continue
+        child = overrides.get('args', [])
+        command = overrides.get('command')
+        if (overrides.get('enabled') is not False and isinstance(command, str)
+                and norm(command) in runtimes and isinstance(child, list)
+                and all(isinstance(x, str) for x in child)):
             options = _server_arguments(child, server_paths)
             if options is not None:
-                return Target(p, 'codex', slot_for_port(option(options, '--port')), 'Almond MCP 실행 설정 일치')
+                return Target(p, 'codex', slot_for_port(option(options, '--port')), 'RhinoBeyond MCP 실행 설정 일치')
     elif name in ('powershell.exe', 'pwsh.exe'):
         path = option(args, '-File')
         scripts = {norm(root / script) for root in roots for script in ('launch.ps1', 'codex.ps1', 'antigravity.ps1')}
@@ -226,13 +221,10 @@ def direct_target(p, engine):
                 direct = re.fullmatch(r'"([^"\r\n]+\.cmd)"(?:\s+"[^"\r\n]+\.3dm")?\s*', payload, re.I)
                 if direct:
                     paths.append(direct[1])
-        buttons = {norm(root / 'Almond 시작.cmd') for root in (*roots, src / 'engine')}
+        buttons = {norm(root / 'RhinoBeyond 시작.cmd') for root in (*roots, src / 'engine')}
         for path in paths:
             if norm(path) in buttons:
                 return Target(p, 'launcher', None, '시작 버튼 일치')
-            for slot in SLOTS:
-                if norm(path) == norm(legacy.parent / (slot + ' 시작.cmd')):
-                    return Target(p, 'launcher', slot, '이전 시작 버튼 일치')
     elif name == 'rhino.exe':
         for arg in args:
             if arg.lower().startswith('/runscript='):
@@ -330,7 +322,7 @@ def classify(processes, engine=ENGINE, records=(), protected=()):
                 found.pop(target.process.pid, None)
         # A renamed executable can protect its proven slot without becoming a kill target.
         if accepted and pid not in forbidden and p.name.lower() == 'agy.exe':
-            found[pid] = Target(p, 'antigravity', next(iter(slots)), 'Almond MCP 실행 설정 일치')
+            found[pid] = Target(p, 'antigravity', next(iter(slots)), 'RhinoBeyond MCP 실행 설정 일치')
 
     for pid, target in found.items():
         if not target.model:
@@ -427,12 +419,12 @@ class Windows:
             self.k.LocalFree(ctypes.cast(ptr, wt.HLOCAL))
 
     def gate(self):
-        handle = self.k.CreateMutexW(None, False, 'Local\\Almond_Process_Maintenance')
+        handle = self.k.CreateMutexW(None, False, 'Local\\RhinoBeyond_Process_Maintenance')
         if not handle:
             raise ctypes.WinError(ctypes.get_last_error())
         if self.k.WaitForSingleObject(handle, 0) not in (0, 0x80):
             self.k.CloseHandle(handle)
-            raise RuntimeError('다른 Almond 시작/정리가 진행 중입니다. 그 작업이 끝난 뒤 다시 실행하세요.')
+            raise RuntimeError('다른 RhinoBeyond 시작/정리가 진행 중입니다. 그 작업이 끝난 뒤 다시 실행하세요.')
         return handle
 
     def snapshot(self):
@@ -447,7 +439,7 @@ $rows=@(Get-CimInstance Win32_Process -Filter "SessionId = $s" | ForEach-Object 
     name=[string]$_.Name;exe='';command=''}
   # Retain intermediary lineage, without collecting its command or enabling termination.
   if($_.Name -notin @('Rhino.exe','codex.exe','agy.exe','python.exe','pythonw.exe','powershell.exe','pwsh.exe','cmd.exe','uv.exe','uvx.exe','node.exe') -and
-     $_.CommandLine -notmatch '--add-dir(?:[=\s]).*[\\/]\.almond[\\/]tmp[\\/]antigravity[\\/]'){$row;return}
+     $_.CommandLine -notmatch '--add-dir(?:[=\s]).*[\\/]\.rhinobeyond[\\/]tmp[\\/]antigravity[\\/]'){$row;return}
   $p=$null
   try {
     $p=[Diagnostics.Process]::GetProcessById($_.ProcessId)
@@ -575,7 +567,7 @@ def execute(selection, mode, system, engine=ENGINE):
 
 
 def display(targets):
-    print('\n이 Almond 설치에서 시작한 것으로 확인된 프로세스')
+    print('\n이 RhinoBeyond 설치에서 시작한 것으로 확인된 프로세스')
     for t in targets:
         status = '잔여 보조 프로세스' if t.orphan else ('열린 Rhino — 기본 정리 제외' if t.kind == 'rhino' else '실행 중')
         print(f'  [{t.slot or "?"}] PID {t.process.pid:<7} {t.process.name:<17} {status}')
@@ -600,16 +592,16 @@ def main(argv=None):
             else:
                 display(targets)
             return 0
-        print('Almond 프로세스 정리 — DB·tmp·3dm·설정 파일은 삭제하지 않습니다.')
+        print('RhinoBeyond 프로세스 정리 — DB·tmp·3dm·설정 파일은 삭제하지 않습니다.')
         print('일반 Rhino/Codex, Windows Terminal 전체, 소속을 확인할 수 없는 프로세스는 제외합니다.')
         print('작업 중에는 실행하지 마세요. 전체 종료 전에는 모델과 필요한 대화 내용을 보존하세요.')
         if not targets:
-            print('\n정리할 Almond 프로세스를 찾지 못했습니다. 아무것도 종료하지 않았습니다.')
+            print('\n정리할 RhinoBeyond 프로세스를 찾지 못했습니다. 아무것도 종료하지 않았습니다.')
             return 0
         display(targets)
         print('\n1 / Enter: 남은 보조 프로세스만 정리 (열린 Rhino·Codex는 유지)')
-        print('2: 위 Almond 작업 전체 종료 — Codex 종료, Rhino에는 닫기 요청')
-        print('3: 위 Almond 작업 전체 강제 종료 — 미저장 모델을 잃을 수 있음')
+        print('2: 위 RhinoBeyond 작업 전체 종료 — Codex 종료, Rhino에는 닫기 요청')
+        print('3: 위 RhinoBeyond 작업 전체 강제 종료 — 미저장 모델을 잃을 수 있음')
         print('0: 취소')
         choice = input('선택: ').strip() or '1'
         mode = {'1': 'leftovers', '2': 'close', '3': 'force'}.get(choice)
@@ -636,7 +628,7 @@ def main(argv=None):
             print('\n남은 프로세스가 있습니다. 저장 확인창은 Rhino에서 직접 처리하세요. 자동 재시도하지 않습니다.')
             display(remaining)
         else:
-            print('\n확인된 Almond 프로세스가 모두 종료됐습니다.')
+            print('\n확인된 RhinoBeyond 프로세스가 모두 종료됐습니다.')
         return 0
     finally:
         system.k.ReleaseMutex(gate)

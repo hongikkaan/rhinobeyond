@@ -1,3 +1,4 @@
+import {readPreference, savePreference} from './preferences.mjs';
 import './preview-display.js';
 import {modelPlacementAction, placementNotice} from './placement-state.mjs';
 const $ = (id) => document.getElementById(id);
@@ -24,7 +25,7 @@ function placeModel(id, drag = false) {
   if (!a || !canPlace(a)) return;
   if ($('object-dialog').open) $('object-dialog').close();
   // Only the dock panel intercepts this navigation; no HTTP write API.
-  location.href = '/almond-action/' + bridge + '/' + (drag ? 'drag' : 'place') + '/original/' + encodeURIComponent(id);
+  location.href = '/rhinobeyond-action/' + bridge + '/' + (drag ? 'drag' : 'place') + '/original/' + encodeURIComponent(id);
 }
 
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -34,18 +35,18 @@ const link = (url, title, cls = '') => url ? `<a class="download ${cls}" href="$
 let data, selected, currentView = '3d', filter = 'all';
 const drawingTabs = [['plan','Plan'],['front','Front'],['right','Right'],['sheet','A3 sheet']];
 let saved;
-try { saved = new Set(JSON.parse(localStorage.getItem('almond.saved') || '[]')); } catch { saved = new Set(); }
+try { saved = new Set(JSON.parse(readPreference('collection') || '[]')); } catch { saved = new Set(); }
 const featured = ['gen-stool-bent-birch-3leg-1', 'gen-office-chair-1', 'gen-sofa-3-seat-1', 'gen-tree-conifer-1', 'gen-park-bench-1', 'gen-dining-table-rect-1', 'gen-person-standing-1', 'gen-washbasin-pedestal-1'];
 const featuredOrder = new Map(featured.map((id, index) => [id, index]));
 const catalogueNumbers = new WeakMap();
 
-function persistSaved() {
-  try { localStorage.setItem('almond.saved', JSON.stringify([...saved])); } catch { /* Saving still works for this session. */ }
+function updateSavedCount() {
   $('saved-total').textContent = [...saved].filter(id => data.assets.some(a => a.id === id)).length;
 }
 function toggleSaved(id) {
   saved.has(id) ? saved.delete(id) : saved.add(id);
-  persistSaved(); render();
+  savePreference('collection', JSON.stringify([...saved]));
+  updateSavedCount(); render();
   if (selected) updateSaveButton();
 }
 function updateSaveButton() {
@@ -78,7 +79,7 @@ function render() {
   $('grid').querySelectorAll('img').forEach(img => img.addEventListener('error', () => {
     img.replaceWith(Object.assign(document.createElement('span'), {className:'placeholder', textContent:'No preview'}));
   }, {once:true}));
-  window.almondPreviewCards(assets);
+  window.rhinoBeyondPreviewCards(assets);
 }
 
 function meshEvidence(a) {
@@ -86,7 +87,7 @@ function meshEvidence(a) {
   if (!captured) return '';
   const d = captured.derivation, q = d.quality;
   const count = n => Number(n).toLocaleString('en');
-  return `<details open><summary>Mesh detail</summary><dl><dt>Library triangles</dt><dd>${count(q.triangles)}</dd><dt>Source triangles</dt><dd>${count(d.source_triangles)}</dd><dt>Connected parts</dt><dd>${count(q.connected_components)}</dd><dt>Open boundary edges</dt><dd>${count(q.boundary_edges)}</dd><dt>Other non-manifold edges</dt><dd>${count(q.nonmanifold_edges_excluding_boundary)}</dd></dl><p>This original source mesh is available for conversion to a registered 3DM asset.</p><p>Geometry edition with Almond material colours. Fine woven, bark or leaf textures are not included. Self-intersections have not been tested.</p><p>${esc(captured.reference_review)}</p>${link(a.generation_image,'Generated reference image')}</details>`;
+  return `<details open><summary>Mesh detail</summary><dl><dt>Library triangles</dt><dd>${count(q.triangles)}</dd><dt>Source triangles</dt><dd>${count(d.source_triangles)}</dd><dt>Connected parts</dt><dd>${count(q.connected_components)}</dd><dt>Open boundary edges</dt><dd>${count(q.boundary_edges)}</dd><dt>Other non-manifold edges</dt><dd>${count(q.nonmanifold_edges_excluding_boundary)}</dd></dl><p>This original source mesh is available for conversion to a registered 3DM asset.</p><p>Geometry edition with RhinoBeyond material colours. Fine woven, bark or leaf textures are not included. Self-intersections have not been tested.</p><p>${esc(captured.reference_review)}</p>${link(a.generation_image,'Generated reference image')}</details>`;
 }
 function evidence(a) {
   const p = a.provenance;
@@ -153,7 +154,7 @@ function renderViewer() {
     model.addEventListener('load',() => { if(currentView === '3d') $('viewer-caption').textContent='DRAG TO ORBIT · SCROLL TO ZOOM'; },{once:true});
     model.addEventListener('error',() => { if(currentView === '3d') { const notice=document.createElement('p');notice.className='viewer-notice';notice.textContent='3D preview unavailable. You can still download the GLB.';viewer.append(notice);$('viewer-caption').textContent='Preview unavailable'; } },{once:true});
     viewer.append(model);
-    window.almondPreviewModel(model);
+    window.rhinoBeyondPreviewModel(model);
   } else {
     const url = isDrawing ? rep?.svg : a.preview;
     if(url) { const img=document.createElement('img');img.src=url;img.alt=`${a.name} — ${currentView === 'preview' ? 'drawing element' : currentView}, ${isDrawing ? '1:'+scale : ''}`;viewer.append(img); }
@@ -184,7 +185,7 @@ async function load() {
     data.assets.forEach((asset, index) => catalogueNumbers.set(asset, String(index + 1).padStart(3, '0')));
     $('library-status').hidden = data.library_status?.status !== 'error';
     $('library-status').textContent = data.library_status?.message || '';
-    if(data.distribution === 'rhino') document.querySelector('.technical').textContent = 'Run AlmondLibrary in Rhino to open the dockable panel. Reload reads registered assets on this computer and keeps the included source files available. Keep Rhino open while browsing.';
+    if(data.distribution === 'rhino') document.querySelector('.technical').textContent = 'Run BeyondLibrary in Rhino to open the dockable panel. Reload reads registered assets on this computer and keeps the included source files available. Keep Rhino open while browsing.';
     $('asset-count').textContent=String(data.counts.assets).padStart(3,'0');
     $('all-total').textContent=data.counts.assets;
     $('model-count').textContent=String(data.counts.models).padStart(2,'0');
@@ -192,7 +193,7 @@ async function load() {
     $('element-count').textContent=String(data.counts.elements).padStart(2,'0');
     $('view-count').textContent=String(data.counts.views).padStart(2,'0');
     $('edition-version').textContent='V. '+data.version.toUpperCase();
-    $('footer-version').textContent='ALMOND / '+data.version.toUpperCase();
+    $('footer-version').textContent='RhinoBeyond / '+data.version.toUpperCase();
     $('category').innerHTML='<option value="all">All categories</option>'+[...new Set(data.assets.map(a=>a.category))].sort().map(c=>`<option value="${esc(c)}">${esc(human(c))}</option>`).join('');
     $('placement-tools').hidden = !nativePlacement;
     if (panelMode) {
@@ -201,7 +202,7 @@ async function load() {
       document.querySelector('[data-filter="ready"]').textContent = 'With views';
       document.querySelector('[data-filter="element"]').textContent = '2D';
     }
-    persistSaved();render();renderSources();route();
+    updateSavedCount();render();renderSources();route();
   } catch(error) { $('load-error').hidden=false;$('error-message').textContent=error.message;$('result-count').textContent='Archive unavailable'; }
 }
 $('search').addEventListener('input',render);

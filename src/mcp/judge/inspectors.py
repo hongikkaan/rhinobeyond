@@ -12,8 +12,8 @@ from typing import Any, Literal
 from PIL import Image
 import pypdfium2 as pdfium
 
-from almond_mcp.judge.evidence import PlanObservation, pdf_coverage
-from almond_mcp.judge.local_metrics import (
+from rhinobeyond.judge.evidence import PlanObservation, pdf_coverage
+from rhinobeyond.judge.local_metrics import (
     analyze_sheet_image,
     check_deterministic_facts,
     crop_normalized,
@@ -25,8 +25,8 @@ from almond_mcp.judge.local_metrics import (
     read_plan_record_readonly,
     render_pdf_region,
 )
-from almond_mcp.judge.opengateway_decisions import DECIDER, JEV, JudgeError, judge
-from almond_mcp.judge.question_bank import (
+from rhinobeyond.judge.opengateway_decisions import DECIDER, JEV, JudgeError, judge
+from rhinobeyond.judge.question_bank import (
     badge_pinpoint_questions,
     diff_pair_questions,
     feedback_resolution_questions,
@@ -76,8 +76,8 @@ def _prepare_work_dir(work_dir: Path | None, default_subdir: str) -> Path:
         return work_dir.resolve()
     fallback_base = (
         (CHECKOUT_ROOT / "data/jev-work")
-        if (CHECKOUT_ROOT / "src/mcp/almond_mcp.py").is_file()
-        else (Path(tempfile.gettempdir()) / "almond-judge")
+        if (CHECKOUT_ROOT / "src/mcp/rhinobeyond.py").is_file()
+        else (Path(tempfile.gettempdir()) / "rhinobeyond-judge")
     )
     target = fallback_base / default_subdir
     target.mkdir(parents=True, exist_ok=True)

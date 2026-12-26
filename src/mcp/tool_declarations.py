@@ -8,9 +8,9 @@ from fastmcp.server.middleware import Middleware
 from fastmcp.tools import FunctionTool, ToolResult
 from jsonschema import Draft202012Validator
 
-from almond_mcp.output_contracts import public_tool_contract
-from almond_mcp.registration import ToolDeclaration, declaration_sources, inspect_declarations
-from almond_mcp.tool_response import (RESPONSE_STRUCTURED_ONLY, adapt_tool_result, error_payload,
+from rhinobeyond.output_contracts import public_tool_contract
+from rhinobeyond.registration import ToolDeclaration, declaration_sources, inspect_declarations
+from rhinobeyond.tool_response import (RESPONSE_STRUCTURED_ONLY, adapt_tool_result, error_payload,
                                       format_tool_result, public_result, publish_result,
                                       validate_response_mode, without_duplicate_text)
 

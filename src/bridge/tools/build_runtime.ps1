@@ -50,24 +50,24 @@ function Build-BridgeRuntime {
         [string]$Staging,
         [string]$RhinoSystem = ''
     )
-    $project = Join-Path $Repo 'src/bridge/RhinoAlmondBridge/RhinoAlmondBridge.csproj'
+    $project = Join-Path $Repo 'src/bridge/RhinoBeyondBridge/RhinoBeyondBridge.csproj'
     $options = @()
     if ($RhinoSystem) { $options += "-p:RhinoSystem=$RhinoSystem" }
     & $DotNet build $project -c Release -o $BuildOutput --nologo -p:RestoreLockedMode=true -p:UseSharedCompilation=false -nodeReuse:false @options
     if ($LASTEXITCODE -ne 0) { throw 'Bridge build failed.' }
 
     New-Item -ItemType Directory -Path $Staging -Force | Out-Null
-    Copy-Item -LiteralPath (Join-Path $BuildOutput 'RhinoAlmondBridge.dll') -Destination (Join-Path $Staging 'RhinoAlmondBridge.rhp')
+    Copy-Item -LiteralPath (Join-Path $BuildOutput 'RhinoBeyondBridge.dll') -Destination (Join-Path $Staging 'RhinoBeyondBridge.rhp')
     if ($Staging -ne $BuildOutput) {
         # Yak includes only runtime dependencies, excludes the source DLL/PDBs,
         # and does not redistribute Rhino's SDK assemblies.
-        Get-ChildItem -LiteralPath $BuildOutput -File -Filter *.dll | Where-Object Name -ne 'RhinoAlmondBridge.dll' | ForEach-Object {
+        Get-ChildItem -LiteralPath $BuildOutput -File -Filter *.dll | Where-Object Name -ne 'RhinoBeyondBridge.dll' | ForEach-Object {
             if ($_.Name -match '^(RhinoCommon|Rhino\.UI|Eto|Grasshopper|GH_IO|Karamba|Kangaroo)') {
                 throw "Forbidden runtime dependency: $($_.Name)"
             }
             Copy-Item -LiteralPath $_.FullName -Destination $Staging
         }
-        foreach ($name in 'RhinoAlmondBridge.deps.json', 'RhinoAlmondBridge.runtimeconfig.json') {
+        foreach ($name in 'RhinoBeyondBridge.deps.json', 'RhinoBeyondBridge.runtimeconfig.json') {
             Copy-Item -LiteralPath (Join-Path $BuildOutput $name) -Destination $Staging
         }
     }

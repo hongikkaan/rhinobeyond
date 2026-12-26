@@ -6,11 +6,11 @@ using System.Text;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     /// <summary>
-    /// Almond's native structural solver, run out of process: one JSON request on stdin of
-    /// <c>almond-mcp solve</c>, one JSON reply on stdout. The panel uses it so the Karamba-free
+    /// RhinoBeyond's native structural solver, run out of process: one JSON request on stdin of
+    /// <c>rhinobeyond solve</c>, one JSON reply on stdout. The panel uses it so the Karamba-free
     /// engine (floor and asset loads, EN 1990 combinations, connections, stability) needs no MCP
     /// client. The registered checkout's Python runs its fixed, provenance-checked solver
     /// launcher. Missing or mismatched local files fail without downloading a package.
@@ -29,19 +29,19 @@ namespace RhinoAlmondBridge
 
         /// <summary>The solver command, or null with a reason when none can be found.</summary>
         internal static Command Resolve(out string reason)
-            => ResolveFromRuntime(RhinoTerminal.AlmondHost.RuntimeDirectory, out reason);
+            => ResolveFromRuntime(RhinoTerminal.RhinoBeyondHost.RuntimeDirectory, out reason);
 
         internal static Command ResolveFromRuntime(string runtime, out string reason)
         {
             reason = null;
             try
             {
-                string sourceRoot = AlmondEngine.RuntimeEnvironment.SourceRoot(runtime);
-                string python = AlmondEngine.RuntimeEnvironment.PythonExecutable(runtime);
+                string sourceRoot = RhinoBeyond.Engine.RuntimeEnvironment.SourceRoot(runtime);
+                string python = RhinoBeyond.Engine.RuntimeEnvironment.PythonExecutable(runtime);
                 string launcher = Path.Combine(runtime, "solve.py");
                 if (!File.Exists(python) || !File.Exists(launcher))
                 {
-                    reason = "The registered Almond checkout needs its Python environment and src/runtime/solve.py. " +
+                    reason = "The registered RhinoBeyond checkout needs its Python environment and src/runtime/solve.py. " +
                              "Restore the checkout and run src/mcp/rebuild_environment.ps1 before using the native solver.";
                     return null;
                 }
@@ -50,7 +50,7 @@ namespace RhinoAlmondBridge
                     Label = "\"" + python + "\" " + arguments, WorkingDirectory = sourceRoot };
             }
             catch (Exception ex) when (ex is ArgumentException || ex is IOException || ex is UnauthorizedAccessException)
-            { reason = "Could not locate the registered Almond solver: " + ex.Message; }
+            { reason = "Could not locate the registered RhinoBeyond solver: " + ex.Message; }
             return null;
         }
 

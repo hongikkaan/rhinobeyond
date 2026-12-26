@@ -7,10 +7,10 @@ from pathlib import Path
 import sys
 from typing import TYPE_CHECKING
 
-from almond_mcp.grasshopper.ghx_parser import validate_capsule_manifest
+from rhinobeyond.grasshopper.ghx_parser import validate_capsule_manifest
 
 if TYPE_CHECKING:
-    from almond_mcp.retrieval_store import AlmondStore
+    from rhinobeyond.retrieval_store import RhinoBeyondStore
 
 
 class LibraryIndexer:
@@ -40,10 +40,10 @@ class LibraryIndexer:
         return sorted(self.index.keys())
 
 
-def _sync_capsule_library(store: AlmondStore, capsules_dir: str) -> dict:
+def _sync_capsule_library(store: RhinoBeyondStore, capsules_dir: str) -> dict:
     """Scan <capsules_dir>/*.capsule.json sidecars, validate each manifest via
     ghx_parser.validate_capsule_manifest, and sync the valid ones into the
-    AlmondStore capsule registry.
+    RhinoBeyondStore capsule registry.
 
     Invalid manifests are skipped loudly (stderr) rather than aborting startup,
     so one bad sidecar cannot take down the whole capsule library. The absolute

@@ -34,7 +34,7 @@
 ```powershell
 ./src/mcp/use_offline_environment.ps1 -Development
 node tests/integration/compile_tool_contracts.cjs
-& $env:ALMOND_TEST_PYTHON -B -X utf8 tests/integration/render_tool_declarations.py
+& $env:RHINOBEYOND_TEST_PYTHON -B -X utf8 tests/integration/render_tool_declarations.py
 ```
 
 컴파일러에 `--check`를 추가하면 두 생성물의 일치 여부를 검사한다. 로컬 TypeScript 자동 탐색이 실패하면 `--typescript '<typescript.js 경로>'`를 지정한다.
@@ -50,7 +50,7 @@ Native 또는 전체 검사에는 파일 검사용 NuGet 패키지 `Rhino3dm` 8.
 ```powershell
 ./src/mcp/use_offline_environment.ps1 -Development -RequireDotNet
 $env:DOTNET_CLI_HOME = Join-Path $PWD 'data/dotnet-home'
-& $env:ALMOND_TEST_DOTNET restore ./src/bridge/tests/AssetVisibility/AssetVisibility.csproj -p:NuGetAudit=false
+& $env:RHINOBEYOND_TEST_DOTNET restore ./src/bridge/tests/AssetVisibility/AssetVisibility.csproj -p:NuGetAudit=false
 ```
 
 Python 범위 안에서 한 사례를 재실행하려면 `-Scope`와 pytest 인자를 함께 준다. 예를 들어 `-Scope Mcp -TestArgs @('-k', 'cantilever')`로 외팔보 계산·보고서를 확인한다. 전체 실행에 준 `-TestArgs`는 루트 통합 검사에 적용된다. [릴리스 준비](../src/bridge/tools/prepare_release.ps1)도 같은 전체 진입점을 사용하고 각 Python 범위의 JUnit 결과를 릴리스 폴더에 기록한다.
@@ -92,6 +92,8 @@ Worksession 검수는 별도 시험 파일에서 하거나 같은 모델의 마�
 ./tests/verify_integration_worktree.ps1 -TicketWorktree '<티켓 워크트리>' -ExpectedBase '<통합 커밋 전체 SHA>'
 ```
 
+다음 검사는 일상 `main`에 squash를 반영하는 경우에만 사용한다. 상위 gitlink에 고정한 일상 폴더에서는 브랜치를 전환하지 않고 HEAD와 gitlink, 추적 파일 상태를 대조한다.
+
 일상 폴더에 `main`을 체크아웃한 뒤, 원본 작업 브랜치나 커밋 참조를 삭제하기 전에 검사한다. `-ExpectedBase`는 squash 직전 `main`의 전체 SHA, `-SourceCommit`은 squash한 작업의 전체 SHA다. 검사기는 `main`의 부모 하나, 원본과 동일한 파일 트리, 일상 폴더의 `main` 체크아웃과 추적 파일 상태를 검증한다.
 
 ```powershell
@@ -102,7 +104,7 @@ Worksession 검수는 별도 시험 파일에서 하거나 같은 모델의 마�
 
 | 확인한 단계 | 확보한 증거 |
 | --- | --- |
-| 오프라인 검사 | 실행한 모듈·계약·fixture에서 어떤 검사가 통과하거나 실패했는지. 현재 [native 검사 범위](../src/bridge/tests/README.md)와 [Undo·관측 검사 상태](../src/bridge/RhinoAlmondBridge/tests/script_executor_undo/README.md)도 확인한다. |
+| 오프라인 검사 | 실행한 모듈·계약·fixture에서 어떤 검사가 통과하거나 실패했는지. 현재 [native 검사 범위](../src/bridge/tests/README.md)와 [Undo·관측 검사 상태](../src/bridge/RhinoBeyondBridge/tests/script_executor_undo/README.md)도 확인한다. |
 | RHP 빌드와 출력 검증 | 빌드한 구성요소, 생성·배치된 파일, `verify_runtime.py`로 확인한 소스·배포 파일의 manifest 정합성. 전체 검증은 양쪽 Engine DLL의 바이트 일치도 확인한다. `--record`는 manifest를 갱신하고 기본 호출은 기록을 대조한다. |
 | Rhino 등록 | 일상 체크아웃에서 `./src/rhp/tools/install_runtime.ps1 -VerifyOnly`로 확인한 등록 파일 경로, 로드 모드와 연결 명령 캐시. |
 | 실제 플러그인 로드 | 허가된 통합 검수에서 Rhino PID, 로드된 플러그인과 실제 assembly 경로. |

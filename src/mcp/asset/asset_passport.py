@@ -10,7 +10,8 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from almond_mcp.asset.files import bytes_sha256
+from rhinobeyond.asset import legacy_format
+from rhinobeyond.asset.files import bytes_sha256
 
 PASSPORT_VERSION = 1
 
@@ -23,7 +24,7 @@ class Dimensions(BaseModel):
 
 
 class AssetPassport(BaseModel):
-    """Schema for glTF asset.extras.almond.passport and sidecar passport."""
+    """Schema for glTF asset.extras.rhinobeyond.passport and sidecar passport."""
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     schema_version: int = Field(default=PASSPORT_VERSION, ge=1, le=1)
     asset_id: str = Field(pattern=r"^[A-Za-z0-9._-]{1,80}$")
@@ -71,8 +72,8 @@ def build_passport(asset: dict, contract: dict) -> dict:
             "glb_axes": "X width, Y up, Z depth",
             "glb_numeric_units": "mm", "contract_units": "mm",
             "note": (
-                'Legacy Almond GLBs use numeric millimetres; generic glTF readers assume metres. Apply 0.001 outside '
-                'the Almond import workflow.'
+                'Library GLBs use numeric millimetres; generic glTF readers assume metres. Apply 0.001 outside '
+                'the RhinoBeyond import workflow.'
             ),
         },
         spatial=asset["spatial"], materials=contract["materials"],
@@ -118,11 +119,19 @@ def embed_passport(data: bytes, passport: dict) -> bytes:
     passport = AssetPassport.model_validate(passport).model_dump()
     chunks = read_glb_chunks(data)
     gltf = json.loads(chunks[0][1])
-    almond = gltf.setdefault("asset", {}).setdefault("extras", {}).setdefault("almond", {})
-    almond["passport"] = passport
+    identity = legacy_format.output_identity(gltf.setdefault("asset", {}).setdefault("extras", {}))
+    if identity.get("asset_id", passport["asset_id"]) != passport["asset_id"]:
+        raise ValueError("GLB and passport asset identifiers disagree")
+    identity["passport"] = passport
+    for material in gltf.get("materials", []):
+        name = material.get("name", "")
+        if name.startswith(legacy_format.MATERIAL_PREFIX):
+            material["name"] = "RHINOBEYOND::" + name[len(legacy_format.MATERIAL_PREFIX):]
     # Node extras are convenient for importers that expose custom properties.
     for node in gltf.get("nodes", []):
-        identity = node.setdefault("extras", {}).setdefault("almond", {})
+        identity = legacy_format.output_identity(node.setdefault("extras", {}))
+        if any(identity.get(key, passport[key]) != passport[key] for key in ("asset_id", "library_id")):
+            raise ValueError("Node and passport identifiers disagree")
         identity.update(asset_id=passport["asset_id"], library_id=passport["library_id"],
                         passport_schema_version=PASSPORT_VERSION)
     payload = json.dumps(gltf, ensure_ascii=True, separators=(",", ":"), allow_nan=False).encode()
@@ -135,7 +144,11 @@ def embed_passport(data: bytes, passport: dict) -> bytes:
 def read_embedded_passport(path: Path | bytes) -> dict:
     data = path if isinstance(path, bytes) else path.read_bytes()
     gltf = json.loads(read_glb_chunks(data)[0][1])
-    return AssetPassport.model_validate(gltf["asset"]["extras"]["almond"]["passport"]).model_dump()
+    identity = legacy_format.read_identity(gltf["asset"]["extras"])
+    passport = AssetPassport.model_validate(identity["passport"]).model_dump()
+    if any(identity.get(key, passport[key]) != passport[key] for key in ("asset_id", "library_id")):
+        raise ValueError("GLB and passport identifiers disagree")
+    return passport
 
 
 def audit_library(library: Path) -> dict:
@@ -194,6 +207,7 @@ def audit_library(library: Path) -> dict:
 
 def enrich_asset(asset: dict, contract: dict, glb_path: Path, contract_path: Path) -> None:
     """Deterministic upgrade: preserve geometry, update metadata and checksums."""
+    legacy_format.check_output(glb_path.parent, glb_path.stem)
     passport = build_passport(asset, contract)
     model_bytes = embed_passport(glb_path.read_bytes(), passport)
     contract["passport"] = passport
@@ -287,8 +301,8 @@ def recommend(assets: list[dict], query: str = "", category: str = "",
                        "triangle_count": asset["triangle_count"],
                        "score": len(matched), "reasons": reasons,
                        "fit_options": fits, "quality_notes": passport["quality"]["warnings"],
-                       "passport_uri": f"almond://assets/{asset['asset_id']}/passport",
-                       "preview_uri": f"almond://assets/{asset['asset_id']}/preview"})
+                       "passport_uri": f"rhinobeyond://assets/{asset['asset_id']}/passport",
+                       "preview_uri": f"rhinobeyond://assets/{asset['asset_id']}/preview"})
     ranked.sort(key=lambda a: (-a["score"], a["asset_id"]))
     return {"status": "success", "total_matches": len(ranked), "assets": ranked[:limit],
             "ranking": "exact token overlap; explicit category, room, polygon and envelope filters",

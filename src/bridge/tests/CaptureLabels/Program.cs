@@ -4,7 +4,7 @@ using Rhino;
 using Rhino.Display;
 using Rhino.DocObjects;
 using Rhino.Geometry;
-using RhinoAlmondBridge;
+using RhinoBeyondBridge;
 
 // 1. Empty scene produces empty legend and zero warnings.
 {

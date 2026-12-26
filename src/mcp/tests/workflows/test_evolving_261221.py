@@ -12,16 +12,16 @@ from fastmcp import FastMCP
 from jsonschema import Draft202012Validator
 from PIL import Image as PillowImage
 
-from almond_mcp.analysis import reports as analysis_reports
-from almond_mcp.analysis import tools as analysis_tools
-from almond_mcp.analysis.egress import tools as egress_tools
-from almond_mcp.capture import tools as capture_tools
-from almond_mcp.context import policy as context_policy
-from almond_mcp.drawing import tools as drawing_tools
-from almond_mcp.output_contracts import public_tool_contract
-from almond_mcp.research.library import ConstructionLibrary
-from almond_mcp.retrieval_store import AlmondStore
-from almond_mcp.tool_declarations import public_result
+from rhinobeyond.analysis import reports as analysis_reports
+from rhinobeyond.analysis import tools as analysis_tools
+from rhinobeyond.analysis.egress import tools as egress_tools
+from rhinobeyond.capture import tools as capture_tools
+from rhinobeyond.context import policy as context_policy
+from rhinobeyond.drawing import tools as drawing_tools
+from rhinobeyond.output_contracts import public_tool_contract
+from rhinobeyond.research.library import ConstructionLibrary
+from rhinobeyond.retrieval_store import RhinoBeyondStore
+from rhinobeyond.tool_declarations import public_result
 
 
 BEAM_ID = str(UUID(int=1))
@@ -118,7 +118,7 @@ def test_metadata_policy_contains_layer_and_material_rules(call_tool):
 def test_drawing_06_invalid_uuid_returns_next_step_guide(tmp_path, monkeypatch, call_tool):
     model = tmp_path / "Section.3dm"
     model.write_bytes(b"")
-    monkeypatch.setenv("ALMOND_MODEL_PATH", str(model))
+    monkeypatch.setenv("RHINOBEYOND_MODEL_PATH", str(model))
 
     def bridge(raw, **_options):
         req = json.loads(raw)
@@ -151,7 +151,7 @@ def test_drawing_06_invalid_uuid_returns_next_step_guide(tmp_path, monkeypatch, 
 
 
 def test_capture_05_structured_regions_and_out_of_range_pages(tmp_path, monkeypatch, call_tool):
-    monkeypatch.setenv("ALMOND_PROJECT_ROOT", str(tmp_path))
+    monkeypatch.setenv("RHINOBEYOND_PROJECT_ROOT", str(tmp_path))
     p1 = PillowImage.new("RGB", (300, 200), (255, 255, 255))
     p2 = PillowImage.new("RGB", (300, 200), (240, 240, 240))
     p1.save(tmp_path / "sheet.png", format="PNG")
@@ -196,7 +196,7 @@ def test_capture_05_structured_regions_and_out_of_range_pages(tmp_path, monkeypa
 
 def test_analysis_enums_custom_design_code_and_material_aliases(tmp_path, call_tool):
     database = tmp_path / "analysis.sqlite3"
-    store = AlmondStore(database)
+    store = RhinoBeyondStore(database)
     model = {
         "status": "ok",
         "strict_native": True,

@@ -13,7 +13,7 @@ using Rhino.Input;
 using Rhino.Input.Custom;
 using Environment = System.Environment;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     internal sealed class AnalysisWorkspace : IDisposable
     {
@@ -49,7 +49,7 @@ namespace RhinoAlmondBridge
                             SendError("The active document changed. Repeat the action in the intended document.");
                         else Execute(target,action,settings);
                     };
-                    RhinoApp.RunScript("_AlmondAnalysisAction",false);
+                    RhinoApp.RunScript("_BeyondAnalysisAction",false);
                     // the command never ran (Rhino was running a script or command): answer, so the panel never waits forever
                     if(_pending!=null) SendError("Rhino was busy. Try again.");
                 }
@@ -77,7 +77,7 @@ namespace RhinoAlmondBridge
                 if(action=="capture") { Capture(doc,settings);return; }
                 if(action=="results") {
                     AnalysisResults.Open(doc);
-                    _send(new JObject {["kind"]="notice",["message"]="Full results opened in the Almond Results panel."});
+                    _send(new JObject {["kind"]="notice",["message"]="Full results opened in the RhinoBeyond Results panel."});
                     return;
                 }
                 if (_ids.Count==0 || doc.RuntimeSerialNumber!=_document || Fingerprint(doc)!=_fingerprint)
@@ -89,7 +89,7 @@ namespace RhinoAlmondBridge
                         LoadKN=settings.LoadKN,RequireKaramba=true,IncludeSelfWeight=settings.SelfWeight,FixedRotations=settings.FixedRotations,
                         ExplicitSupports=settings.ExplicitSupports,BeamDiameterMM=settings.DiameterMM,BeamWallMM=settings.WallMM};
                     var snapshot=Snapshot(doc);
-                    var validator=new StructuralValidator(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Almond","Grasshopperfiles"));
+                    var validator=new StructuralValidator(BridgeServer.ResolveLibraryDirectory("RHINO_MCP_LIBRARY_DIR", "Grasshopperfiles"));
                     var result=validator.Validate(doc, request);
                     _report=new JObject {["schema_version"]=1,["kind"]="result",["created_at"]=DateTime.UtcNow.ToString("o"),
                         ["document_serial"]=_document,["geometry_fingerprint"]=_fingerprint,["object_ids"]=new JArray(_ids),
@@ -113,7 +113,7 @@ namespace RhinoAlmondBridge
                 }
                 else if(action=="export")
                 {
-                    var dialog=new Eto.Forms.SaveFileDialog {Title="Save Almond analysis record",FileName="almond-analysis.json"};
+                    var dialog=new Eto.Forms.SaveFileDialog {Title="Save RhinoBeyond analysis record",FileName="rhinobeyond-analysis.json"};
                     dialog.Filters.Add(new Eto.Forms.FileFilter("Analysis JSON",".json"));
                     bool saved=dialog.ShowDialog(Rhino.UI.RhinoEtoApp.MainWindow)==Eto.Forms.DialogResult.Ok;
                     if(saved) File.WriteAllText(dialog.FileName,_report.ToString(Formatting.Indented));
@@ -147,14 +147,14 @@ namespace RhinoAlmondBridge
             var model=JObject.Parse(StructureModelExport.Handle(doc, new JObject {["guids"]=new JArray(_ids)}));
             if((string)model["status"]!="ok") throw new InvalidOperationException((string)model["message"] ?? "Could not export the structural model.");
             if(settings.ExplicitSupports && !((model["anchor_points"] as JArray)?.Count>0))
-                throw new InvalidOperationException("Include Rhino point objects at the supports in the selection, or let Almond use the lowest nodes.");
+                throw new InvalidOperationException("Include Rhino point objects at the supports in the selection, or let RhinoBeyond use the lowest nodes.");
             var request=new JObject {["model"]=model,["settings"]=settings.SolverSettings()};
             if(settings.AssetLoads)
                 request["placements"]=JObject.Parse(AssetPlacementExport.Handle(doc, new JObject()))["placements"] ?? new JArray();
             var snapshot=Snapshot(doc);
             string fingerprint=_fingerprint; uint serial=_document;
             Solving=true;
-            _send(new JObject {["kind"]="progress",["message"]="Solving with Almond's native engine…"});
+            _send(new JObject {["kind"]="progress",["message"]="Solving with RhinoBeyond's native engine…"});
             Task.Run(async () => {
                 JObject reply;
                 try { reply=await NativeSolver.RunAsync(request,300000).ConfigureAwait(false); }
@@ -264,27 +264,27 @@ namespace RhinoAlmondBridge
         }
         private static JArray Point(Point3d p,double scale) => new JArray(p.X*scale,p.Y*scale,p.Z*scale);
     }
-    public sealed class AlmondKarambaCommand : Command
+    public sealed class BeyondKarambaCommand : Command
     {
-        public override string EnglishName => "AlmondKaramba";
+        public override string EnglishName => "BeyondKaramba";
         protected override Result RunCommand(RhinoDoc doc,RunMode mode) {
-            try { AlmondLibraryCommand.OpenPanel(doc,"karamba");return Result.Success; }
+            try { BeyondLibraryCommand.OpenPanel(doc,"karamba");return Result.Success; }
             catch(Exception ex) {RhinoApp.WriteLine(ex.Message);return Result.Failure;}
         }
     }
 
-    public sealed class AlmondStructureCommand : Command
+    public sealed class BeyondStructureCommand : Command
     {
-        public override string EnglishName => "AlmondStructure";
+        public override string EnglishName => "BeyondStructure";
         protected override Result RunCommand(RhinoDoc doc,RunMode mode) {
-            try { AlmondLibraryCommand.OpenPanel(doc,"karamba");return Result.Success; }
+            try { BeyondLibraryCommand.OpenPanel(doc,"karamba");return Result.Success; }
             catch(Exception ex) {RhinoApp.WriteLine(ex.Message);return Result.Failure;}
         }
     }
 
-    public sealed class AlmondAnalysisActionCommand : Command
+    public sealed class BeyondAnalysisActionCommand : Command
     {
-        public override string EnglishName => "AlmondAnalysisAction";
+        public override string EnglishName => "BeyondAnalysisAction";
         protected override Result RunCommand(RhinoDoc doc,RunMode mode) => AnalysisWorkspace.Run(doc);
     }
 }

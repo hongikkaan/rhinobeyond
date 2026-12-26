@@ -1,4 +1,4 @@
-namespace AlmondEngine
+namespace RhinoBeyond.Engine
 {
     internal static class RuntimeEnvironment
     {

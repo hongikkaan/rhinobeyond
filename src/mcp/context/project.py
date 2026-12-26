@@ -6,7 +6,7 @@ from pathlib import Path
 
 from pydantic import StrictBool, StrictInt
 
-from almond_mcp.inspect.context_query import (
+from rhinobeyond.inspect.context_query import (
     DISCOVERY_SECTIONS,
     VIEW_CATALOGUES,
     document_metadata,
@@ -14,12 +14,12 @@ from almond_mcp.inspect.context_query import (
     observe,
     project_discovery_section,
 )
-from almond_mcp.plan.output import PLAN_HANDOFF_FIELDS
-from almond_mcp.managed_paths import bound_model_path, project_path, relative_path
-from almond_mcp.query_output import project_query
-from almond_mcp.standalone import needs_document
-from almond_mcp.tool_declarations import public_tool
-from almond_mcp.tool_response import error_payload
+from rhinobeyond.plan.output import PLAN_HANDOFF_FIELDS
+from rhinobeyond.managed_paths import bound_model_path, project_path, relative_path
+from rhinobeyond.query_output import project_query
+from rhinobeyond.standalone import needs_document
+from rhinobeyond.tool_declarations import public_tool
+from rhinobeyond.tool_response import error_payload
 
 
 CURRENT_WORK = "current_working_plan"
@@ -141,7 +141,7 @@ def _resolve_reference_path(
         for root_dir, dirnames, filenames in os.walk(proj_dir, followlinks=False):
             dirnames[:] = [
                 name for name in dirnames
-                if name.lower() != ".almond" and not _is_link(Path(root_dir) / name)
+                if name.lower() not in {".rhinobeyond", ".almond"} and not _is_link(Path(root_dir) / name)
             ]
             for filename in filenames:
                 if filename.casefold() == target_name:
@@ -296,7 +296,7 @@ def _attach_references(
             else:
                 target_model = bound_model_path(expected_model_path)
         else:
-            target_model = bound_model_path("") if os.environ.get("ALMOND_MODEL_PATH") else model_path
+            target_model = bound_model_path("") if os.environ.get("RHINOBEYOND_MODEL_PATH") else model_path
             if not target_model:
                 raise ValueError("No bound model path is available for this connection.")
     except ValueError as exc:

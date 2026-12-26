@@ -14,7 +14,7 @@ Generated-asset gravity loads are **loads**, not automatically members. Preserve
 analysis_02-validate_structure tool(guids, structure_type, load_kn, material)
         │  MCP worker → document-bound Engine bridge (A–J: 5501–5510)
         ▼
-RhinoAlmondBridge.StructuralValidator
+RhinoBeyondBridge.StructuralValidator
   1. resolve the Rhino objects, extract member axis segments (unit-scaled to meters)
   2. detect span, type-aware (bridge >= 0.5.2; results carry span_basis):
        beam/frame → longest single member ("member") — members run support
@@ -65,7 +65,7 @@ Supports: when no anchors are declared, the bridge pins the lowest-Z node(s) aut
 Karamba는 build-time reference 없이 `KarambaAdapter.cs`가 reflection으로 찾는다. native solver에는 필요하지 않다. 이미 로드된 `karambaCommon`을 우선 사용하고, 없으면 다음 순서로 `karambaCommon.dll`을 찾는다.
 
 1. 코드의 `KarambaAdapter.OverridePluginPath`.
-2. `ALMOND_KARAMBA_DIR` 환경변수.
+2. `RHINOBEYOND_KARAMBA_DIR` 환경변수.
 3. `C:\Program Files\Rhino 8\Plug-ins` 아래 Karamba 또는 Karamba3D.
 4. `%APPDATA%\McNeel\Rhinoceros\packages\8.0`의 Karamba 패키지.
 
@@ -92,7 +92,7 @@ Every recorded run can be exported as Markdown:
 
 ```text
 analysis_02-validate_structure tool(guids=[...], structure_type="truss", load_kn=25)
-analysis_04-export_structural_report tool()            # → %LOCALAPPDATA%\Almond\reports\structural-validation-<ts>.md
+analysis_04-export_structural_report tool()            # → %LOCALAPPDATA%\RhinoBeyond\reports\structural-validation-<ts>.md
 analysis_04-export_structural_report tool(path="C:\\project\\checks.md", limit=10)
 ```
 

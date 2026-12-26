@@ -4,11 +4,11 @@ using System.IO;
 using Rhino;
 using Rhino.Commands;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
-    public class AlmondLibraryCommand : Command
+    public class BeyondLibraryCommand : Command
     {
-        public override string EnglishName => "AlmondLibrary";
+        public override string EnglishName => "BeyondLibrary";
         private static ArchiveHttpServer _archive;
         internal static byte[] ReadArchive(string route)
         {
@@ -22,7 +22,7 @@ namespace RhinoAlmondBridge
             {
                 if (_archive == null)
                 {
-                    string directory = Path.Combine(Path.GetDirectoryName(typeof(AlmondLibraryCommand).Assembly.Location), "archive");
+                    string directory = Path.Combine(Path.GetDirectoryName(typeof(BeyondLibraryCommand).Assembly.Location), "archive");
                     var server = new ArchiveHttpServer(directory, NativeLibraryCatalogue.ReadSnapshotAsync);
                     try { server.Start(); } catch { server.Dispose(); throw; }
                     _archive = server;
@@ -45,22 +45,22 @@ namespace RhinoAlmondBridge
                 // Start before opening so a missing bundle produces a useful command error.
                 string url = ArchiveUrl;
                 OpenPanel(doc,"library");
-                RhinoApp.WriteLine("Almond Library panel opened. Drag its tab to dock it beside your viewport.");
+                RhinoApp.WriteLine("RhinoBeyond Library panel opened. Drag its tab to dock it beside your viewport.");
                 return Result.Success;
             }
             catch (Exception ex)
             {
-                RhinoApp.WriteLine("AlmondLibrary: {0}", ex.Message);
-                RhinoApp.WriteLine("Reinstall the full almondbridge package if its archive folder is missing.");
+                RhinoApp.WriteLine("BeyondLibrary: {0}", ex.Message);
+                RhinoApp.WriteLine("Reinstall the full rhinobeyondbridge package if its archive folder is missing.");
                 return Result.Failure;
             }
         }
         internal static void OpenPanel(RhinoDoc doc,string page)
         {
             string url=ArchiveUrl;
-            AlmondLibraryPanel.StartPage=page;
-            Rhino.UI.Panels.OpenPanel(AlmondLibraryPanel.PanelId,true);
-            Rhino.UI.Panels.GetPanel<AlmondLibraryPanel>(doc)?.ShowPage(page);
+            BeyondLibraryPanel.StartPage=page;
+            Rhino.UI.Panels.OpenPanel(BeyondLibraryPanel.PanelId,true);
+            Rhino.UI.Panels.GetPanel<BeyondLibraryPanel>(doc)?.ShowPage(page);
         }
 
         internal static void StopArchive()
@@ -69,22 +69,22 @@ namespace RhinoAlmondBridge
             _archive = null;
         }
     }
-    public sealed class AlmondCommand : Command
+    public sealed class BeyondCommand : Command
     {
-        public override string EnglishName => "Almond";
+        public override string EnglishName => "Beyond";
         protected override Result RunCommand(RhinoDoc doc,RunMode mode) {
-            try { AlmondLibraryCommand.OpenPanel(doc,"home");return Result.Success; }
+            try { BeyondLibraryCommand.OpenPanel(doc,"home");return Result.Success; }
             catch(Exception ex) {RhinoApp.WriteLine(ex.Message);return Result.Failure;}
         }
     }
-    public class AlmondLibraryBrowserCommand : Command
+    public class BeyondLibraryBrowserCommand : Command
     {
-        public override string EnglishName => "AlmondLibraryBrowser";
+        public override string EnglishName => "BeyondLibraryBrowser";
 
         protected override Result RunCommand(RhinoDoc doc, RunMode mode)
         {
-            try { AlmondLibraryCommand.OpenBrowser(); return Result.Success; }
-            catch (Exception ex) { RhinoApp.WriteLine("AlmondLibraryBrowser: {0}", ex.Message); return Result.Failure; }
+            try { BeyondLibraryCommand.OpenBrowser(); return Result.Success; }
+            catch (Exception ex) { RhinoApp.WriteLine("BeyondLibraryBrowser: {0}", ex.Message); return Result.Failure; }
         }
     }
 }

@@ -1,4 +1,4 @@
-﻿# Verify Antigravity CLI discovery, global rhinobeyond validation, launch flags, and terminal_almond routing.
+﻿# Verify Antigravity CLI discovery, global rhinobeyond validation, launch flags, and terminal_rhinobeyond routing.
 [CmdletBinding()]
 param([Parameter(Mandatory=$true)][string]$Antigravity, [switch]$ExecOnly, [switch]$RosterOnly)
 $ErrorActionPreference = 'Stop'
@@ -7,7 +7,7 @@ Set-StrictMode -Version Latest
 $repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../..'))
 $launcher = Join-Path $repo 'src/runtime/antigravity.ps1'
 $pathHelper = Join-Path $repo 'src/runtime/antigravity_path.ps1'
-$terminalAlmond = Join-Path $repo 'src/runtime/terminal_almond.ps1'
+$terminalRhinoBeyond = Join-Path $repo 'src/runtime/terminal_rhinobeyond.ps1'
 $probeExecutable = (Resolve-Path -LiteralPath $Antigravity).Path
 $probeDirectory = Join-Path $repo ('data/antigravity-config-' + [guid]::NewGuid().ToString('N'))
 $wrapper = Join-Path $probeDirectory 'resolve_agy.ps1'
@@ -18,9 +18,9 @@ $null = New-Item -ItemType Directory -Path $probeDirectory, $probeTemp -Force
 try {
     # 1. Verify antigravity_path.ps1 resolves the installed agy.exe cleanly.
     . $pathHelper
-    $resolved = Resolve-AlmondAntigravity -PreferredPath $probeExecutable
+    $resolved = Resolve-RhinoBeyondAntigravity -PreferredPath $probeExecutable
     if ($resolved -ine $probeExecutable) {
-        throw "Resolve-AlmondAntigravity returned $resolved instead of $probeExecutable."
+        throw "Resolve-RhinoBeyondAntigravity returned $resolved instead of $probeExecutable."
     }
 
     # 2. Check global rhinobeyond roster validation without writing temp files.
@@ -162,19 +162,19 @@ $global:LASTEXITCODE = 0
         -NoNewWindow -Wait -PassThru
     if ($child.ExitCode) { throw 'Exec stdin regression check failed.' }
 
-    # 5. Verify terminal_almond.ps1 argument validation/routing without a live Rhino pipe.
-    $ast = [System.Management.Automation.Language.Parser]::ParseFile($terminalAlmond, [ref]$null, [ref]$null)
-    if ($null -eq $ast) { throw 'Failed to parse terminal_almond.ps1.' }
+    # 5. Verify terminal_rhinobeyond.ps1 argument validation/routing without a live Rhino pipe.
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($terminalRhinoBeyond, [ref]$null, [ref]$null)
+    if ($null -eq $ast) { throw 'Failed to parse terminal_rhinobeyond.ps1.' }
     foreach ($badArgs in @(
         @('unknown'),
         @('agy', 'unknown'),
         @('agy', 'resume', 'not-a-uuid'),
         @('-Client', 'codex', 'agy')
     )) {
-        $output = & powershell.exe -NoProfile -NonInteractive -File $terminalAlmond -PipeName 'missing-pipe' -AccessToken 'tok' @badArgs 2>&1
+        $output = & powershell.exe -NoProfile -NonInteractive -File $terminalRhinoBeyond -PipeName 'missing-pipe' -AccessToken 'tok' @badArgs 2>&1
         $joined = ($output -join "`n")
-        if ($joined -notmatch 'Almond 시작 실패:') {
-            throw "Expected validation failure for terminal_almond args ($($badArgs -join ' ')), got: $joined"
+        if ($joined -notmatch 'RhinoBeyond 시작 실패:') {
+            throw "Expected validation failure for terminal_rhinobeyond args ($($badArgs -join ' ')), got: $joined"
         }
     }
     foreach ($validArgs in @(
@@ -183,10 +183,10 @@ $global:LASTEXITCODE = 0
         @('agy', 'resume'),
         @('agy', 'resume', $sessionId)
     )) {
-        $output = & powershell.exe -NoProfile -NonInteractive -File $terminalAlmond -PipeName 'missing-pipe' -AccessToken 'tok' @validArgs 2>&1
+        $output = & powershell.exe -NoProfile -NonInteractive -File $terminalRhinoBeyond -PipeName 'missing-pipe' -AccessToken 'tok' @validArgs 2>&1
         $joined = ($output -join "`n")
         if ($joined -match 'Count|사용법:|세션 ID는') {
-            throw "Unexpected argument/strict-mode failure for valid terminal_almond args ($($validArgs -join ' ')): $joined"
+            throw "Unexpected argument/strict-mode failure for valid terminal_rhinobeyond args ($($validArgs -join ' ')): $joined"
         }
     }
 

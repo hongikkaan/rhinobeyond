@@ -1,5 +1,5 @@
 """Preserve the documented parser imports and module command."""
-from almond_mcp.grasshopper.ghx_parser import (
+from rhinobeyond.grasshopper.ghx_parser import (
     CAPSULE_CAPABILITIES,
     CAPSULE_REQUIRED_KEYS,
     GHParser,

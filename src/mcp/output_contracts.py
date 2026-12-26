@@ -8,7 +8,7 @@ import json
 
 @cache
 def packaged_declarations() -> dict:
-    resource = files("almond_mcp").joinpath("public_contract_data.json")
+    resource = files("rhinobeyond").joinpath("public_contract_data.json")
     return json.loads(resource.read_text(encoding="utf-8"))
 
 
@@ -32,7 +32,7 @@ def public_tool_contract(name: str, *, document: bool = False) -> dict:
 
 def public_output_schema(name: str) -> dict:
     """Return the structured result schema for a public or internal name."""
-    from almond_mcp.public_names import public_tool_name
+    from rhinobeyond.public_names import public_tool_name
 
     contract = packaged_declarations()["tools"][public_tool_name(name)]
     return deepcopy(contract["payload_schema"])

@@ -1,4 +1,4 @@
-"""One bound Almond process, launched only by the beyond MCP host."""
+"""One bound RhinoBeyond process, launched only by the beyond MCP host."""
 from __future__ import annotations
 
 import argparse
@@ -44,9 +44,9 @@ def main() -> int:
     parser.add_argument("--port", type=int, required=True)
     parser.add_argument("--connection-id", required=True)
     args = parser.parse_args()
-    token = os.environ.pop("ALMONDRHINO_SESSION_TOKEN")
+    token = os.environ.pop("RHINOBEYOND_WORKER_SESSION_TOKEN")
     catalog = load_catalog()
-    if os.environ.pop("ALMONDRHINO_CATALOG_ID", None) != catalog_identity(catalog):
+    if os.environ.pop("RHINOBEYOND_WORKER_CATALOG_ID", None) != catalog_identity(catalog):
         raise RuntimeError("Worker source/schema differs from its client snapshot. Start a new client session before connecting.")
     check_contract(catalog)
     import mcp_server as entry
@@ -63,5 +63,5 @@ if __name__ == "__main__":
     except KeyboardInterrupt:
         raise SystemExit(130)
     except Exception as exc:
-        print(f"[Almond external worker] {exc}", file=sys.stderr)
+        print(f"[RhinoBeyond external worker] {exc}", file=sys.stderr)
         raise SystemExit(1)

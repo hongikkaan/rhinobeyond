@@ -47,7 +47,7 @@ public static class SolidIntersections
         }
         var rows = new JArray();
         var report = new JObject {
-            ["schema"] = "almond-solid-intersections/v1",
+            ["schema"] = "rhinobeyond-solid-intersections/v1",
             ["document_units"] = doc.ModelUnitSystem.ToString(),
             ["tolerance_model_units"] = tolerance,
             ["requested_pairs"] = handles.Count,

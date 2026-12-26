@@ -5,8 +5,8 @@ from uuid import UUID
 import pytest
 from fastmcp import FastMCP
 
-from almond_mcp.intersect import tools as intersect_tools
-from almond_mcp.inspect import object_inputs, object_queries, tools
+from rhinobeyond.intersect import tools as intersect_tools
+from rhinobeyond.inspect import object_inputs, object_queries, tools
 
 
 MATCH = str(UUID(int=1))
@@ -34,7 +34,7 @@ FLOOR_EMPTY = {**FLOOR, "any_of": [""]}
     ({"user_text": {"exclude": [TEXT_KEYS[0]]}}, 8, "unsupported_object_observation"),
 ])
 def test_metadata_query_arguments(tmp_path, monkeypatch, call_tool, filters, version, error):
-    monkeypatch.setenv("ALMOND_MODEL_PATH", str(tmp_path / "Walls.3dm"))
+    monkeypatch.setenv("RHINOBEYOND_MODEL_PATH", str(tmp_path / "Walls.3dm"))
     requests = []
 
     def bridge(raw):
@@ -58,7 +58,7 @@ def test_metadata_query_arguments(tmp_path, monkeypatch, call_tool, filters, ver
 
 
 def test_document_group_query_guides_public_arguments(tmp_path, monkeypatch, call_tool):
-    monkeypatch.setenv("ALMOND_MODEL_PATH", str(tmp_path / "Walls.3dm"))
+    monkeypatch.setenv("RHINOBEYOND_MODEL_PATH", str(tmp_path / "Walls.3dm"))
     group = str(UUID(int=2))
 
     def bridge(raw):
@@ -91,7 +91,7 @@ def test_document_group_query_guides_public_arguments(tmp_path, monkeypatch, cal
 
 
 def test_intersection_review_preserves_legacy_metadata(tmp_path, monkeypatch, call_tool):
-    monkeypatch.setenv("ALMOND_MODEL_PATH", str(tmp_path / "Walls.3dm"))
+    monkeypatch.setenv("RHINOBEYOND_MODEL_PATH", str(tmp_path / "Walls.3dm"))
     ids = [MATCH, str(UUID(int=2))]
     text = [{"key": "construction_detail", "any_of": ["brick"]}]
     dictionary = {"include": [FLOOR_EMPTY]}
@@ -168,7 +168,7 @@ def test_validate_filters_shorthand_and_schema(tmp_path, monkeypatch):
         "user_text": {"exclude": [{"key": "k"}], "exclude_mode": "any"}
     }
 
-    monkeypatch.setenv("ALMOND_MODEL_PATH", str(tmp_path / "Walls.3dm"))
+    monkeypatch.setenv("RHINOBEYOND_MODEL_PATH", str(tmp_path / "Walls.3dm"))
     dispatched = []
 
     def bridge(raw):

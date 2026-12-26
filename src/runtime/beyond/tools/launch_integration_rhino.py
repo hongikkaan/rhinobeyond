@@ -11,6 +11,7 @@ sys.path[:0] = [str(BEYOND), str(BEYOND.parent)]
 
 from detached_process import current_process_in_job, launch_detached
 from process_identity import process_identity_from_handle
+from retained_records import session_environment
 
 
 def _installed_rhino() -> Path:
@@ -42,7 +43,7 @@ def main():
     if model.suffix.lower() != ".3dm" or not model.is_file():
         parser.error("Select a saved Rhino .3dm document.")
 
-    if current_process_in_job() and not os.environ.get("ALMOND_DESKTOP_STOP_EVENT"):
+    if current_process_in_job() and not os.environ.get("RHINOBEYOND_DESKTOP_STOP_EVENT"):
         from desktop_runtime import run_desktop
         raise SystemExit(run_desktop(
             ["-B", "-E", "-X", "utf8", str(Path(__file__).resolve()), "--rhino", str(rhino), "--model", str(model)],
@@ -51,7 +52,7 @@ def main():
     process = launch_detached(
         [str(rhino), "/nosplash", str(model)],
         cwd=str(model.parent),
-        env=dict(os.environ),
+        env=session_environment(os.environ),
     )
     try:
         try:

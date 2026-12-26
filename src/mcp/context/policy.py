@@ -7,9 +7,9 @@ import threading
 from typing import Literal
 from fastmcp.tools import ToolResult
 
-from almond_mcp.output_contracts import packaged_declarations
-from almond_mcp.tool_declarations import declaration_sources, inspect_declarations, public_tool
-from almond_mcp.tool_response import error_payload
+from rhinobeyond.output_contracts import packaged_declarations
+from rhinobeyond.tool_declarations import declaration_sources, inspect_declarations, public_tool
+from rhinobeyond.tool_response import error_payload
 
 PACKAGE = Path(__file__).resolve().parents[1]
 BASIC_REFERENCE = Path(__file__).resolve()
@@ -52,7 +52,7 @@ def _source_ref(path: Path, digest: str) -> dict:
 def _tool_sources() -> tuple[Path, ...]:
     runtime = PACKAGE.parent / "runtime/mcp_server.py"
     # The standalone wheel excludes the checkout's execution runtime.
-    return declaration_sources(PACKAGE, document_entry=runtime if (PACKAGE / "almond_mcp.py").is_file() else None)
+    return declaration_sources(PACKAGE, document_entry=runtime if (PACKAGE / "rhinobeyond.py").is_file() else None)
 
 
 def _preset_files() -> list[Path]:
@@ -155,7 +155,7 @@ def _snapshot() -> dict:
 def startup_instructions() -> str:
     snapshot = _snapshot()
     return (
-        "Almond inspects and edits Rhino architecture and drawings. "
+        "RhinoBeyond inspects and edits Rhino architecture and drawings. "
         'Before your first design or modeling step, call context_01-get_policy tool with policy="basic" '
         "to review available tools and one-line summaries (even if your client lazy-loads tool schemas), "
         'and query policy="metadata", "about-rhino", "script_preset", or "rhinocode" (or batch policies=[...]) as needed. '

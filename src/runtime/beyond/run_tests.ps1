@@ -6,7 +6,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../..'))
 & (Join-Path $repo 'src/runtime/use_offline_environment.ps1') -Development:$Development -DotNet $DotNet -RequireDotNet -PythonExecutable $PythonExecutable -ScratchDirectory $ScratchDirectory
-$sdk = $env:ALMOND_TEST_DOTNET
+$sdk = $env:RHINOBEYOND_TEST_DOTNET
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
 $env:DOTNET_NOLOGO = '1'
 $env:DOTNET_CLI_HOME = Join-Path $repo 'data/dotnet-home'
@@ -15,7 +15,7 @@ $work = Join-Path $scratch ('c' + [guid]::NewGuid().ToString('N').Substring(0, 8
 New-Item -ItemType Directory -Path $work | Out-Null
 $previousTemp = $env:TEMP
 $previousTmp = $env:TMP
-$previousPipeHost = $env:ALMOND_PIPE_TEST_HOST
+$previousPipeHost = $env:RHINOBEYOND_PIPE_TEST_HOST
 $succeeded = $false
 
 try {
@@ -33,17 +33,17 @@ try {
     if (-not (Test-Path -LiteralPath $assembly -PathType Leaf)) {
         throw "Control pipe fixture is missing: $assembly"
     }
-    $env:ALMOND_PIPE_TEST_HOST = $assembly
+    $env:RHINOBEYOND_PIPE_TEST_HOST = $assembly
 
     $temp = Join-Path $work 'p'
-    & $env:ALMOND_TEST_PYTHON -B -X utf8 -m pytest -c (Join-Path $repo 'pyproject.toml') (Join-Path $PSScriptRoot 'tests') --basetemp $temp @TestArgs
+    & $env:RHINOBEYOND_TEST_PYTHON -B -X utf8 -m pytest -c (Join-Path $repo 'pyproject.toml') (Join-Path $PSScriptRoot 'tests') --basetemp $temp @TestArgs
     if ($LASTEXITCODE) { throw 'External connector tests failed.' }
     $succeeded = $true
 }
 finally {
     $env:TEMP = $previousTemp
     $env:TMP = $previousTmp
-    $env:ALMOND_PIPE_TEST_HOST = $previousPipeHost
+    $env:RHINOBEYOND_PIPE_TEST_HOST = $previousPipeHost
     if ($succeeded) {
         $owned = Get-Item -LiteralPath $work
         if ($owned.Parent.FullName -ne $scratch -or ($owned.Attributes -band [IO.FileAttributes]::ReparsePoint)) {

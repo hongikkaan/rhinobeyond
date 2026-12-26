@@ -23,6 +23,6 @@ Native 또는 전체 검사를 처음 실행할 개발 PC는 [오프라인 검�
 | [PlanSection Update](../../mcp/drawing/PlanSection/tests/test_update_placement.py) | 기존 JSON과 typed 배치 메타데이터가 함께 있는 도면의 높이를 유지하고, 두 값이 충돌하면 기존 도면을 보존하는지 확인한다. |
 | [Asset Panel](../Asset_Panel/tests/results_view.test.mjs) | 판정 상태에 따른 3DM 배치 버튼과 Karamba 결과의 모델 객체 검색·누락 수치 표시를 확인한다. |
 
-루트 검사의 [ArchiveHost](../RhinoAlmondBridge/tests/archive_host/ArchiveHost.csproj)는 아카이브 디코더와 HTTP 응답 테스트의 실행 도구다. HTTP 검사는 `--serve <bundle-dir> <snapshot.json>`으로 테스트용 서버를 띄운다.
+루트 검사의 [ArchiveHost](../RhinoBeyondBridge/tests/archive_host/ArchiveHost.csproj)는 아카이브 디코더와 HTTP 응답 테스트의 실행 도구다. HTTP 검사는 `--serve <bundle-dir> <snapshot.json>`으로 테스트용 서버를 띄운다.
 
-AssetVisibility, AssetPlacement와 MaterialUserText는 Rhino3dm 파일 API를 사용한다. 실제 Rhino importer, 문서의 Undo/Redo, 교차·Boolean·HLD·해치, 뷰포트, 패널 렌더링 및 RHP 로드는 별도 검증 범위다. [Undo·관측 안내](../RhinoAlmondBridge/tests/script_executor_undo/README.md)를 참고한다.
+AssetVisibility, AssetPlacement와 MaterialUserText는 Rhino3dm 파일 API를 사용한다. 실제 Rhino importer, 문서의 Undo/Redo, 교차·Boolean·HLD·해치, 뷰포트, 패널 렌더링 및 RHP 로드는 별도 검증 범위다. [Undo·관측 안내](../RhinoBeyondBridge/tests/script_executor_undo/README.md)를 참고한다.

@@ -8,7 +8,7 @@ using Rhino;
 using Rhino.DocObjects;
 using Rhino.Geometry;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     public static partial class ObjectObservation
     {
@@ -192,7 +192,7 @@ namespace RhinoAlmondBridge
             };
             foreach (var root in roots) visit(root, null, 1, new HashSet<Guid>());
             var answer = new JObject {
-                ["status"] = "success", ["schema"] = "almond-object-hierarchy/v1", ["scope"] = scope,
+                ["status"] = "success", ["schema"] = "rhinobeyond-object-hierarchy/v1", ["scope"] = scope,
                 ["result_mode"] = "hierarchy", ["source_count"] = candidates.Length, ["matched_count"] = matched.Length,
                 ["root_count"] = roots.Count, ["hierarchy_count"] = count, ["nodes"] = rows,
                 ["offset"] = offset, ["limit"] = limit, ["depth"] = depth,

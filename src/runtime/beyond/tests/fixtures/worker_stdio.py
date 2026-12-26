@@ -27,8 +27,8 @@ async def run(changed):
     async def call_tool(ctx, params):
         result = {
             "code": params.arguments["code"],
-            "caller": (params.meta or {}).get("almond/caller_request_id"),
-            "token": os.environ["ALMONDRHINO_SESSION_TOKEN"],
+            "caller": (params.meta or {}).get("rhinobeyond/caller_request_id"),
+            "token": os.environ["RHINOBEYOND_WORKER_SESSION_TOKEN"],
         }
         return types.CallToolResult(content=[], structured_content=result)
 

@@ -8,18 +8,18 @@ from pathlib import Path, PurePosixPath
 import zipfile
 
 from release_version import __version__, bridge_version
-from almond_mcp.release_validation.archive_catalogue import verify_catalogue
+from rhinobeyond.release_validation.archive_catalogue import verify_catalogue
 
-RUNTIME = {"RhinoAlmondBridge.rhp", "Almond.Engine.dll", "Microsoft.CodeAnalysis.CSharp.dll",
+RUNTIME = {"RhinoBeyondBridge.rhp", "RhinoBeyond.Engine.dll", "Microsoft.CodeAnalysis.CSharp.dll",
            "Microsoft.CodeAnalysis.dll", "Newtonsoft.Json.dll", "Porta.Pty.dll",
            "Vanara.Core.dll", "Vanara.PInvoke.Kernel32.dll", "Vanara.PInvoke.Shared.dll"}
-RUNTIME_METADATA = {"RhinoAlmondBridge.deps.json", "RhinoAlmondBridge.runtimeconfig.json"}
+RUNTIME_METADATA = {"RhinoBeyondBridge.deps.json", "RhinoBeyondBridge.runtimeconfig.json"}
 TERMINAL_LICENSES = {f"licenses/{name}-LICENSE.txt" for name in ("Porta.Pty", "Vanara", "addon-fit", "addon-image", "xterm")}
 
 
 def verify(path, rhino_sdk_version=None):
     version = bridge_version()
-    tag = re.fullmatch(rf"almondbridge-{re.escape(version)}-rh(8_\d+)-win\.yak", path.name)
+    tag = re.fullmatch(rf"rhinobeyondbridge-{re.escape(version)}-rh(8_\d+)-win\.yak", path.name)
     if tag is None or (rhino_sdk_version is not None and tag[1] != rhino_sdk_version.replace(".", "_")):
         raise ValueError("Incorrect Yak version or Rhino/platform compatibility tag")
     with zipfile.ZipFile(path) as archive:
@@ -47,10 +47,10 @@ def verify(path, rhino_sdk_version=None):
             if name not in names:
                 raise ValueError(f"Missing package file: {name}")
         manifest = archive.read("manifest.yml").decode("utf-8-sig").splitlines()
-        if f"version: {version}" not in manifest or "name: almondbridge" not in manifest:
+        if f"version: {version}" not in manifest or "name: rhinobeyondbridge" not in manifest:
             raise ValueError("Yak manifest version/name mismatch")
-        dependencies = json.loads(archive.read("RhinoAlmondBridge.deps.json"))
-        if f"RhinoAlmondBridge/{version}" not in dependencies["libraries"]:
+        dependencies = json.loads(archive.read("RhinoBeyondBridge.deps.json"))
+        if f"RhinoBeyondBridge/{version}" not in dependencies["libraries"]:
             raise ValueError("Yak manifest and Bridge runtime metadata versions differ")
         bundle = json.loads(archive.read("archive/bundle.json"))
         if bundle["version"] != __version__:

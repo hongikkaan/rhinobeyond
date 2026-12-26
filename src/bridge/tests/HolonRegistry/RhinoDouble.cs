@@ -253,7 +253,7 @@ namespace Rhino.FileIO
     }
 }
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     internal static class EditingContext
     {

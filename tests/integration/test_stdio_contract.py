@@ -421,7 +421,7 @@ def test_public_catalogs_and_guide(tmp_path):
 def test_terminal_include_text_response_mode_over_stdio(tmp_path):
     params = stdio_parameters("terminal", tmp_path)
     assert params.env is not None
-    params.env["ALMOND_TEST_RESPONSE_MODE"] = "include_text"
+    params.env["RHINOBEYOND_TEST_RESPONSE_MODE"] = "include_text"
 
     async def check():
         async with open_stdio(params) as (client, _):

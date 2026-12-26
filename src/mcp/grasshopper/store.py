@@ -1,10 +1,10 @@
-"""Grasshopper capsule registry methods for the shared AlmondStore database."""
+"""Grasshopper capsule registry methods for the shared RhinoBeyondStore database."""
 from __future__ import annotations
 
 import re
 from typing import Any
 
-from almond_mcp.store_common import _utc_now, _json, _decode
+from rhinobeyond.store_common import _utc_now, _json, _decode
 
 
 class GrasshopperStore:

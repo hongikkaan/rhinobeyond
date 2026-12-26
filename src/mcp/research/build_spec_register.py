@@ -1,6 +1,6 @@
 """Generate src/mcp/profiles/construction_system/SPEC.md from the construction manifest.
 
-Itemizes every parameter Almond's construction knowledge layer uses and
+Itemizes every parameter RhinoBeyond's construction knowledge layer uses and
 resolves each system's bci_ref section numbers against the page-indexed
 table of contents (src/mcp/profiles/construction_system/references/bci_toc.txt) of the source volume:
 

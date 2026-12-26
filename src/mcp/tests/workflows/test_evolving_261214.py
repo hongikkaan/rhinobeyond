@@ -14,16 +14,16 @@ from types import SimpleNamespace
 from fastmcp import FastMCP
 from PIL import Image as PillowImage
 
-from almond_mcp.capture import tools as capture_tools
-from almond_mcp.context import policy as context_policy
-from almond_mcp.plan import workspace as plan_workspace
-from almond_mcp.plan.migrate_plan_folders import migrate_project_plans
-from almond_mcp.retrieval_store import AlmondStore
+from rhinobeyond.capture import tools as capture_tools
+from rhinobeyond.context import policy as context_policy
+from rhinobeyond.plan import workspace as plan_workspace
+from rhinobeyond.plan.migrate_plan_folders import migrate_project_plans
+from rhinobeyond.retrieval_store import RhinoBeyondStore
 from dashboard.database import Database
 
 
 def test_capture_05_zoom_image_crop_grid_and_guards(tmp_path, monkeypatch, call_tool):
-    monkeypatch.setenv("ALMOND_PROJECT_ROOT", str(tmp_path))
+    monkeypatch.setenv("RHINOBEYOND_PROJECT_ROOT", str(tmp_path))
     sample = tmp_path / "sheet.png"
     img = PillowImage.new("RGB", (400, 200), (240, 240, 240))
     for x in range(100):
@@ -145,7 +145,7 @@ def test_capture_05_zoom_image_crop_grid_and_guards(tmp_path, monkeypatch, call_
 def test_capture_02_layout_not_supported_includes_available_model_views(tmp_path, monkeypatch, call_tool):
     model = tmp_path / "model.3dm"
     model.write_bytes(b"")
-    monkeypatch.setenv("ALMOND_MODEL_PATH", str(model))
+    monkeypatch.setenv("RHINOBEYOND_MODEL_PATH", str(model))
 
     def bridge(raw):
         req = json.loads(raw)
@@ -178,7 +178,7 @@ def test_capture_02_layout_not_supported_includes_available_model_views(tmp_path
 
 
 def test_plan_03_three_modes_hierarchical_folders_and_version_guard(tmp_path, call_tool):
-    store = AlmondStore(tmp_path / "project.sqlite3")
+    store = RhinoBeyondStore(tmp_path / "project.sqlite3")
     artifacts = plan_workspace.PlanArtifacts(
         store,
         tmp_path,
@@ -207,12 +207,12 @@ def test_plan_03_three_modes_hierarchical_folders_and_version_guard(tmp_path, ca
     _, p_started = call_tool(server, "plan_03-set_working", plan_id=pid, mode="start")
     assert p_started["status"] == "executed" and p_started["working"] is True
     assert p_started["plan_status"] == "running"
-    assert p_started["plan_artifact_dir"] == f".almond/produced/{pid}"
-    assert p_started["artifact_dir"] == f".almond/produced/{pid}/01"
+    assert p_started["plan_artifact_dir"] == f".rhinobeyond/produced/{pid}"
+    assert p_started["artifact_dir"] == f".rhinobeyond/produced/{pid}/01"
 
     _, c_started = call_tool(server, "plan_03-set_working", plan_id=cid, mode="start")
-    assert c_started["plan_artifact_dir"] == f".almond/produced/{pid}/{cid}"
-    assert c_started["artifact_dir"] == f".almond/produced/{pid}/{cid}/01"
+    assert c_started["plan_artifact_dir"] == f".rhinobeyond/produced/{pid}/{cid}"
+    assert c_started["artifact_dir"] == f".rhinobeyond/produced/{pid}/{cid}/01"
 
     # next_version seals Version 1 (including feedback) and opens Version 2 with clean feedback.
     _, v2 = call_tool(
@@ -222,7 +222,7 @@ def test_plan_03_three_modes_hierarchical_folders_and_version_guard(tmp_path, ca
         mode="next_version",
         takeaways="1F vestibule expanded with clear side bench.",
         design_rationale="Avoid blocking first stair tread.",
-        output_refs=[f"file: .almond/produced/{pid}/{cid}/01/review.pdf", "저층부.3dm"],
+        output_refs=[f"file: .rhinobeyond/produced/{pid}/{cid}/01/review.pdf", "저층부.3dm"],
         feedback="Remove inner glass box and widen matte zone.",
         grounding="Version 1 built vestibule; user requested removing inner glass box.",
     )
@@ -231,7 +231,7 @@ def test_plan_03_three_modes_hierarchical_folders_and_version_guard(tmp_path, ca
     assert v2["version_no"] == 2
     assert v2["feedback"] == ""
     assert v2["grounding"].startswith("Version 1 built vestibule")
-    assert v2["artifact_dir"] == f".almond/produced/{pid}/{cid}/02"
+    assert v2["artifact_dir"] == f".rhinobeyond/produced/{pid}/{cid}/02"
     assert v2["warnings"] and ".3dm" in v2["warnings"][0]
 
     v1_saved = store.get_plan(cid, version_no=1)
@@ -244,7 +244,7 @@ def test_plan_03_three_modes_hierarchical_folders_and_version_guard(tmp_path, ca
         "plan_03-set_working",
         plan_id=cid,
         mode="complete",
-        output_refs=[f"file: .almond/produced/{pid}/{cid}/02/final.pdf"],
+        output_refs=[f"file: .rhinobeyond/produced/{pid}/{cid}/02/final.pdf"],
     )
     assert pending["status"] == "cleanup_pending" and pending["working"] is True
     _, done = call_tool(
@@ -255,7 +255,7 @@ def test_plan_03_three_modes_hierarchical_folders_and_version_guard(tmp_path, ca
         completed_summary="1F 현관 확장 및 도면 PDF 확정",
         cleanup_confirmed=True,
         cleanup_note="임시 스터디 없음",
-        output_refs=[f"file: .almond/produced/{pid}/{cid}/02/final.pdf"],
+        output_refs=[f"file: .rhinobeyond/produced/{pid}/{cid}/02/final.pdf"],
     )
     assert done["status"] == "executed"
     assert done["plan_status"] == "completed"
@@ -264,22 +264,22 @@ def test_plan_03_three_modes_hierarchical_folders_and_version_guard(tmp_path, ca
 
 
 def test_migrate_plan_folders_moves_files_and_syncs_refs(tmp_path):
-    db_path = tmp_path / ".almond" / "scene.sqlite3"
+    db_path = tmp_path / ".rhinobeyond" / "scene.sqlite3"
     db_path.parent.mkdir(parents=True, exist_ok=True)
-    store = AlmondStore(db_path)
+    store = RhinoBeyondStore(db_path)
     p1 = store.create_plan(title="Root Plan", goal="Root")["plan_id"]
     p2 = store.create_plan(title="Second Parent", goal="Alt")["plan_id"]
     child = store.create_plan(title="Child Plan", goal="Child", parent_plan=[p1, p2])["plan_id"]
 
     # Simulate legacy dated flat folders + v01/v02 + legacy plan_revisions table.
-    legacy_root_v1 = ".almond/produced/261202_Root/v01"
-    legacy_child_v1 = ".almond/produced/261214_Child/v01"
-    legacy_child_v2 = ".almond/produced/261214_Child/v02"
+    legacy_root_v1 = ".rhinobeyond/produced/261202_Root/v01"
+    legacy_child_v1 = ".rhinobeyond/produced/261214_Child/v01"
+    legacy_child_v2 = ".rhinobeyond/produced/261214_Child/v02"
     for rel, content in (
         (f"{legacy_root_v1}/root.pdf", b"root-v1"),
         (f"{legacy_child_v1}/c1.pdf", b"child-v1"),
         (f"{legacy_child_v2}/c2.pdf", b"child-v2"),
-        (".almond/produced/261202_Root/00_shared/note.txt", b"shared-note"),
+        (".rhinobeyond/produced/261202_Root/00_shared/note.txt", b"shared-note"),
     ):
         target = tmp_path / rel
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -287,8 +287,8 @@ def test_migrate_plan_folders_moves_files_and_syncs_refs(tmp_path):
 
     with closing(sqlite3.connect(db_path)) as con, con:
         con.execute("CREATE TABLE plan_revisions (plan_id TEXT, version_no INTEGER, revision INTEGER)")
-        con.execute("UPDATE generation_plans SET artifact_dir=? WHERE plan_id=?", (".almond/produced/261202_Root", p1))
-        con.execute("UPDATE generation_plans SET artifact_dir=?, version_no=2 WHERE plan_id=?", (".almond/produced/261214_Child", child))
+        con.execute("UPDATE generation_plans SET artifact_dir=? WHERE plan_id=?", (".rhinobeyond/produced/261202_Root", p1))
+        con.execute("UPDATE generation_plans SET artifact_dir=?, version_no=2 WHERE plan_id=?", (".rhinobeyond/produced/261214_Child", child))
         con.execute(
             "UPDATE plan_versions SET artifact_dir=?, output_refs_json=? WHERE plan_id=? AND version_no=1",
             (legacy_root_v1, json.dumps([f"file: {legacy_root_v1}/root.pdf", "layout: 1F_PLAN"]), p1),
@@ -310,23 +310,23 @@ def test_migrate_plan_folders_moves_files_and_syncs_refs(tmp_path):
     result = migrate_project_plans(tmp_path, drop_legacy_revisions=True)
     assert result["dropped_plan_revisions"] is True
     assert result["moved_version_folders"] == 3
-    assert (tmp_path / f".almond/produced/{p1}/01/root.pdf").read_bytes() == b"root-v1"
-    assert (tmp_path / f".almond/produced/{p1}/00_shared/note.txt").read_bytes() == b"shared-note"
-    assert (tmp_path / f".almond/produced/{p1}/{child}/01/c1.pdf").read_bytes() == b"child-v1"
-    assert (tmp_path / f".almond/produced/{p1}/{child}/02/c2.pdf").read_bytes() == b"child-v2"
+    assert (tmp_path / f".rhinobeyond/produced/{p1}/01/root.pdf").read_bytes() == b"root-v1"
+    assert (tmp_path / f".rhinobeyond/produced/{p1}/00_shared/note.txt").read_bytes() == b"shared-note"
+    assert (tmp_path / f".rhinobeyond/produced/{p1}/{child}/01/c1.pdf").read_bytes() == b"child-v1"
+    assert (tmp_path / f".rhinobeyond/produced/{p1}/{child}/02/c2.pdf").read_bytes() == b"child-v2"
 
     c1 = store.get_plan(child, version_no=1)
     c2 = store.get_plan(child, version_no=2)
-    assert c1["artifact_dir"] == f".almond/produced/{p1}/{child}/01"
-    assert c1["output_refs"] == [f"file: .almond/produced/{p1}/{child}/01/c1.pdf", "named view: Entry"]
-    assert c1["artifact_refs"] == [f".almond/produced/{p1}/{child}/01/c1.pdf"]
-    assert c2["input_refs"] == [f"file: .almond/produced/{p1}/01/root.pdf"]
-    assert c2["output_refs"] == [f"file: .almond/produced/{p1}/{child}/02/c2.pdf"]
+    assert c1["artifact_dir"] == f".rhinobeyond/produced/{p1}/{child}/01"
+    assert c1["output_refs"] == [f"file: .rhinobeyond/produced/{p1}/{child}/01/c1.pdf", "named view: Entry"]
+    assert c1["artifact_refs"] == [f".rhinobeyond/produced/{p1}/{child}/01/c1.pdf"]
+    assert c2["input_refs"] == [f"file: .rhinobeyond/produced/{p1}/01/root.pdf"]
+    assert c2["output_refs"] == [f"file: .rhinobeyond/produced/{p1}/{child}/02/c2.pdf"]
 
 
 def test_dashboard_plan_outline_includes_children_and_versions(tmp_path):
     db_path = tmp_path / "tree.sqlite3"
-    store = AlmondStore(db_path)
+    store = RhinoBeyondStore(db_path)
     store.upsert_project_file("Lower.3dm")
     root_id = store.create_plan(title="Grand Stair", goal="Overall", file_name=["Lower.3dm"])["plan_id"]
     child_id = store.create_plan(title="1F Entry", goal="Entry", parent_plan=[root_id], file_name=["Lower.3dm"])["plan_id"]

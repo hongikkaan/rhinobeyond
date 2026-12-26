@@ -5,7 +5,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-namespace AlmondEngine;
+namespace RhinoBeyond.Engine;
 
 public sealed class SessionPaths
 {
@@ -29,7 +29,7 @@ public sealed class SessionPaths
     internal SessionPaths(string modelPath, string token)
     {
         ModelPath = modelPath;
-        Storage = Path.Combine(Path.GetDirectoryName(modelPath)!, ".almond");
+        Storage = Path.Combine(Path.GetDirectoryName(modelPath)!, ".rhinobeyond");
         SessionDir = Path.Combine(Storage, ".sessions", token);
         CallRoot = Path.Combine(Temp, "python", token);
     }
@@ -43,7 +43,7 @@ public static class SessionFiles
     public static SessionPaths Paths(string modelPath, string slot, string token, bool create = false)
     {
         if (slot.Length != 1 || !Slots.Contains(slot, StringComparison.Ordinal))
-            throw new ArgumentException("Invalid Almond slot.", nameof(slot));
+            throw new ArgumentException("Invalid RhinoBeyond slot.", nameof(slot));
         CheckToken(token);
         var model = Canonical(modelPath);
         if (!File.Exists(model) || !Path.GetExtension(model).Equals(".3dm", StringComparison.OrdinalIgnoreCase) ||
@@ -51,10 +51,11 @@ public static class SessionFiles
             throw new IOException("An existing saved .3dm file is required.");
         if (model.StartsWith(@"\\", StringComparison.Ordinal) ||
             new DriveInfo(Path.GetPathRoot(model)!).DriveType == DriveType.Network ||
-            model.Split('\\', '/').Any(p => p.Equals(".almond", StringComparison.OrdinalIgnoreCase)))
-            throw new IOException("Use a local model outside .almond.");
+            model.Split('\\', '/').Any(StorageTransition.Reserved))
+            throw new IOException("Use a local model outside current and previous project storage folders.");
         var paths = new SessionPaths(model, token);
         CheckPlainPath(model);
+        StorageTransition.CheckProject(paths);
         CheckPlainPath(paths.SessionDir);
         CheckPlainPath(paths.CallRoot);
         if (create)

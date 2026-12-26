@@ -6,11 +6,11 @@
 
 ## Native frame solver
 
-`analysis_02-validate_structure` tool analyses line models (beams, columns, trusses, frames) with Almond's own 3D frame solver by default. Users no longer need Karamba3D for these; Karamba remains available for shells and as a cross-check.
+`analysis_02-validate_structure` tool analyses line models (beams, columns, trusses, frames) with RhinoBeyond's own 3D frame solver by default. Users no longer need Karamba3D for these; Karamba remains available for shells and as a cross-check.
 
 | | Native (`engine="auto"` / `"native"`) | Karamba (`engine="karamba"`) |
 | --- | --- | --- |
-| Install | nothing beyond almond-mcp + RhinoAlmondBridge | Karamba3D 3.1 licence (trial: 20 members) |
+| Install | nothing beyond rhinobeyond + RhinoBeyondBridge | Karamba3D 3.1 licence (trial: 20 members) |
 | Elements | straight beams (axial, torsion, biaxial bending), truss bars | beams, shells |
 | `analysis_method` | `"native"` | `"api"` / `"template"` / `"rule_based"` |
 
@@ -19,11 +19,11 @@
 Combination factors, material factors and the deflection limit come from a design code profile:
 the built-in Eurocode recommended values by default, a National Annex file you add, or `off` (unfactored). See [design code profiles](PROFILES-SPEC.md).
 
-## In the Almond panel
+## In the RhinoBeyond panel
 
-See the [Structure workspace tutorial](guides/tutorial.md) for model capture, engine controls, result tables and CSV export. The panel runs `almond-mcp solve` out of process using `structure_study.py` (JSON in, JSON out). The panel and `analysis_03-visualize_structure` tool share `native_structure` and `structure_study.draw_message`.
+See the [Structure workspace tutorial](guides/tutorial.md) for model capture, engine controls, result tables and CSV export. The panel runs `rhinobeyond solve` out of process using `structure_study.py` (JSON in, JSON out). The panel and `analysis_03-visualize_structure` tool share `native_structure` and `structure_study.draw_message`.
 
-The plugin uses the registered checkout's `src/engine/.venv/Scripts/python.exe` to run its fixed `src/runtime/solve.py` launcher. Python runs in isolated mode; the launcher checks that the single installed Almond distribution is editable and that its metadata and imported source point to this checkout before loading the solver. Missing or mismatched files stop execution. There is no remote-package fallback or command override. The daily runtime's AppData library paths and explicit library overrides are preserved. A protocol number in every request and reply catches a plugin/solver mismatch.
+The plugin uses the registered checkout's `src/engine/.venv/Scripts/python.exe` to run its fixed `src/runtime/solve.py` launcher. Python runs in isolated mode; the launcher checks that the single installed RhinoBeyond distribution is editable and that its metadata and imported source point to this checkout before loading the solver. Missing or mismatched files stop execution. There is no remote-package fallback or command override. The daily runtime's AppData library paths and explicit library overrides are preserved. A protocol number in every request and reply catches a plugin/solver mismatch.
 
 ## Live view
 
@@ -120,11 +120,11 @@ Recommended values of EN 1990 Table A1.2(B) (γ_G 1.35, γ_Q 1.5, ψ0 0.7 for ca
 
 - **Load data:** `asset/models/GeneratedAssetfiles/structural-loads.json` gives each of the 50 library assets an estimated self weight (dead) and in-use load (imposed: occupants at 80 kg, water in a filled bath, books on shelves), with category defaults for other libraries.
   These are typical-product estimates, not measured or manufacturer data. The internal asset passport reader also retains `structural_loads`.
-- **Placements:** Rhino objects tagged with an Almond asset id (`Almond.AssetId`, `asset_id`) via the bridge's `asset_placements` message. Scene ledger IDs are not public load inputs.
+- **Placements:** Rhino objects tagged with a RhinoBeyond asset id (`RhinoBeyond.AssetId`, `asset_id`) via the bridge's `asset_placements` message. Scene ledger IDs are not public load inputs.
 - **Load path:** floor items load the highest frame level up to 1.6 m below their base (a lamp on a desk still loads the floor); ceiling items hang from the lowest level up to 1.5 m above their top. The load goes to the nearest member, or is shared by the lever rule between the two parallel members either side (a floor spanning one way between them). Members are split at the load points, so point loads are exact.
 - **Not applied, and reported why:** wall-mounted items, ground-only items (trees, cars, street furniture), structural elements, assets outside the frame's plan, and assets with no frame level below.
 - **Sizes:** the load is the nominal product's. A placement whose plan size differs from the catalogue product by more than 1.5× (or less than 0.67×) is flagged, not rescaled:
-  Almond's placement scale usually corrects generated-mesh proportions.
+  RhinoBeyond's placement scale usually corrects generated-mesh proportions.
 
 **Asset loads and floor loads.** A code imposed floor load (`floor_load_kn_m2`, e.g.
 EN 1991-1-1 category A, 1.5–2.0 kN/m²) already covers movable furniture and people. Use asset loads to check heavy, specific items (a filled bath, full bookshelves, a kitchen island) on top of the floor load — accepting some double counting as conservative — or on their own with the superimposed dead load as a furniture check.

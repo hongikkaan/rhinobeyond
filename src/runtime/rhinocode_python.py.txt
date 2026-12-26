@@ -1,7 +1,7 @@
 #! python __PYTHON__
 # -*- coding: utf-8 -*-
 # async: false
-"""Generated Almond synchronous execution wrapper. Trusted source, not a sandbox."""
+"""Generated RhinoBeyond synchronous execution wrapper. Trusted source, not a sandbox."""
 import base64
 import hashlib
 import io
@@ -144,7 +144,7 @@ def _main():
                  ("token", "operation_id", "request_id", "nonce", "source_hash", "target"))
     if "layout" in request:
         final["layout"] = request["layout"]
-    final.update(schema="almond-rhinocode-completion", version=1, execution_complete=True,
+    final.update(schema="rhinobeyond-rhinocode-completion", version=1, execution_complete=True,
                  status="rejected", mutation_state="not_started", user_code_started=False,
                  user_code_completed=False, result_available=False, cleanup_errors=[])
     stage = "initialization"
@@ -173,7 +173,7 @@ def _main():
         if not Rhino.RhinoApp.IsOnMainThread:
             raise RuntimeError("Synchronous document execution requires the Rhino UI thread.")
         _atomic_json(os.path.join(directory, "started.json"),
-                     dict(final, schema="almond-rhinocode-started", execution_complete=False), 65536)
+                     dict(final, schema="rhinobeyond-rhinocode-started", execution_complete=False), 65536)
         stage = "compile"
         if request["language"] in ("command", "csharp-script"):
             if not Rhino.Commands.Command.InScriptRunnerCommand():
@@ -192,8 +192,8 @@ def _main():
         os.chdir(working_directory)
         artifact_path = (os.path.join(_payload["project_root"], _payload["artifact_dir"])
                          if _payload["artifact_dir"] else "")
-        environment = dict(ALMOND_PROJECT_ROOT=_payload["project_root"],
-                           ALMOND_MODEL_PATH=target["model_path"], ALMOND_ARTIFACT_DIR=artifact_path)
+        environment = dict(RHINOBEYOND_PROJECT_ROOT=_payload["project_root"],
+                           RHINOBEYOND_MODEL_PATH=target["model_path"], RHINOBEYOND_ARTIFACT_DIR=artifact_path)
         previous_environment = dict((key, os.environ.get(key)) for key in environment)
         os.environ.update(environment)
         if request["language"] != "csharp-script":
@@ -201,7 +201,7 @@ def _main():
                     _Log(os.path.join(directory, "stderr.txt"))]
             sys.stdout, sys.stderr = logs
         final["undo"] = dict(before=int(doc.CurrentUndoRecordSerialNumber), owned=0, ended=False)
-        undo = int(doc.BeginUndoRecord("Almond RhinoCode"))
+        undo = int(doc.BeginUndoRecord("RhinoBeyond RhinoCode"))
         final["undo"]["owned"] = undo
         doc.Views.RedrawEnabled = False
         namespace = dict(__name__="__main__", __file__=os.path.join(directory, "source.py"),
@@ -231,7 +231,7 @@ def _main():
             with io.open(child_path, "r", encoding="utf-8-sig") as stream:
                 child = json.load(stream)
             if (not isinstance(child, dict)
-                    or child.get("schema") != "almond-rhinocode-completion"
+                    or child.get("schema") != "rhinobeyond-rhinocode-completion"
                     or type(child.get("version")) is not int or child["version"] != 1
                     or child.get("execution_complete") is not True
                     or child.get("status") not in ("executed", "error", "rejected")

@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from almond_mcp.analysis import structure_study
+from rhinobeyond.analysis import structure_study
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -35,11 +35,11 @@ def panel_report(reply) -> dict[str, Any]:
                 view=reply["settings"]["view"], drawn=True, buckling=reply.get("buckling")))
 
 
-@pytest.mark.parametrize("web", ["src/bridge/Asset_Panel/web", "src/rhp/RhinoAlmondBridge/plugin-runtime/archive/ui"],
+@pytest.mark.parametrize("web", ["src/bridge/Asset_Panel/web", "src/rhp/RhinoBeyondBridge/plugin-runtime/archive/ui"],
                          ids=["source", "bundle"])
 def test_buckling_view_verdict(tmp_path, web):
     web = ROOT / web
-    for filename in ("analysis-view.mjs", "karamba.js", "results-view.mjs", "results.js"):
+    for filename in ("analysis-view.mjs", "preferences.mjs", "karamba.js", "results-view.mjs", "results.js"):
         shutil.copyfile(web / filename, tmp_path / filename)
     (tmp_path / "package.json").write_text('{"type":"module"}', encoding="utf-8")
 

@@ -1,21 +1,21 @@
 #nullable enable
 using System;
 using System.Runtime.InteropServices;
-using RuntimeEnvironment = AlmondEngine.RuntimeEnvironment;
+using RuntimeEnvironment = RhinoBeyond.Engine.RuntimeEnvironment;
 using Eto.Drawing;
 using Eto.Forms;
 using Rhino;
 using Rhino.Commands;
 
-namespace RhinoAlmondBridge;
+namespace RhinoBeyondBridge;
 
 // Existing Rhino dock/float UI; the database viewer remains the same local web app.
 [Guid("8636a0f8-b78c-4c47-b09f-bae925ddbd64")]
-public sealed class AlmondDashboardPanel : Panel, Rhino.UI.IPanel
+public sealed class BeyondDashboardPanel : Panel, Rhino.UI.IPanel
 {
-    public static Guid PanelId => typeof(AlmondDashboardPanel).GUID;
+    public static Guid PanelId => typeof(BeyondDashboardPanel).GUID;
     static readonly DashboardCoordinator shared = new(new DashboardDocumentSession(database =>
-        new DashboardRuntime(RuntimeEnvironment.RuntimeDirectory(typeof(AlmondDashboardPanel).Assembly.Location),
+        new DashboardRuntime(RuntimeEnvironment.RuntimeDirectory(typeof(BeyondDashboardPanel).Assembly.Location),
             database: database)));
     readonly DashboardCoordinator coordinator;
     readonly Panel viewer = new();
@@ -28,9 +28,9 @@ public sealed class AlmondDashboardPanel : Panel, Rhino.UI.IPanel
     int request;
     Uri? loadedAddress;
 
-    public AlmondDashboardPanel() : this(shared) { }
+    public BeyondDashboardPanel() : this(shared) { }
 
-    internal AlmondDashboardPanel(DashboardCoordinator coordinator)
+    internal BeyondDashboardPanel(DashboardCoordinator coordinator)
     {
         this.coordinator = coordinator;
         MinimumSize = new Size(480, 240);
@@ -152,19 +152,19 @@ public sealed class AlmondDashboardPanel : Panel, Rhino.UI.IPanel
     internal static void StopAll() => shared.Stop();
 }
 
-public sealed class AlmondDashboardCommand : Rhino.Commands.Command
+public sealed class BeyondDashboardCommand : Rhino.Commands.Command
 {
     static bool panelRegistered;
 
-    public override string EnglishName => "AlmondDashboard";
+    public override string EnglishName => "BeyondDashboard";
 
     void EnsurePanelRegistered()
     {
         if (panelRegistered) return;
         // Rhino discovers public commands through PlugIn.CreateCommands.
         // The feature owns panel registration rather than extending Bridge OnLoad.
-        Rhino.UI.Panels.RegisterPanel(PlugIn, typeof(AlmondDashboardPanel), "Dashboard",
-            typeof(AlmondDashboardPanel).Assembly, "RhinoAlmondBridge.Resources.almond.ico", Rhino.UI.PanelType.PerDoc);
+        Rhino.UI.Panels.RegisterPanel(PlugIn, typeof(BeyondDashboardPanel), "Dashboard",
+            typeof(BeyondDashboardPanel).Assembly, "RhinoBeyondBridge.Resources.rhinobeyond.ico", Rhino.UI.PanelType.PerDoc);
         RhinoApp.Closing += OnRhinoClosing;
         panelRegistered = true;
     }
@@ -172,14 +172,14 @@ public sealed class AlmondDashboardCommand : Rhino.Commands.Command
     static void OnRhinoClosing(object? sender, EventArgs e)
     {
         RhinoApp.Closing -= OnRhinoClosing;
-        try { AlmondDashboardPanel.StopAll(); }
-        catch (Exception ex) { RhinoApp.WriteLine("AlmondDashboard: {0}", ex.Message); }
+        try { BeyondDashboardPanel.StopAll(); }
+        catch (Exception ex) { RhinoApp.WriteLine("BeyondDashboard: {0}", ex.Message); }
     }
 
     static void OpenPanel(RhinoDoc? doc)
     {
-        var existing = doc == null ? null : Rhino.UI.Panels.GetPanel<AlmondDashboardPanel>(doc);
-        Rhino.UI.Panels.OpenPanel(AlmondDashboardPanel.PanelId, true);
+        var existing = doc == null ? null : Rhino.UI.Panels.GetPanel<BeyondDashboardPanel>(doc);
+        Rhino.UI.Panels.OpenPanel(BeyondDashboardPanel.PanelId, true);
         // New panels select in their constructor. Explicit reopening resets a
         // manually selected DB back to the active Rhino document's project DB.
         existing?.Open(reselect: true);
@@ -187,6 +187,6 @@ public sealed class AlmondDashboardCommand : Rhino.Commands.Command
     protected override Result RunCommand(RhinoDoc doc, RunMode mode)
     {
         try { EnsurePanelRegistered(); OpenPanel(doc); return Result.Success; }
-        catch (Exception ex) { RhinoApp.WriteLine("AlmondDashboard: {0}", ex.Message); return Result.Failure; }
+        catch (Exception ex) { RhinoApp.WriteLine("BeyondDashboard: {0}", ex.Message); return Result.Failure; }
     }
 }

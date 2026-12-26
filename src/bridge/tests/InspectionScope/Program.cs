@@ -4,7 +4,7 @@ using Rhino;
 using Rhino.Display;
 using Rhino.DocObjects;
 using Rhino.Geometry;
-using RhinoAlmondBridge;
+using RhinoBeyondBridge;
 
 // A copied mode can have a built-in name. Menu order and IDs still control selection.
 var wire = new DisplayModeDescription { Id = DisplayModeDescription.WireframeId, EnglishName = "선 보기" };

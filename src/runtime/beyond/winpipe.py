@@ -31,9 +31,9 @@ class PipeControl:
         if identity["process_start_ticks"] != str(self.record["process_start_ticks"]):
             raise ControlError("The advertised Rhino process has changed.")
         pipe = self.record["pipe"]
-        expected = f"AlmondRhino-{identity['pid']}-"
+        expected = f"RhinoBeyond-{identity['pid']}-"
         if not isinstance(pipe, str) or not pipe.startswith(expected) or any(c in pipe for c in "\\/"):
-            raise ControlError("Invalid AlmondRhino pipe address.")
+            raise ControlError("Invalid RhinoBeyond pipe address.")
         deadline = time.monotonic() + min(self.timeout, 3.0)
         while True:
             try:
@@ -106,7 +106,7 @@ def read_hosts(data: Path) -> list[dict]:
     for path in sorted((data / "hosts").glob("*.json")):
         try:
             record = json.loads(path.read_text(encoding="utf-8-sig"))
-            if record.get("schema") != "almond-rhino-host" or record.get("protocol") != 1:
+            if record.get("schema") != "rhinobeyond-rhino-host" or record.get("protocol") != 1:
                 continue
             if path.stem != record.get("host_id"):
                 continue

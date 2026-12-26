@@ -6,13 +6,13 @@ from types import SimpleNamespace
 import pytest
 from fastmcp import FastMCP
 
-from almond_mcp.plan.tools import register
-from almond_mcp.retrieval_store import AlmondStore
+from rhinobeyond.plan.tools import register
+from rhinobeyond.retrieval_store import RhinoBeyondStore
 
 
 def test_independent_plan_files(tmp_path):
     database = tmp_path / 'project.sqlite3'
-    store = AlmondStore(database)
+    store = RhinoBeyondStore(database)
     for name in ('Hall.3dm', 'Entry.3dm'):
         store.upsert_project_file(name)
     phase = store.create_phase('Survey')
@@ -29,7 +29,7 @@ def test_independent_plan_files(tmp_path):
 
 def test_migrate_phase_file_targets(tmp_path, call_tool):
     database = tmp_path / 'project.sqlite3'
-    store = AlmondStore(database)
+    store = RhinoBeyondStore(database)
     files = ['Existing.3dm', 'Proposed.3dm']
     for name in [*files, 'Site.3dm']:
         store.upsert_project_file(name)
@@ -73,7 +73,7 @@ def test_migrate_phase_file_targets(tmp_path, call_tool):
         db.execute('INSERT INTO _project_file_locations(file_name,model_path) VALUES(?,?)', ('Site.3dm', source_model))
 
     with ThreadPoolExecutor(max_workers=2) as workers:
-        migrated, reopened = workers.map(AlmondStore, [database, database])
+        migrated, reopened = workers.map(RhinoBeyondStore, [database, database])
     expected = [(existing, files[:1]), (proposed, files[1:]), (both, files[::-1]), (excluded, files[:1]), (unclear, []),
                 (unphased, ['Site.3dm']), (outside_phase, ['Site.3dm']), (copies, []),
                 (moved_scene, []), (edited, ['Site.3dm']), (conflict, [])]
@@ -93,7 +93,7 @@ def test_migrate_phase_file_targets(tmp_path, call_tool):
     assert detail['phase']['legacy_file_candidates'] == files
 
     changed = migrated.edit_plan(existing['plan_id'], file_name=[]).record
-    assert AlmondStore(database).get_plan(existing['plan_id']) == changed
+    assert RhinoBeyondStore(database).get_plan(existing['plan_id']) == changed
     assert [row['file_name'] for row in migrated.list_project_files()['files']] == [*files, 'Site.3dm']
 
 
@@ -112,7 +112,7 @@ def test_legacy_file_ids_are_preserved(tmp_path):
             INSERT INTO generation_phases VALUES('phase_legacy','Survey','','2026','2026','b');
             INSERT INTO generation_phase_files VALUES('phase_legacy','a',1),('phase_legacy','b',0);
         """)
-    store = AlmondStore(database)
+    store = RhinoBeyondStore(database)
     assert store.get_phase('phase_legacy')['legacy_file_candidates'] == ['B.3dm', 'A.3dm']
     assert store.create_plan('Continue survey', phase_id='phase_legacy')['file_name'] == []
 
@@ -143,7 +143,7 @@ def test_legacy_ledger_backup(tmp_path):
         db.execute("""INSERT INTO document_objects VALUES
                    (7,?,'legacy-object','hall','Brep',0,1100,0,2400,0,3500,'2026')""", (model,))
 
-    migrated = AlmondStore(database).get_component("hall")
+    migrated = RhinoBeyondStore(database).get_component("hall")
     assert migrated["name"] == "Entrance hall"
     assert migrated["object_count"] == 1
     assert migrated["bounds_mm"] == [0, 0, 0, 1100, 2400, 3500]
@@ -152,7 +152,7 @@ def test_legacy_ledger_backup(tmp_path):
         assert db.execute("SELECT name FROM components").fetchall() == [("Entrance hall",)]
         assert db.execute("SELECT id, rhino_guid, component_id FROM document_objects").fetchall() == [(7, "legacy-object", "hall")]
         assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
-    assert AlmondStore(database).get_component("hall") == migrated
+    assert RhinoBeyondStore(database).get_component("hall") == migrated
     assert list(tmp_path.glob("*.bak")) == [backup]
 
 
@@ -166,7 +166,7 @@ def test_filename_collision(tmp_path):
     before = database.read_bytes()
 
     with pytest.raises(ValueError, match="unique filenames") as error:
-        AlmondStore(database)
+        RhinoBeyondStore(database)
 
     assert original in str(error.value) and duplicate in str(error.value)
     assert database.read_bytes() == before

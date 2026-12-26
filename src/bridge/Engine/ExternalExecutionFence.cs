@@ -4,7 +4,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-namespace AlmondEngine;
+namespace RhinoBeyond.Engine;
 
 /// <summary>Retains session ownership while official CLI work can still execute.</summary>
 internal static class ExternalExecutionFence
@@ -24,7 +24,7 @@ internal static class ExternalExecutionFence
             try
             {
                 var value = journal.RootElement;
-                if (!Header(value, "almond-rhinocode-execution") || Text(value, "token") != token)
+                if (!Header(value, "rhinobeyond-rhinocode-execution") || Text(value, "token") != token)
                     return true;
                 var operation = Text(value, "operation_id");
                 var request = Text(value, "request_id");
@@ -67,7 +67,7 @@ internal static class ExternalExecutionFence
                 if (new FileInfo(finalPath).Length > 65536) return true;
                 using var final = SessionFiles.ReadJson(finalPath);
                 var receipt = final.RootElement;
-                if (!Header(receipt, "almond-rhinocode-completion") ||
+                if (!Header(receipt, "rhinobeyond-rhinocode-completion") ||
                     !receipt.TryGetProperty("execution_complete", out var complete) || complete.ValueKind != JsonValueKind.True ||
                     Text(receipt, "status") is not ("success" or "error" or "rejected") ||
                     Text(receipt, "mutation_state") is not ("completed" or "partial" or "not_started" or "unknown"))
@@ -99,7 +99,7 @@ internal static class ExternalExecutionFence
         try
         {
             var record = document.RootElement;
-            if (Text(record, "schema") != "almond-owned-process") throw new InvalidDataException("Unknown process evidence");
+            if (Text(record, "schema") != "rhinobeyond-owned-process") throw new InvalidDataException("Unknown process evidence");
             var owner = record.GetProperty("owner");
             foreach (var key in new[] { "token", "operation_id", "request_id", "nonce", "source_hash" })
                 if (Text(owner, key) != Text(journal, key)) throw new InvalidDataException("Different process owner");

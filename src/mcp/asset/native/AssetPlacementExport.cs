@@ -1,24 +1,19 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
-using System.Linq;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using Rhino;
 using Rhino.DocObjects;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     /// <summary>
-    /// "asset_placements": placed library assets in the document (objects tagged with an Almond
+    /// "asset_placements": placed library assets in the document (objects tagged with a RhinoBeyond
     /// asset id) as world bounding boxes in meters, for structural loads from asset passports.
     /// Optional "guids" limits the export; hidden objects are skipped unless "include_hidden".
     /// </summary>
     public static class AssetPlacementExport
     {
-        private static readonly string[] IdKeys = { "asset_id", "Almond.AssetId", "almond.asset_id" };
-        private static readonly string[] ScaleKeys = { "scale", "Almond.UniformScale" };
-
         public static string Handle(JObject jobj) => Handle(RhinoDoc.ActiveDoc, jobj);
 
         internal static string Handle(RhinoDoc doc, JObject jobj)
@@ -35,18 +30,12 @@ namespace RhinoAlmondBridge
             foreach (var o in doc.Objects.GetObjectList(settings))
             {
                 if (!includeHidden && !o.Visible) continue;
-                string id = IdKeys.Select(k => o.Attributes.GetUserString(k)).FirstOrDefault(v => !string.IsNullOrWhiteSpace(v));
-                if (id == null) continue;
                 if (filter != null && !filter.Contains(o.Id.ToString())) continue;
+                string id = ModelKeyReader.AssetId(o.Attributes.GetUserString);
+                if (id == null) continue;
                 var bb = o.Geometry.GetBoundingBox(true);
                 if (!bb.IsValid) continue;
-                double scale = 1.0;
-                foreach (var k in ScaleKeys)
-                {
-                    var v = o.Attributes.GetUserString(k);
-                    if (!string.IsNullOrWhiteSpace(v) && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var sc) && sc > 0)
-                    { scale = sc; break; }
-                }
+                double scale = ModelKeyReader.Scale(o.Attributes.GetUserString);
                 placements.Add(new
                 {
                     id = o.Id.ToString(),

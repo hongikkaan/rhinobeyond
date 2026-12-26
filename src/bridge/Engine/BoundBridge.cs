@@ -8,7 +8,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Win32.SafeHandles;
 
-namespace AlmondEngine;
+namespace RhinoBeyond.Engine;
 
 /// <summary>Owns only its transport. The original plugin's server and helpers remain untouched.</summary>
 public sealed class BoundBridge : IDisposable
@@ -85,13 +85,13 @@ public sealed class BoundBridge : IDisposable
             if (File.Exists(readyPath)) ValidateBinding();
             target.Validate(modelPath, documentSerial);
             processLease = CreateEventW(IntPtr.Zero, true, false,
-                @"Local\Almond_Rhino_" + Environment.ProcessId + "_" + startTicks);
+                @"Local\RhinoBeyond_Rhino_" + Environment.ProcessId + "_" + startTicks);
             int error = Marshal.GetLastWin32Error();
             if (processLease.IsInvalid || error == 183)
             {
                 processLease.Dispose();
                 processLease = null;
-                throw new IOException("This Rhino process already owns an Almond native session.");
+                throw new IOException("This Rhino process already owns a RhinoBeyond native session.");
             }
             try
             {
@@ -169,7 +169,7 @@ public sealed class BoundBridge : IDisposable
         using var json = SessionFiles.ReadJson(readyPath);
         var value = json.RootElement;
         var slot = SessionFiles.Text(value, "label");
-        if (SessionFiles.Text(value, "schema") != "almond-project" ||
+        if (SessionFiles.Text(value, "schema") != "rhinobeyond-project" ||
             value.GetProperty("storage_protocol").GetInt32() != SessionFiles.StorageProtocol ||
             SessionFiles.Text(value, "token") != token || value.GetProperty("valid").ValueKind != JsonValueKind.True ||
             value.GetProperty("pid").GetInt32() != Environment.ProcessId ||
@@ -190,7 +190,7 @@ public sealed class BoundBridge : IDisposable
     {
         using var json = SessionFiles.ReadJson(paths.WorkerPath);
         var value = json.RootElement;
-        if (SessionFiles.Text(value, "schema") != "almond-worker" || SessionFiles.Text(value, "token") != token)
+        if (SessionFiles.Text(value, "schema") != "rhinobeyond-worker" || SessionFiles.Text(value, "token") != token)
             throw new IOException("The worker generation changed.");
         var worker = new WorkerIdentity(value.GetProperty("pid").GetInt32(), SessionFiles.Scalar(value, "process_start_ticks"));
         if (!worker.IsAlive()) throw new IOException("The registered worker ended or its PID was reused.");
@@ -206,7 +206,7 @@ public sealed class BoundBridge : IDisposable
         var id = SessionFiles.Text(value, "operation_id");
         SessionFiles.CheckToken(id);
         var temp = SessionFiles.Text(value, "temp");
-        if (SessionFiles.Text(value, "schema") != "almond-operation" || SessionFiles.Text(value, "token") != token ||
+        if (SessionFiles.Text(value, "schema") != "rhinobeyond-operation" || SessionFiles.Text(value, "token") != token ||
             SessionFiles.Text(value, "state") != "running" || value.GetProperty("worker_pid").GetInt32() != worker.Pid ||
             SessionFiles.Scalar(value, "worker_start_ticks") != worker.StartTicks ||
             !SessionFiles.Same(temp, Path.Combine(paths.CallRoot, id)) || !Directory.Exists(temp))
@@ -246,7 +246,7 @@ public sealed class BoundBridge : IDisposable
         var names = new HashSet<string>(StringComparer.Ordinal);
         if (value.EnumerateObject().Any(property => !names.Add(property.Name)))
             throw new IOException("The native request envelope contains a duplicate field.");
-        if (Text(value, "schema") != "almond-native-request" ||
+        if (Text(value, "schema") != "rhinobeyond-native-request" ||
             !value.TryGetProperty("storage_protocol", out var protocol) ||
             !protocol.TryGetInt32(out int version) || version != SessionFiles.StorageProtocol)
             throw new IOException("The native request requires the bound protocol envelope.");
@@ -260,7 +260,7 @@ public sealed class BoundBridge : IDisposable
     }
 
     static string ResponseEnvelope(Ticket ticket, string payload) => JsonSerializer.Serialize(new {
-        schema = "almond-native-response", storage_protocol = SessionFiles.StorageProtocol,
+        schema = "rhinobeyond-native-response", storage_protocol = SessionFiles.StorageProtocol,
         token = ticket.RequestToken, operation_id = ticket.RequestOperation, request_id = ticket.RequestId,
         completion_status = ticket.Request?.Completion ?? "rejected", native_sequence = ticket.NativeSequence, payload
     });
@@ -365,7 +365,7 @@ public sealed class BoundBridge : IDisposable
                     }
                 }
                 payload = JsonSerializer.Serialize(new {
-                    status = "error", message = ex.GetBaseException().Message, source = "almond-bound-bridge"
+                    status = "error", message = ex.GetBaseException().Message, source = "rhinobeyond-bound-bridge"
                 });
             }
             // Exactly one reply attempt: a partial write must never be followed by another frame.
@@ -398,7 +398,7 @@ public sealed class BoundBridge : IDisposable
         try
         {
             SessionFiles.WriteJson(paths.NativePath, new {
-                schema = "almond-native", storage_protocol = SessionFiles.StorageProtocol, token,
+                schema = "rhinobeyond-native", storage_protocol = SessionFiles.StorageProtocol, token,
                 capabilities = new { rhinocode_fence = 1 },
                 operation_id = requests.OperationId, request_id = lastRequestId, pending = requests.Pending, phase, sequence = ++sequence,
                 completion_status = requests.Completion,

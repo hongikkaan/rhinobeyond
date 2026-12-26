@@ -16,6 +16,7 @@ def test_edited_contract_or_worker_source_blocks_connection(monkeypatch):
     read_bytes = Path.read_bytes
     for source in (host_runtime.CHECKOUT / "TOOL-DECLARATIONS-CURRENT.md",
                    host_runtime.DOCUMENT_RUNTIME / "metadata_io.py",
+                   host_runtime.DOCUMENT_RUNTIME / "retained_records.py",
                    host_runtime.DOCUMENT_RUNTIME / "operation_record.py"):
         # Simulate one edit after startup without touching another worker's checkout.
         with monkeypatch.context() as patch:
@@ -42,7 +43,14 @@ def test_worker_verifies_contract_and_forwards_call_identity(monkeypatch):
         parameters = beyond_host.StdioServerParameters
         worker_mode = "compatible"
 
+        monkeypatch.setenv("RHINOBEYOND_SESSION_TOKEN", "dedicated")
+        monkeypatch.setenv("RHINOBEYOND_SESSION_FOLDER", "dedicated")
+
         def launch(**settings):
+            env = settings["env"]
+            assert "RHINOBEYOND_SESSION_TOKEN" not in env and "RHINOBEYOND_SESSION_FOLDER" not in env
+            assert env["RHINOBEYOND_WORKER_SESSION_TOKEN"] == token
+            assert env["RHINOBEYOND_WORKER_CATALOG_ID"] == host_runtime.catalog_identity(catalog)
             return parameters(
                 **{**settings, "command": sys.executable,
                    "args": ["-B", "-u", worker_stdio.__file__, worker_mode]},

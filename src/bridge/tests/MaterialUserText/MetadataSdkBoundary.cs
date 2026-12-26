@@ -65,7 +65,7 @@ namespace Rhino.DocObjects
     }
 }
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     internal static class MetadataSdkBoundary
     {

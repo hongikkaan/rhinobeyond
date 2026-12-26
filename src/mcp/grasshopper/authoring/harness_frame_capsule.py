@@ -3,35 +3,37 @@
 Reproduces the 2026-08-29 harnessing without opening Grasshopper: the
 Karamba example ships as a BINARY archive misnamed .ghx, so this script
 drives GH_IO.dll (no Rhino/GH editor needed) to convert it to XML, adds
-the reserved ALMOND_* harness params by direct XML synthesis, rewires the
+the reserved RHINOBEYOND_* harness params by direct XML synthesis, rewires the
 definition, and writes an XML .ghx into the harnessed/ folder that
 GhDefinitionRunner prefers.
 
-Harness contract (mirrors asset/capsules/karamba_frame_v1.capsule.json):
-  ALMOND_IN_LINES     Param_Curve  -> Create Linear Element "Line" input
+New harness ports (the audited karamba_frame_v1 pack retains its original names):
+  RHINOBEYOND_IN_LINES     Param_Curve  -> Create Linear Element "Line" input
                       (replaces the template's internal parametric geometry)
-  ALMOND_IN_LOAD_KN   Param_Number -> Unit-Z load vector factor
+  RHINOBEYOND_IN_LOAD_KN   Param_Number -> Unit-Z load vector factor
                       (replaces the vertical load slider; the template's
                       built-in lateral -2 kN/m load in X remains)
-  ALMOND_IN_SUPPORTS  Param_Point  -> both Support components' "Pos|Ind"
+  RHINOBEYOND_IN_SUPPORTS  Param_Point  -> both Support components' "Pos|Ind"
                       (replaces internal support points; the validator
                       supplies lowest-Z nodes when the caller doesn't)
-  ALMOND_OUT_DISP_MM  Param_Number <- Analyse "Maximum Displacement [cm]"
+  RHINOBEYOND_OUT_DISP_MM  Param_Number <- Analyse "Maximum Displacement [cm]"
                       (manifest declares units "cm"; converted downstream)
-  ALMOND_OUT_MASS_KG  Param_Number <- Assemble Model "Mass [kg]"
+  RHINOBEYOND_OUT_MASS_KG  Param_Number <- Assemble Model "Mass [kg]"
 
 Requires Windows with Rhino 8 installed (for GH_IO.dll) and pythonnet OR
 PowerShell for the binary<->XML conversion steps; the XML surgery itself
-is pure stdlib. Run from the repo root:
+is pure stdlib. Point RHINO_MCP_LIBRARY_DIR at a separate working library
+with the example input and run from the repo root:
 
     python src/mcp/grasshopper/authoring/harness_frame_capsule.py
 
-Verified live 2026-08-29: an 8 m x 4 m portal (3 lines) with 10 kN/m and
+The original ports were verified live 2026-08-29: an 8 m x 4 m portal (3 lines) with 10 kN/m and
 two base support points returned disp 0.234 cm and mass 1413 kg via
 run_gh_definition, with no rigid-body-mode warnings.
 """
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import uuid
@@ -39,10 +41,6 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 GH_IO = Path(r"C:\Program Files\Rhino 8\Plug-ins\Grasshopper\GH_IO.dll")
-SOURCE = Path(r"C:\Users\liang\OneDrive\Documents\Almond\Grasshopperfiles"
-              r"\Karambafileswithmodel\01_SimpleFrame.ghx")
-DEST = Path(r"C:\Users\liang\OneDrive\Documents\Almond\Grasshopperfiles"
-            r"\Karambafiles\harnessed\01_SimpleFrame.ghx")
 
 # GH core param component type guids (verified via reflection in Rhino 8).
 PARAM_CURVE = "d5967b9f-e8ee-436b-a8ad-29fdcecf32d5"
@@ -135,7 +133,12 @@ def make_param(idx: int, type_guid: str, type_name: str, nick: str,
 
 
 def main() -> None:
-    xml_text = binary_ghx_to_xml(SOURCE)
+    library = Path(os.environ["RHINO_MCP_LIBRARY_DIR"])
+    source = library / "Karambafileswithmodel" / "01_SimpleFrame.ghx"
+    dest = library / "Karambafiles" / "harnessed" / source.name
+    if dest.exists():
+        raise FileExistsError("Use a clean working library to avoid replacing an audited definition.")
+    xml_text = binary_ghx_to_xml(source)
     root = ET.fromstring(xml_text)
 
     defobjs = next(c for c in root.iter("chunk")
@@ -146,20 +149,20 @@ def main() -> None:
     holder = defobjs.find("chunks")
 
     params = [
-        make_param(count + 0, PARAM_CURVE, "Curve", "ALMOND_IN_LINES",
-                   "Almond harness: frame member axis curves in metres.",
+        make_param(count + 0, PARAM_CURVE, "Curve", "RHINOBEYOND_IN_LINES",
+                   "RhinoBeyond harness: frame member axis curves in metres.",
                    None, 60, 40),
-        make_param(count + 1, PARAM_NUMBER, "Number", "ALMOND_IN_LOAD_KN",
-                   "Almond harness: vertical line-load magnitude, drives the "
+        make_param(count + 1, PARAM_NUMBER, "Number", "RHINOBEYOND_IN_LOAD_KN",
+                   "RhinoBeyond harness: vertical line-load magnitude, drives the "
                    "Unit-Z load vector.", None, 60, 110),
-        make_param(count + 2, PARAM_NUMBER, "Number", "ALMOND_OUT_DISP_MM",
-                   "Almond harness: max displacement from Analyse (cm).",
+        make_param(count + 2, PARAM_NUMBER, "Number", "RHINOBEYOND_OUT_DISP_MM",
+                   "RhinoBeyond harness: max displacement from Analyse (cm).",
                    ANALYSE_DISP_OUT, 60, 180),
-        make_param(count + 3, PARAM_NUMBER, "Number", "ALMOND_OUT_MASS_KG",
-                   "Almond harness: structural mass from Assemble Model [kg].",
+        make_param(count + 3, PARAM_NUMBER, "Number", "RHINOBEYOND_OUT_MASS_KG",
+                   "RhinoBeyond harness: structural mass from Assemble Model [kg].",
                    ASSEMBLE_MASS_OUT, 60, 250),
-        make_param(count + 4, PARAM_POINT, "Point", "ALMOND_IN_SUPPORTS",
-                   "Almond harness: support node positions in metres; the "
+        make_param(count + 4, PARAM_POINT, "Point", "RHINOBEYOND_IN_SUPPORTS",
+                   "RhinoBeyond harness: support node positions in metres; the "
                    "validator supplies lowest-Z nodes when empty.", None, 60, 320),
     ]
     g_lines = params[0].get("data-inst")
@@ -208,8 +211,8 @@ def main() -> None:
 
     assert rewired == {"lines": 1, "load": 1, "supports": 2}, rewired
     normalize_and_write(
-        ET.tostring(root, encoding="unicode"), DEST)
-    print(f"harnessed -> {DEST}")
+        ET.tostring(root, encoding="unicode"), dest)
+    print(f"harnessed -> {dest}")
     print("Now verify a run (run_gh_definition with 3 portal lines, load, "
           "2 base points) BEFORE trusting audited=true.")
 

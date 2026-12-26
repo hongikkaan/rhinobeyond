@@ -1,5 +1,5 @@
 """Operation names compiled from feature and connection registrations."""
-from almond_mcp.output_contracts import packaged_declarations
+from rhinobeyond.output_contracts import packaged_declarations
 
 
 PUBLIC_TOOL_NAMES = packaged_declarations()["operations"]

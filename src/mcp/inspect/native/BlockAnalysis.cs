@@ -6,7 +6,7 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using Rhino;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     // Only compiled block queries are callable; no source, file output or ScriptExecutor.
     public static class BlockAnalysis
@@ -42,13 +42,13 @@ namespace RhinoAlmondBridge
                 JObject data;
                 switch (mode)
                 {
-                    case "outline": data = AlmondSpatial.Outline(doc, options); break;
+                    case "outline": data = RhinoBeyondSpatial.Outline(doc, options); break;
                     case "resolve-block":
                         var path = options["path"] as JArray;
                         if (options.Properties().Any(p => p.Name != "path") || path == null ||
                             path.Count < 1 || path.Count > 65 || path.Any(t => t.Type != JTokenType.String))
                             return Error("invalid_arguments", "resolve-block requires only path with 1..65 GUID strings.");
-                        data = AlmondSpatial.ResolveBlock(doc, path.Values<string>().Select(Guid.Parse).ToArray());
+                        data = RhinoBeyondSpatial.ResolveBlock(doc, path.Values<string>().Select(Guid.Parse).ToArray());
                         break;
                     default: return Error("invalid_arguments", "Use outline or resolve-block.");
                 }

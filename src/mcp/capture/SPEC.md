@@ -14,7 +14,7 @@ Layout은 실제 용지와 Detail을 인쇄 색·선 두께로 캡처하고 주�
 
 labels는 기본 false이고 선택 시 최대 200개의 임시 pixel label을 그린다. depth는 1–8이다. Layout 요청에서 labels=true는 거절한다. 현재 화면과 정의된 뷰는 모델 뷰 왜곡을 막기 위해 임의 width/height 지정을 허용하지 않으며, 실제 뷰포트·저장 뷰·용지 종횡비를 그대로 유지한 채 scale_percent(1–100, 기본 75)로만 균일 배율 조정한다. PNG는 16 megapixels/4 MiB 한도다. 선택적 include_usage는 실제 출력 픽셀과 예시 token 추정이며 실제 모델 사용량이 아니다. 새 realtime 표시 모드를 시작하거나 렌더 완료를 기다리지 않는다.
 
-검증된 PNG를 Plan artifact_dir/captures 또는 연결 소유 .almond/tmp/python/<token>/captures에 저장한다. 상대 경로·bytes·SHA256·보존 수명을 반환하며 별도 저장 실패에도 이미지와 화면 변경 근거는 유지한다. 캡처 도구는 MCP readOnlyHint=false, destructiveHint=false다. inspect_03-get_document_context tool와 inspect_02-get_objects tool는 파일을 쓰지 않는다.
+검증된 PNG를 Plan artifact_dir/captures 또는 연결 소유 .rhinobeyond/tmp/python/<token>/captures에 저장한다. 상대 경로·bytes·SHA256·보존 수명을 반환하며 별도 저장 실패에도 이미지와 화면 변경 근거는 유지한다. 캡처 도구는 MCP readOnlyHint=false, destructiveHint=false다. inspect_03-get_document_context tool와 inspect_02-get_objects tool는 파일을 쓰지 않는다.
 
 공개 get_rhino_viewport_image와 context의 include_image는 제거됐다. 내부 native 문서 관측과 기존 capture helper는 private 호출 계약을 유지한다. 새 캡처는 view_capture=1 capability와 문서 binding을 검증한다.
 

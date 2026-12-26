@@ -8,8 +8,8 @@ from pathlib import Path
 import sys
 import tomllib
 
-from almond_mcp import __version__
-from almond_mcp.tool_declarations import declaration_sources, inspect_declarations, register_inert_tools
+from rhinobeyond import __version__
+from rhinobeyond.tool_declarations import declaration_sources, inspect_declarations, register_inert_tools
 
 sys.dont_write_bytecode = True
 from host_runtime import CATALOG, CHECKOUT, DOCUMENT_RUNTIME, digest, source_paths
@@ -41,7 +41,7 @@ def _source_digests(paths: dict[str, Path], captured: dict[Path, bytes] | None =
 
 async def generate(engine: Path = DOCUMENT_RUNTIME) -> dict:
     packages = checked_versions()
-    server_loaded = "almond_mcp.server" in sys.modules
+    server_loaded = "rhinobeyond.server" in sys.modules
     from fastmcp import FastMCP
 
     paths = source_paths(engine)
@@ -50,14 +50,14 @@ async def generate(engine: Path = DOCUMENT_RUNTIME) -> dict:
     captured = {path: path.read_bytes() for path in tool_sources}
     sources = _source_digests(paths, captured)
     declarations = inspect_declarations(tool_sources, captured_bytes=captured)
-    mcp = FastMCP("Almond external schema build")
+    mcp = FastMCP("RhinoBeyond external schema build")
     register_inert_tools(mcp, declarations)
     tools = [tool.to_mcp_tool().model_dump(mode="json", by_alias=True, exclude_none=True)
              for tool in await mcp.list_tools()]
     if not tools:
         raise RuntimeError("No common tools found in the current source.")
-    if not server_loaded and "almond_mcp.server" in sys.modules:
-        raise RuntimeError("Catalog generation must not import the Almond server.")
+    if not server_loaded and "rhinobeyond.server" in sys.modules:
+        raise RuntimeError("Catalog generation must not import the RhinoBeyond server.")
     if sources != _source_digests(source_paths(engine)):
         raise RuntimeError("Tool sources changed during schema discovery. Start a new client session.")
     return {
@@ -72,4 +72,4 @@ if __name__ == "__main__":
     catalog = asyncio.run(generate())
     CATALOG.parent.mkdir(parents=True, exist_ok=True)
     CATALOG.write_text(json.dumps(catalog, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(f"Generated {len(catalog['tools'])} tool schemas without importing Almond.")
+    print(f"Generated {len(catalog['tools'])} tool schemas without importing RhinoBeyond.")

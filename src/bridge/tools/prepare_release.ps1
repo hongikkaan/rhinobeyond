@@ -21,7 +21,7 @@ try {
     & uv sync --locked
     if ($LASTEXITCODE -ne 0) { throw "Dependency sync failed." }
     $python = Join-Path $env:UV_PROJECT_ENVIRONMENT "Scripts/python.exe"
-    $version = & $python -c 'from almond_mcp import __version__; print(__version__)'
+    $version = & $python -c 'from rhinobeyond import __version__; print(__version__)'
     if ($LASTEXITCODE -ne 0) { throw "Version read failed." }
     $output = Join-Path $repo "dist/release-$version"
     if ((Test-Path -LiteralPath $output) -and @(Get-ChildItem -LiteralPath $output -Force).Count -gt 0) {
@@ -66,7 +66,7 @@ try {
     & $python src/bridge/tools/verify_yak.py (Join-Path $output $yakName) --report (Join-Path $output "yak-verification.json")
     if ($LASTEXITCODE -ne 0) { throw "Final Yak check failed." }
     Copy-Item -LiteralPath (Join-Path $repo "src/mcp/asset/guides/rhino-archive-quickstart.md") -Destination $output
-    $zip = Join-Path $output "almondbridge-$bridgeVersion-food4rhino.zip"
+    $zip = Join-Path $output "rhinobeyondbridge-$bridgeVersion-food4rhino.zip"
     Compress-Archive -LiteralPath @((Join-Path $output $yakName), (Join-Path $output "rhino-archive-quickstart.md")) -DestinationPath $zip -Force
     $checksums = Get-ChildItem -LiteralPath $output -File | Where-Object { $_.Name -ne "SHA256SUMS.txt" -and $_.Name -notlike ".*" } | Sort-Object Name | ForEach-Object {
         "{0}  {1}" -f (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name

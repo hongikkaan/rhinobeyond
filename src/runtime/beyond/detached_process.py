@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import ctypes
 from ctypes import wintypes as w
-import os
 import subprocess
 
 
@@ -98,30 +97,40 @@ def rhino_command_line(args: list[str], startup_script: str | None = None) -> st
             + subprocess.list2cmdline(args[1:]))
 
 
-def _launch_via_wmi(args: list[str], *, cwd: str, startup_script: str | None = None) -> IndependentProcess:
+class _LaunchDeclined(RuntimeError):
+    """Only a confirmed refusal permits a second launch method."""
+
+
+def _launch_via_wmi(args: list[str], *, cwd: str, env: dict, startup_script: str | None = None) -> IndependentProcess:
     """Launch outside non-breakaway Windows Job Objects via CIM Win32_Process.Create."""
     cmdline = rhino_command_line(args, startup_script)
     ps_script = (
         "$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create "
         "-Arguments @{ CommandLine = $env:RB_WMI_CMD; CurrentDirectory = $env:RB_WMI_CWD }; "
-        "if ($r.ReturnValue -ne 0 -or -not $r.ProcessId) { exit ([Math]::Max(1, [int]$r.ReturnValue)) }; "
+        "if ($null -ne $r.ReturnValue -and $r.ReturnValue -ne 0 -and -not $r.ProcessId) "
+        "{ Write-Output ('declined:' + $r.ReturnValue); exit 1 }; "
         "Write-Output $r.ProcessId"
     )
-    sub_env = dict(os.environ, RB_WMI_CMD=cmdline, RB_WMI_CWD=cwd)
+    sub_env = dict(env, RB_WMI_CMD=cmdline, RB_WMI_CWD=cwd)
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    completed = subprocess.run(
-        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps_script],
-        env=sub_env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=15,
-        creationflags=flags,
-    )
+    try:
+        completed = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps_script],
+            env=sub_env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=15,
+            creationflags=flags,
+        )
+    except FileNotFoundError as exc:
+        raise _LaunchDeclined(str(exc)) from exc
     if completed.returncode != 0:
         detail = (completed.stderr or completed.stdout or "").strip()
+        if completed.returncode == 1 and detail.startswith("declined:") and detail[9:].isdigit():
+            raise _LaunchDeclined(detail)
         raise RuntimeError(
-            f"Independent Rhino launch failed both CreateProcessW breakaway and Win32_Process.Create ({completed.returncode}): {detail}. "
+            f"Win32_Process.Create outcome unknown ({completed.returncode}): {detail}. "
             "Open Rhino normally and use connect_01-list_up tool and connect_02-session tool instead."
         )
     lines = [line.strip() for line in (completed.stdout or "").splitlines() if line.strip()]
-    if not lines or not lines[-1].isdigit():
+    if not lines or not lines[-1].isdigit() or int(lines[-1]) <= 0:
         raise RuntimeError(f"Win32_Process.Create returned unexpected output: {completed.stdout!r}")
     pid = int(lines[-1])
     handle = kernel.OpenProcess(0x00101000, False, pid)
@@ -144,8 +153,8 @@ def launch_detached(args: list[str], *, cwd: str, env: dict,
     # tear down descendants on exit even when in_job is False).
     wmi_error: Exception | None = None
     try:
-        return _launch_via_wmi(args, cwd=cwd, startup_script=startup_script)
-    except Exception as exc:
+        return _launch_via_wmi(args, cwd=cwd, env=env, startup_script=startup_script)
+    except _LaunchDeclined as exc:
         wmi_error = exc
     command = ctypes.create_unicode_buffer(rhino_command_line(args, startup_script))
     environment = ctypes.create_unicode_buffer("\0".join(f"{k}={v}" for k, v in sorted(env.items())) + "\0\0")

@@ -247,7 +247,7 @@ namespace Rhino.Display
     }
 }
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     using Rhino;
 

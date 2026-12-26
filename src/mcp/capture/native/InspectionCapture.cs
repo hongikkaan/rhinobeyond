@@ -12,7 +12,7 @@ using Rhino.Display;
 using Rhino.DocObjects;
 using Rhino.Geometry;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     // Fixed UI-thread observation. Detached viewports only; no document visibility or selection edits.
     public static class InspectionCapture
@@ -193,7 +193,7 @@ namespace RhinoAlmondBridge
                         if (stream.Length == 0 || stream.Length > DocumentObservation.MaxImageBytes)
                             return Error("image_too_large", "The contact-sheet PNG exceeds 4 MiB; reduce tile dimensions or the number of tiles.", tiles);
                         var result = new JObject {
-                            ["status"] = "success", ["schema"] = "almond-inspection-capture/v1", ["complete"] = captured == views.Count,
+                            ["status"] = "success", ["schema"] = "rhinobeyond-inspection-capture/v1", ["complete"] = captured == views.Count,
                             ["columns"] = columns, ["rows"] = rows, ["tiles"] = tiles,
                             ["baseline"] = new JObject { ["document_path"] = doc.Path, ["viewport_id"] = source.ActiveViewport.Id.ToString(),
                                 ["active_viewport_id"] = activeView.ActiveViewport.Id.ToString(),

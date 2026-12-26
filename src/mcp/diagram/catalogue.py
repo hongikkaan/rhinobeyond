@@ -5,11 +5,11 @@ import json
 
 from pydantic import StrictBool
 
-from almond_mcp.asset.mutation import PlacementSpace, placement_rejected, send_placement
-from almond_mcp.asset.store import AssetResult
-from almond_mcp.query_output import query_output, select_result_records, validate_field_groups
-from almond_mcp.tool_declarations import public_tool
-from almond_mcp.tool_response import error_payload, wrapped_json_error, wrapped_json_result
+from rhinobeyond.asset.mutation import PlacementSpace, placement_rejected, send_placement
+from rhinobeyond.asset.store import AssetResult
+from rhinobeyond.query_output import query_output, select_result_records, validate_field_groups
+from rhinobeyond.tool_declarations import public_tool
+from rhinobeyond.tool_response import error_payload, wrapped_json_error, wrapped_json_result
 
 
 _LIBRARY_ID = "diagram_assets"

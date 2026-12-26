@@ -42,8 +42,8 @@ const ids = ['analysis-outcome', 'analysis-status', 'analysis-message', 'stabili
   'stability-value', 'stability-basis', 'verdict', 'sum-alpha', 'sum-alpha-note', 'diagram-caption'];
 const reports = JSON.parse(readFileSync(0, 'utf8'));
 const rendered = reports.map(report => {
-  window.almondAnalysisReceive(report);
-  window.almondResultsReceive(report);
+  window.rhinoBeyondAnalysisReceive(report);
+  window.rhinoBeyondResultsReceive(report);
   return Object.fromEntries(ids.map(id => {
     const el = get(id);
     return [id, {text: el.textContent, state: el.dataset.state, hidden: el.hidden}];

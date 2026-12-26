@@ -7,7 +7,7 @@ using Newtonsoft.Json.Linq;
 using Rhino;
 using Rhino.Geometry;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     // The panel submits an asset ID, never a web-provided file path. Resolve it
     // again from the current canonical library before the common placer runs.

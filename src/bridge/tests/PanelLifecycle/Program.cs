@@ -1,7 +1,7 @@
-using AlmondEngine;
+using RhinoBeyond.Engine;
 using Eto.Forms;
 using Rhino;
-using RhinoAlmondBridge;
+using RhinoBeyondBridge;
 
 var root = Directory.CreateDirectory(args.Single()).FullName;
 var runtime = Directory.CreateDirectory(Path.Combine(root, "runtime")).FullName;
@@ -16,7 +16,7 @@ var a = new RhinoDoc { Path = Path.Combine(root, "로비 A+#&=.3dm"), RuntimeSer
 var b = new RhinoDoc { Path = Path.Combine(root, "B.3dm"), RuntimeSerialNumber = 11 };
 File.WriteAllText(a.Path, "fixture");
 Require(DashboardDocumentContext.Resolve(a.Path, 10).DatabasePath == null &&
-    !Directory.Exists(Path.Combine(root, ".almond")), "Missing DB lookup created storage.");
+    !Directory.Exists(Path.Combine(root, ".rhinobeyond")), "Missing DB lookup created storage.");
 
 var children = new List<Child>();
 int resolves = 0;
@@ -36,8 +36,8 @@ var ui = new UiQueue();
 SynchronizationContext.SetSynchronizationContext(ui);
 var coordinator = new DashboardCoordinator(session);
 RhinoDoc.Select(a);
-using var p1 = new AlmondDashboardPanel(coordinator);
-using var p2 = new AlmondDashboardPanel(coordinator);
+using var p1 = new BeyondDashboardPanel(coordinator);
+using var p2 = new BeyondDashboardPanel(coordinator);
 Require(children.Count == 1, "Panels did not share a launch.");
 children[0].Ready.SetResult(origin + "/#" + first);
 ui.Drain();

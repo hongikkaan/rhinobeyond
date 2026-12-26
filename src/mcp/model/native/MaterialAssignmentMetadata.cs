@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Rhino.DocObjects;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     // Parse the native assignment request before any document changes.
     internal sealed class MaterialAssignmentMetadata

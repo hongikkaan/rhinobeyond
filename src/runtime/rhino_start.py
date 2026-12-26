@@ -44,10 +44,10 @@ def write(path, value):
 
 
 def main():
-    folder = text_type(System.Environment.GetEnvironmentVariable('ALMOND_SESSION_FOLDER') or '')
-    token = text_type(System.Environment.GetEnvironmentVariable('ALMOND_SESSION_TOKEN') or '')
+    folder = text_type(System.Environment.GetEnvironmentVariable('RHINOBEYOND_SESSION_FOLDER') or '')
+    token = text_type(System.Environment.GetEnvironmentVariable('RHINOBEYOND_SESSION_TOKEN') or '')
     if not folder or not token:
-        raise RuntimeError('Use Almond Start and select a saved model.')
+        raise RuntimeError('Use RhinoBeyond Start and select a saved model.')
     process = System.Diagnostics.Process.GetCurrentProcess()
     lease = None
     shared = None
@@ -59,9 +59,12 @@ def main():
             System.Threading.Thread.Sleep(50)
         slot = launch.get('label')
         model = text_type(launch.get('model_path') or '')
-        storage = os.path.join(os.path.dirname(model), '.almond')
+        storage = os.path.join(os.path.dirname(model), '.rhinobeyond')
+        legacy = os.path.join(os.path.dirname(model), '.almond')
+        if os.path.exists(legacy):
+            raise RuntimeError('Previous project data requires migration before starting RhinoBeyond.')
         expected = os.path.join(storage, '.sessions', token)
-        if (launch.get('schema') != 'almond-project' or slot not in SLOTS
+        if (launch.get('schema') != 'rhinobeyond-project' or slot not in SLOTS
                 or launch.get('storage_protocol') != 2
                 or launch.get('token') != token or launch.get('pid') != int(process.Id)
                 or launch.get('process_start_ticks') != str(process.StartTime.ToUniversalTime().Ticks)
@@ -80,17 +83,17 @@ def main():
         if canonical(System.IO.Path.GetTempPath()) != expected_temp:
             raise RuntimeError('Rhino temp directory does not match the selected project.')
         assemblies = [a for a in System.AppDomain.CurrentDomain.GetAssemblies()
-                      if a.GetName().Name == 'RhinoAlmondBridge']
+                      if a.GetName().Name == 'RhinoBeyondBridge']
         if len(assemblies) != 1:
-            raise RuntimeError('RhinoAlmondBridge plugin is not uniquely loaded.')
+            raise RuntimeError('RhinoBeyondBridge plugin is not uniquely loaded.')
         # The document-bound Engine validates the provider contract on attach.
-        if 'Almond.project_lease' in sc.sticky:
+        if 'RhinoBeyond.project_lease' in sc.sticky:
             raise RuntimeError('This Rhino already owns a project. Close it before changing models.')
         if ENGINE not in sys.path:
             sys.path.insert(0, ENGINE)
         from bridge import BridgeManager, RhinoBackend, load_engine
         native = load_engine()
-        shared_type = native.GetType('AlmondEngine.SharedStorageLease', True)
+        shared_type = native.GetType('RhinoBeyond.Engine.SharedStorageLease', True)
         shared = System.Activator.CreateInstance(shared_type, System.Array[System.Object]([storage]))
         lease = System.IO.FileStream(os.path.join(folder, 'rhino.lock'), System.IO.FileMode.OpenOrCreate,
                                      System.IO.FileAccess.ReadWrite, getattr(System.IO.FileShare, 'None'))
@@ -98,12 +101,12 @@ def main():
         backend = RhinoBackend(ready_path, token, model, doc.RuntimeSerialNumber)
         manager = BridgeManager(sc.sticky, backend)
         # Keep the lease if bridge startup partially succeeds; never allow another writer into it.
-        sc.sticky['Almond.project_lease'] = lease
-        sc.sticky['Almond.shared_storage_lease'] = shared
+        sc.sticky['RhinoBeyond.project_lease'] = lease
+        sc.sticky['RhinoBeyond.shared_storage_lease'] = shared
         lease = None
         shared = None
         status = manager.start(int(launch['port']))
-        ready = dict(schema='almond-project', storage_protocol=2, valid=True,
+        ready = dict(schema='rhinobeyond-project', storage_protocol=2, valid=True,
                      label=slot, token=token, port=int(launch['port']),
                      pid=int(process.Id), process_start_ticks=str(process.StartTime.ToUniversalTime().Ticks),
                      status=status, owners=sorted(backend.owners(int(launch['port']))),
@@ -114,11 +117,11 @@ def main():
                      temp=os.path.join(storage, 'tmp'), rhino_temp=text_type(System.IO.Path.GetTempPath()),
                      model_units=str(doc.ModelUnitSystem))
         write(ready_path, ready)
-        Rhino.RhinoApp.WriteLine('Almond {0}: {1}'.format(slot, model))
+        Rhino.RhinoApp.WriteLine('RhinoBeyond {0}: {1}'.format(slot, model))
         Rhino.RhinoApp.WriteLine('Shared data: {0}'.format(storage))
     except Exception:
         System.IO.File.WriteAllText(os.path.join(folder, 'last-error.txt'), traceback.format_exc())
-        Rhino.RhinoApp.WriteLine('Almond startup failed; no model command or save was sent.')
+        Rhino.RhinoApp.WriteLine('RhinoBeyond startup failed; no model command or save was sent.')
     finally:
         if lease is not None:
             lease.Dispose()

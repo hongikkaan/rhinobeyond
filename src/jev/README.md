@@ -1,9 +1,9 @@
 # rb-judge (RhinoBeyond OpenGateway 사전 검수 CLI · 단독 MCP 래퍼)
 
-`rb-judge`(`src/jev/`)는 본체 `almond_mcp.judge` 모듈을 공유하는 **독립 PowerShell CLI 및 단독 stdio MCP 실행기**다.
+`rb-judge`(`src/jev/`)는 본체 `rhinobeyond.judge` 모듈을 공유하는 **독립 PowerShell CLI 및 단독 stdio MCP 실행기**다.
 
-- 본체 `rhinobeyond` MCP(`src/mcp`)에는 이미 동일한 5종 공개 도구(`judge_01-review` ~ `judge_05-audit_claims` tool)가 통합되어 있으며, Rhino 연결 없이 로컬 PDF·피드백 이미지·`.almond/scene.sqlite3`만으로 사전 검수를 실행하거나 회귀 실험할 때 `rb-judge`를 사용한다.
-- `.almond/scene.sqlite3`는 읽기 전용(`?mode=ro` + `PRAGMA query_only=ON`)으로 연다. SHA-256, 용지 규격, 여백·암부 픽셀 비율, 페이지 밀림, `unassessed_pairs`, 플롯박스 초과량, 레이어 규약은 로컬에서 계산한다. OpenGateway 판독에는 질문에 따라 국소 크롭과 도면·피드백 개요, 배지 화면, 지시·보고문, 로컬 점검 결과와 Plan 요약이 포함될 수 있다.
+- 본체 `rhinobeyond` MCP(`src/mcp`)에는 이미 동일한 5종 공개 도구(`judge_01-review` ~ `judge_05-audit_claims` tool)가 통합되어 있으며, Rhino 연결 없이 로컬 PDF·피드백 이미지·`.rhinobeyond/scene.sqlite3`만으로 사전 검수를 실행하거나 회귀 실험할 때 `rb-judge`를 사용한다.
+- `.rhinobeyond/scene.sqlite3`는 읽기 전용(`?mode=ro` + `PRAGMA query_only=ON`)으로 연다. SHA-256, 용지 규격, 여백·암부 픽셀 비율, 페이지 밀림, `unassessed_pairs`, 플롯박스 초과량, 레이어 규약은 로컬에서 계산한다. OpenGateway 판독에는 질문에 따라 국소 크롭과 도면·피드백 개요, 배지 화면, 지시·보고문, 로컬 점검 결과와 Plan 요약이 포함될 수 있다.
 - 확률값은 모델 추정치이며 임의 커트라인(`0.75` 등)으로 자동 합격·불합격을 판정하지 않고, 확인 우선순위(`review_queue`)와 크롭 경로·Rhino GUID 매핑 근거를 반환한다.
 
 ## 1. 바로 실행하기 (PowerShell CLI)
@@ -16,8 +16,8 @@ CLI와 MCP 모두 입력·경로·용량 검증을 통과한 판독 요청을 Op
 
 ```powershell
 # 1) 제출 PDF 레이아웃·축척·주석 300dpi 크롭 검수 + 이전 버전 회귀 비교
-./src/jev/rb-judge.cmd pdf "C:/WIP1/01_Portfolio/Projects/DPRK/modeling/.almond/produced/.../03/제출03.pdf" `
-  --previous "C:/WIP1/01_Portfolio/Projects/DPRK/modeling/.almond/produced/.../02/제출02.pdf" `
+./src/jev/rb-judge.cmd pdf "C:/WIP1/01_Portfolio/Projects/DPRK/modeling/.rhinobeyond/produced/.../03/제출03.pdf" `
+  --previous "C:/WIP1/01_Portfolio/Projects/DPRK/modeling/.rhinobeyond/produced/.../02/제출02.pdf" `
   --pages 1,5 --inspected-pages 7,9
 
 # 2) 피드백 마크업 이미지 ROI 자동 추출·손글씨 판독성 점검 + 수정본 반영 비교
@@ -44,8 +44,8 @@ CLI와 MCP 모두 입력·경로·용량 검증을 통과한 판독 요청을 Op
 
 ```toml
 [mcp_servers.rb_judge]
-command = 'C:\TOOL\Rhino\mcp\almond-mcp\src\engine\.venv\Scripts\python.exe'
-args = ['-E', '-s', '-B', '-X', 'utf8', 'C:\TOOL\Rhino\mcp\almond-mcp\src\jev\rb_judge.py', '--stdio', '--media-root', 'C:\WIP1\01_Portfolio\Projects']
+command = 'C:\TOOL\Rhino\mcp\RhinoBeyond\src\engine\.venv\Scripts\python.exe'
+args = ['-E', '-s', '-B', '-X', 'utf8', 'C:\TOOL\Rhino\mcp\RhinoBeyond\src\jev\rb_judge.py', '--stdio', '--media-root', 'C:\WIP1\01_Portfolio\Projects']
 startup_timeout_sec = 30.0
 tool_timeout_sec = 120.0
 ```

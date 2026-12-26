@@ -1,4 +1,4 @@
-namespace AlmondEngine;
+namespace RhinoBeyond.Engine;
 
 /// <summary>Fixed installed bundle layout shared by hosts and read-only native library queries.</summary>
 public static class RuntimeEnvironment

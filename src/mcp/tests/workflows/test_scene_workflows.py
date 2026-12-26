@@ -8,9 +8,9 @@ from uuid import UUID
 
 import pytest
 from fastmcp import FastMCP
-from almond_mcp.store_common import ComponentReconciliationError
-from almond_mcp.retrieval_store import AlmondStore
-from almond_mcp.scene.tools import register
+from rhinobeyond.store_common import ComponentReconciliationError
+from rhinobeyond.retrieval_store import RhinoBeyondStore
+from rhinobeyond.scene.tools import register
 
 
 @pytest.mark.parametrize('group_count,size,fault', [
@@ -19,8 +19,8 @@ from almond_mcp.scene.tools import register
 ])
 def test_large_scene_group_observation(tmp_path, monkeypatch, call_tool, group_count, size, fault):
     model = str(tmp_path / 'Hall.3dm')
-    monkeypatch.setenv('ALMOND_MODEL_PATH', model)
-    store = AlmondStore(tmp_path / 'db.sqlite3')
+    monkeypatch.setenv('RHINOBEYOND_MODEL_PATH', model)
+    store = RhinoBeyondStore(tmp_path / 'db.sqlite3')
     scene = store.create_scene('Hall')['scene_id']
     groups = [str(UUID(int=i + 1)) for i in range(group_count)]
     catalog = {key: [str(UUID(int=1000 + i * size + j)) for j in range(size)] for i, key in enumerate(groups)}
@@ -66,7 +66,7 @@ def test_large_scene_group_observation(tmp_path, monkeypatch, call_tool, group_c
 
 def test_edit_scene_metadata(tmp_path):
     database = tmp_path / "project.sqlite3"
-    store = AlmondStore(database)
+    store = RhinoBeyondStore(database)
     store.upsert_project_file("Hall.3dm")
     legacy = store.create_scene("Entrance")
     scene_id = legacy["scene_id"]
@@ -79,7 +79,7 @@ def test_edit_scene_metadata(tmp_path):
         if "description" in columns:
             db.execute("ALTER TABLE scenes DROP COLUMN description")
 
-    store = AlmondStore(database)
+    store = RhinoBeyondStore(database)
     restored = store.get_scene(scene_id)
     assert restored["description"] == ""
     assert {key: restored[key] for key in linked} == linked
@@ -96,7 +96,7 @@ def test_edit_scene_metadata(tmp_path):
                               file_name="hall.3dm") == changed
 
     created = store.create_scene("Hall", description="Exhibition floor")
-    store = AlmondStore(database)
+    store = RhinoBeyondStore(database)
     rows = {scene["scene_id"]: scene for scene in store.list_scenes()["scenes"]}
     assert rows[scene_id]["description"] == "Connects two stairs"
     assert rows[created["scene_id"]]["description"] == "Exhibition floor"
@@ -107,7 +107,7 @@ def test_edit_scene_metadata(tmp_path):
 
 
 def test_scene_summarizes_direct_holons(tmp_path):
-    store = AlmondStore(tmp_path / "project.sqlite3")
+    store = RhinoBeyondStore(tmp_path / "project.sqlite3")
     model = str(tmp_path / "Hall.3dm")
     gallery_scene = store.create_scene("Upper gallery")["scene_id"]
     stairs_scene = store.create_scene("East stairs")["scene_id"]
@@ -163,7 +163,7 @@ def test_scene_summarizes_direct_holons(tmp_path):
 
 def test_ordinary_group_scene_membership(tmp_path):
     database = tmp_path / "project.sqlite3"
-    store = AlmondStore(database)
+    store = RhinoBeyondStore(database)
     model = str(tmp_path / "Hall.3dm")
     group, member, nested = (str(UUID(int=i)) for i in range(11, 14))
     scenes = [store.create_scene(name)["scene_id"] for name in ("Hall", "Entry")]
@@ -182,7 +182,7 @@ def test_ordinary_group_scene_membership(tmp_path):
         assert result["failed_group_indices"] == [1]
         assert result["already_present_group_indices"] == [2]
 
-    reopened = AlmondStore(database)
+    reopened = RhinoBeyondStore(database)
     for scene in scenes:
         assert reopened.get_scene(scene)["direct_group_ids"] == [group]
         rows = reopened.scene_objects(scene, model, lambda _: None, observe_objects, native_groups=observe_groups)
@@ -200,8 +200,8 @@ def test_ordinary_group_scene_membership(tmp_path):
 ])
 def test_sync_group_observation(tmp_path, monkeypatch, call_tool, second_view):
     model = str(tmp_path / 'Hall.3dm')
-    monkeypatch.setenv('ALMOND_MODEL_PATH', model)
-    store = AlmondStore(tmp_path / 'db.sqlite3')
+    monkeypatch.setenv('RHINOBEYOND_MODEL_PATH', model)
+    store = RhinoBeyondStore(tmp_path / 'db.sqlite3')
     scene, other = [store.create_scene(name)['scene_id'] for name in ('Hall', 'Entry')]
     group, member, replacement = (str(UUID(int=n)) for n in (31, 32, 33))
     for target in (scene, other):
@@ -264,8 +264,8 @@ def test_sync_group_observation(tmp_path, monkeypatch, call_tool, second_view):
 @pytest.mark.parametrize('result_view', ['stable', 'cached_link', 'other_document', 'changed_registry', 'nested'])
 def test_sync_recovers_db_only_binding(tmp_path, monkeypatch, call_tool, result_view):
     model = str(tmp_path / 'Hall.3dm')
-    monkeypatch.setenv('ALMOND_MODEL_PATH', model)
-    store = AlmondStore(tmp_path / 'db.sqlite3')
+    monkeypatch.setenv('RHINOBEYOND_MODEL_PATH', model)
+    store = RhinoBeyondStore(tmp_path / 'db.sqlite3')
     hall, entry = [store.create_scene(name)['scene_id'] for name in ('Hall', 'Entry')]
     group, member, token = (str(UUID(int=n)) for n in (41, 42, 43))
     scenes = sorted([hall, entry]) if result_view == 'cached_link' else [entry]
@@ -339,7 +339,7 @@ def test_sync_recovers_db_only_binding(tmp_path, monkeypatch, call_tool, result_
 
 @pytest.mark.parametrize('route', ['upsert', 'sync', 'lost_reply', 'lost_then_undo', 'no_proof', 'old_bridge', 'bad_candidate'])
 def test_scene_group_becomes_holon(tmp_path, route):
-    store = AlmondStore(tmp_path / 'db.sqlite3')
+    store = RhinoBeyondStore(tmp_path / 'db.sqlite3')
     model = str(tmp_path / 'model.3dm')
     group, member = map(lambda n: str(UUID(int=n)), (20, 21))
     first, second = [store.create_scene(name)['scene_id'] for name in ('Hall', 'Entry')]
@@ -459,7 +459,7 @@ def test_scene_group_becomes_holon(tmp_path, route):
 ])
 def test_registration_undo_restores_only_proven_transfer(tmp_path, group_kind):
     database = tmp_path / 'db.sqlite3'
-    store = AlmondStore(database)
+    store = RhinoBeyondStore(database)
     model = str(tmp_path / 'Hall.3dm')
     group, member, receipt, other_receipt = [str(UUID(int=n)) for n in range(50, 54)]
     scene = store.create_scene('Hall')['scene_id']
@@ -492,7 +492,7 @@ def test_registration_undo_restores_only_proven_transfer(tmp_path, group_kind):
         store.align_components(model, scene_id=scene, native_inspect=bridge, native_groups=groups)
     else:
         store.upsert_component(model, component_id='canopy', rhino_group_id=group, native_apply=bridge)
-    store = AlmondStore(database)
+    store = RhinoBeyondStore(database)
     assert store.get_scene(scene)['direct_group_ids'] == []
     current = dict(archive, availability='unregistered', objects=[], scene_transfer_tokens={},
                    ordinary_group=group_kind not in ('nested', 'unavailable'))
@@ -529,7 +529,7 @@ def test_registration_undo_restores_only_proven_transfer(tmp_path, group_kind):
 
 @pytest.mark.parametrize('fault', ['missing_proof', 'stale_token', 'changed_unrelated'])
 def test_active_upsert_only_retires_proven(tmp_path, fault):
-    store = AlmondStore(tmp_path / 'db.sqlite3')
+    store = RhinoBeyondStore(tmp_path / 'db.sqlite3')
     model = str(tmp_path / 'Hall.3dm')
     group, member, stale, fresh = [str(UUID(int=n)) for n in range(71, 75)]
     hall, entry = [store.create_scene(name)['scene_id'] for name in ('Hall', 'Entry')]
@@ -563,7 +563,7 @@ def test_active_upsert_only_retires_proven(tmp_path, fault):
 
 
 def test_sync_counts_net_ordinary_links(tmp_path):
-    store = AlmondStore(tmp_path / 'db.sqlite3')
+    store = RhinoBeyondStore(tmp_path / 'db.sqlite3')
     model = str(tmp_path / 'Hall.3dm')
     scene = store.create_scene('Hall')['scene_id']
     group_a, group_b, replacing, *fillers = [str(UUID(int=n)) for n in range(100, 166)]
@@ -622,7 +622,7 @@ def test_sync_counts_net_ordinary_links(tmp_path):
 
 @pytest.mark.parametrize('fault', [None, 'byte_limit', 'missing', 'duplicate', 'document', 'changed', 'version', 'link_limit'])
 def test_scene_sync_pages_retired_transfers(tmp_path, fault):
-    store = AlmondStore(tmp_path / 'db.sqlite3')
+    store = RhinoBeyondStore(tmp_path / 'db.sqlite3')
     model = str(tmp_path / 'Hall.3dm')
     scene = store.create_scene('Hall')['scene_id']
     rows, calls = {}, []
@@ -708,7 +708,7 @@ def test_scene_sync_pages_retired_transfers(tmp_path, fault):
 
 
 def test_scene_name_projection_is_model_bound(tmp_path):
-    store = AlmondStore(tmp_path / 'db.sqlite3')
+    store = RhinoBeyondStore(tmp_path / 'db.sqlite3')
     main, other_a, other_b = [store.create_scene(name)['scene_id'] for name in ('Hall', 'Keep A', 'Keep B')]
     targets = [(str(tmp_path / model), str(UUID(int=number)), other) for model, number, other in (
         ('one.3dm', 40, other_a), ('two.3dm', 41, other_b))]

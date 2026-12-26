@@ -1,7 +1,7 @@
 using System;
 using Rhino.DocObjects;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     internal enum PlacementAssetKind { Drawing, Model }
 

@@ -177,7 +177,7 @@ window.DomainExplorer = class {
           !/[\r\n]/.test(artifactPath) &&
           !/^(?:[-+*]|\d+[.)]|#{1,6}|>)\s|^(?:\*\*|`)/.test(trimmed) &&
           (/^[A-Za-z]:[\\/]/.test(artifactPath) ||
-            /^\.almond[\\/]/.test(artifactPath) ||
+            /^\.(?:rhinobeyond|almond)[\\/]/.test(artifactPath) ||
             /^produced[\\/]/.test(artifactPath) ||
             /^\.\.?[\\/]/.test(artifactPath) ||
             /^(?:file|파일)\s*:/i.test(trimmed) ||

@@ -4,7 +4,7 @@
 
 재료 선택과 배정은 `model_04-list_materials` tool과 `model_01-assign_material` tool을 사용한다. 입력과 결과는 [모델링 도구 구현](tools.py), 과업별 구축 상세화 판단은 [구축 지침 구현](../research/tools.py)에 있다.
 
-`model_04-list_materials` tool의 `next_step_guide`는 결과가 0건이어도 현재 MCP가 사용하는 `manifest.json`의 경로와 `materials[]` 등록 방법을 보여준다. 파일이 없으면 그 경로에 `{"materials": []}`을 담은 UTF-8 JSON 파일 생성부터 안내한다. 조회 도구는 폴더나 파일을 만들지 않는다. 재질 목록은 MCP 서버가 시작할 때 읽으므로 저장 후 beyond는 같은 문서에 다시 연결하고 RhinoTerminal은 `almond` 세션을 새로 시작한 뒤 재조회한다.
+`model_04-list_materials` tool의 `next_step_guide`는 결과가 0건이어도 현재 MCP가 사용하는 `manifest.json`의 경로와 `materials[]` 등록 방법을 보여준다. 파일이 없으면 그 경로에 `{"materials": []}`을 담은 UTF-8 JSON 파일 생성부터 안내한다. 조회 도구는 폴더나 파일을 만들지 않는다. 재질 목록은 MCP 서버가 시작할 때 읽으므로 저장 후 beyond는 같은 문서에 다시 연결하고 RhinoTerminal에서도 연결을 정상 해제하고 같은 문서에 다시 연결한 뒤 재조회한다.
 
 기본 재질은 처음 배정할 때 재질 레이어의 화면색과 출력색을 해당 재질의 `base_color`로 설정한다. 기본 재질은 선폭과 선종을 지정하지 않는다. 이전 문서에서 `ALMOND::<id>`라는 이름으로 등록한 렌더 재질도 해당 ID를 배정할 때 재사용한다.
 

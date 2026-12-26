@@ -1,7 +1,7 @@
 [project]
 name = "rhinobeyond"
 dynamic = ["version"]
-description = "Almond - MCP server for Rhino 8 with a semantic scene layer: curated furniture/drawing/diagram libraries, audited Karamba capsules, structured retrieval (SQLite FTS5 + R-tree scene ledger), and isolated document-bound Rhino sessions"
+description = "RhinoBeyond - MCP server for Rhino 8 with a semantic scene layer: curated furniture/drawing/diagram libraries, audited Karamba capsules, structured retrieval (SQLite FTS5 + R-tree scene ledger), and isolated document-bound Rhino sessions"
 readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT"
@@ -28,8 +28,7 @@ dependencies = [
 ]
 
 [project.scripts]
-rhinobeyond = "almond_mcp.cli:main"
-almond-mcp = "almond_mcp.cli:main"
+rhinobeyond = "rhinobeyond.cli:main"
 
 [dependency-groups]
 local = [
@@ -57,39 +56,40 @@ include = [
     "src/mcp/metadata_library.json", "src/mcp/public_contract_data.json",
     "src/mcp/*/**",
 ]
-sources = {"src/mcp" = "almond_mcp"}
+sources = {"src/mcp" = "rhinobeyond"}
 # Keep the public import name while the checkout source lives directly in src/mcp.
 dev-mode-dirs = ["src/mcp"]
 exclude = [
+    "src/mcp/drawing/patterns/*.pat",
     "src/mcp/runtime", "src/mcp/tests", "src/mcp/release_validation",
     "src/mcp/*.ps1", "src/mcp/pytest.ini", "src/mcp/SPEC.md",
-    "src/mcp/almond_mcp.py", "src/mcp/rhino_bridge.py",
+    "src/mcp/rhinobeyond.py", "src/mcp/rhino_bridge.py",
     "src/mcp/**/tests", "src/mcp/**/data", "src/mcp/**/bin", "src/mcp/**/obj",
     "src/mcp/**/build", "src/mcp/**/dist", "src/mcp/**/policy-validation",
     "src/mcp/**/PlanSection/TEST.3dm", "src/mcp/grasshopper/authoring",
 ]
 
-# Manifests and audited JSON ship inside the wheel as almond_mcp/data/ so a
+# Manifests and audited JSON ship inside the wheel as rhinobeyond/data/ so a
 # fresh install can scaffold the user data directory. Only the original generated
 # model pack is included; downloaded community models remain user-local.
 [tool.hatch.build.targets.wheel.force-include]
-"src/bridge/Asset_Panel/web" = "almond_mcp/library_ui"
-"asset/drawing/DrawingAssetfiles/manifest.json" = "almond_mcp/data/DrawingAssetfiles/manifest.json"
-"asset/diagram/DiagramAssetfiles/manifest.json" = "almond_mcp/data/DiagramAssetfiles/manifest.json"
-"asset/models/GeneratedAssetfiles/manifest.json" = "almond_mcp/data/GeneratedAssetfiles/manifest.json"
-"asset/models/GeneratedAssetfiles/models" = "almond_mcp/data/GeneratedAssetfiles/models"
-"asset/models/GeneratedAssetfiles/previews" = "almond_mcp/data/GeneratedAssetfiles/previews"
-"asset/models/GeneratedAssetfiles/passport.schema.json" = "almond_mcp/data/GeneratedAssetfiles/passport.schema.json"
-"asset/models/GeneratedAssetfiles/README.md" = "almond_mcp/data/GeneratedAssetfiles/README.md"
-"asset/models/GeneratedAssetfiles/catalogue.json" = "almond_mcp/data/GeneratedAssetfiles/catalogue.json"
-"asset/models/GeneratedAssetfiles/provenance.json" = "almond_mcp/data/GeneratedAssetfiles/provenance.json"
-"asset/models/GeneratedAssetfiles/structural-loads.json" = "almond_mcp/data/GeneratedAssetfiles/structural-loads.json"
-"asset/models/GeneratedAssetfiles/source-register.json" = "almond_mcp/data/GeneratedAssetfiles/source-register.json"
-"asset/models/GeneratedAssetfiles/batches" = "almond_mcp/data/GeneratedAssetfiles/batches"
-"asset/drawing/DrawingRecipes" = "almond_mcp/data/DrawingRecipes"
-"asset/drawing/Draftingfiles" = "almond_mcp/data/Draftingfiles"
-"asset/capsules" = "almond_mcp/data/capsules"
-"asset/history/Historyfiles/manifest.json" = "almond_mcp/data/Historyfiles/manifest.json"
+"src/bridge/Asset_Panel/web" = "rhinobeyond/library_ui"
+"asset/drawing/DrawingAssetfiles/manifest.json" = "rhinobeyond/data/DrawingAssetfiles/manifest.json"
+"asset/diagram/DiagramAssetfiles/manifest.json" = "rhinobeyond/data/DiagramAssetfiles/manifest.json"
+"asset/models/GeneratedAssetfiles/manifest.json" = "rhinobeyond/data/GeneratedAssetfiles/manifest.json"
+"asset/models/GeneratedAssetfiles/models" = "rhinobeyond/data/GeneratedAssetfiles/models"
+"asset/models/GeneratedAssetfiles/previews" = "rhinobeyond/data/GeneratedAssetfiles/previews"
+"asset/models/GeneratedAssetfiles/passport.schema.json" = "rhinobeyond/data/GeneratedAssetfiles/passport.schema.json"
+"asset/models/GeneratedAssetfiles/README.md" = "rhinobeyond/data/GeneratedAssetfiles/README.md"
+"asset/models/GeneratedAssetfiles/catalogue.json" = "rhinobeyond/data/GeneratedAssetfiles/catalogue.json"
+"asset/models/GeneratedAssetfiles/provenance.json" = "rhinobeyond/data/GeneratedAssetfiles/provenance.json"
+"asset/models/GeneratedAssetfiles/structural-loads.json" = "rhinobeyond/data/GeneratedAssetfiles/structural-loads.json"
+"asset/models/GeneratedAssetfiles/source-register.json" = "rhinobeyond/data/GeneratedAssetfiles/source-register.json"
+"asset/models/GeneratedAssetfiles/batches" = "rhinobeyond/data/GeneratedAssetfiles/batches"
+"asset/drawing/DrawingRecipes" = "rhinobeyond/data/DrawingRecipes"
+"asset/drawing/Draftingfiles" = "rhinobeyond/data/Draftingfiles"
+"asset/capsules" = "rhinobeyond/data/capsules"
+"asset/history/Historyfiles/manifest.json" = "rhinobeyond/data/Historyfiles/manifest.json"
 
 [tool.hatch.build.targets.sdist]
 include = [
@@ -114,6 +114,7 @@ include = [
 # Belt and braces on top of .gitignore: downloaded model files and compiled
 # bridge binaries must never reach a distribution artifact.
 exclude = [
+    "src/mcp/drawing/patterns/*.pat",
     "asset/models/IkeaFurniturefiles/models",
     "asset/drawing/DrawingAssetfiles/models",
     "asset/diagram/DiagramAssetfiles/models",

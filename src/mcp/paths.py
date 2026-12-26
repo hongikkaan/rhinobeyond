@@ -1,11 +1,11 @@
-"""Resolve Almond's library, capsule, and state locations.
+"""Resolve RhinoBeyond's library, capsule, and state locations.
 
 Resolution order for library directories (checkout drawing recipes also
 replace the legacy per-user default when inherited as an explicit path):
 
 1. the explicit ``RHINO_MCP_*`` environment variable;
 2. the matching library directory under ``asset/`` in the development checkout;
-3. the per-user data directory (``%LOCALAPPDATA%\\Almond`` on Windows),
+3. the per-user data directory (``%LOCALAPPDATA%\\RhinoBeyond`` on Windows),
    scaffolded on first use from the manifests bundled inside the wheel.
 
 Third-party downloaded geometry is never bundled. The generated library
@@ -20,9 +20,10 @@ import shutil
 import sys
 from importlib import resources
 from pathlib import Path
-from almond_mcp import __version__
+from rhinobeyond import __version__
+from rhinobeyond.asset.user_storage import check_default
 
-APP_NAME = "Almond"
+APP_NAME = "RhinoBeyond"
 
 # Keep public library names stable for AppData, env overrides, and wheel data.
 LIBRARY_DIRS = {
@@ -52,7 +53,7 @@ REPO_LIBRARY_PATHS = {
 }
 
 STATE_DB_ENV = "RHINO_MCP_STATE_DB"
-STATE_DB_NAME = "almond_state.sqlite3"
+STATE_DB_NAME = "rhinobeyond_state.sqlite3"
 DRAWING_RECIPE_ENV = "RHINO_MCP_DRAWING_RECIPE_DIR"
 
 
@@ -89,13 +90,15 @@ def checkout_recipe_dir() -> Path | None:
             defaults.add(Path.home() / "AppData" / "Local" / APP_NAME / name)
         if Path(explicit) not in defaults:
             return None
+    if not explicit:
+        check_default(user_data_dir(), name, DRAWING_RECIPE_ENV)
     return _repo_dir(name)
 
 
 def _bundled_data(name: str):
     """Return packaged profiles or wheel-bundled assets for initial user data."""
     profiles = {"Materialfiles": "material", "Constructionfiles": "construction_system"}
-    package = resources.files("almond_mcp")
+    package = resources.files("rhinobeyond")
     candidate = (package.joinpath("profiles", profiles[name]) if name in profiles
                  else package.joinpath("data", name))
     return candidate if candidate.is_dir() else None
@@ -160,6 +163,7 @@ def resolve_dir(env_var: str, *, access: LibraryAccess = LibraryAccess.FULL) -> 
     explicit = os.environ.get(env_var)
     if explicit:
         return explicit
+    check_default(user_data_dir(), name, env_var)
     repo = _repo_dir(name)
     if repo is not None:
         return str(repo)
@@ -176,5 +180,6 @@ def resolve_state_db() -> str:
     if explicit:
         return explicit
     target = user_data_dir()
+    check_default(target, STATE_DB_NAME, STATE_DB_ENV)
     target.mkdir(parents=True, exist_ok=True)
     return str(target / STATE_DB_NAME)

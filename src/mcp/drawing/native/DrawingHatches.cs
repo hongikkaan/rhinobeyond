@@ -5,7 +5,7 @@ using Newtonsoft.Json;
 using Rhino;
 using Rhino.DocObjects;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     internal sealed class DrawingHatches
     {

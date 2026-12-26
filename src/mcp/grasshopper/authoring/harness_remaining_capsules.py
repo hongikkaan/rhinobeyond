@@ -39,7 +39,7 @@ def add_params(root, specs):
     count = int(oc.text)
     holder = defobjs.find('chunks')
     for i, (tg, tn, inst, nick, src) in enumerate(specs):
-        holder.append(make_param(count + i, tg, tn, inst, nick, f'Almond harness: {nick}.', src, 60, 40 + i * 70))
+        holder.append(make_param(count + i, tg, tn, inst, nick, f'RhinoBeyond harness: {nick}.', src, 60, 40 + i * 70))
     holder.set('count', str(count + len(specs)))
     oc.text = str(count + len(specs))
 
@@ -85,11 +85,11 @@ C = containers_of(root)
 G_LINES, G_LOAD, G_SUP = str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4())
 G_DISP, G_MASS = str(uuid.uuid4()), str(uuid.uuid4())
 add_params(root, [
-    (PARAM_CURVE, 'Curve', G_LINES, 'ALMOND_IN_LINES', None),
-    (PARAM_NUMBER, 'Number', G_LOAD, 'ALMOND_IN_LOAD_KN', None),
-    (PARAM_POINT, 'Point', G_SUP, 'ALMOND_IN_SUPPORTS', None),
-    (PARAM_NUMBER, 'Number', G_DISP, 'ALMOND_OUT_DISP_MM', 'c0e4ceae-3dff-46b5-a5b5-44b8a71c04e2'[:0] or None),
-    (PARAM_NUMBER, 'Number', G_MASS, 'ALMOND_OUT_MASS_KG', None),
+    (PARAM_CURVE, 'Curve', G_LINES, 'RHINOBEYOND_IN_LINES', None),
+    (PARAM_NUMBER, 'Number', G_LOAD, 'RHINOBEYOND_IN_LOAD_KN', None),
+    (PARAM_POINT, 'Point', G_SUP, 'RHINOBEYOND_IN_SUPPORTS', None),
+    (PARAM_NUMBER, 'Number', G_DISP, 'RHINOBEYOND_OUT_DISP_MM', 'c0e4ceae-3dff-46b5-a5b5-44b8a71c04e2'[:0] or None),
+    (PARAM_NUMBER, 'Number', G_MASS, 'RHINOBEYOND_OUT_MASS_KG', None),
 ])
 # fix output sources after creation (need full inst guids from mapping)
 CANOPY_DISP = None
@@ -120,8 +120,8 @@ for obj in root.iter('chunk'):
         continue
     ci = cont.find('items')
     nick = next((it.text for it in ci.iter('item') if it.get('name') == 'NickName'), None)
-    if nick in ('ALMOND_OUT_DISP_MM', 'ALMOND_OUT_MASS_KG'):
-        src = CANOPY_DISP if nick == 'ALMOND_OUT_DISP_MM' else CANOPY_MASS
+    if nick in ('RHINOBEYOND_OUT_DISP_MM', 'RHINOBEYOND_OUT_MASS_KG'):
+        src = CANOPY_DISP if nick == 'RHINOBEYOND_OUT_DISP_MM' else CANOPY_MASS
         e = ET.SubElement(ci, 'item', {'name': 'Source', 'index': '0', 'type_name': 'gh_guid', 'type_code': '9'})
         e.text = src
         sc = next((it for it in ci.iter('item') if it.get('name') == 'SourceCount'), None)
@@ -211,11 +211,11 @@ t, root = load('04_MembraneFormFinding.xml')
 C = containers_of(root)
 G_MESH, G_PRE, G_SUP = str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4())
 add_params(root, [
-    (PARAM_MESH, 'Mesh', G_MESH, 'ALMOND_IN_MESH', None),
-    (PARAM_NUMBER, 'Number', G_PRE, 'ALMOND_IN_PRESTRAIN', None),
-    (PARAM_POINT, 'Point', G_SUP, 'ALMOND_IN_SUPPORTS', None),
-    (PARAM_NUMBER, 'Number', str(uuid.uuid4()), 'ALMOND_OUT_DISP_MM', '17f4804b-4fe1-4b93-0000-000000000000'[:0] or None),
-    (PARAM_NUMBER, 'Number', str(uuid.uuid4()), 'ALMOND_OUT_MASS_KG', None),
+    (PARAM_MESH, 'Mesh', G_MESH, 'RHINOBEYOND_IN_MESH', None),
+    (PARAM_NUMBER, 'Number', G_PRE, 'RHINOBEYOND_IN_PRESTRAIN', None),
+    (PARAM_POINT, 'Point', G_SUP, 'RHINOBEYOND_IN_SUPPORTS', None),
+    (PARAM_NUMBER, 'Number', str(uuid.uuid4()), 'RHINOBEYOND_OUT_DISP_MM', '17f4804b-4fe1-4b93-0000-000000000000'[:0] or None),
+    (PARAM_NUMBER, 'Number', str(uuid.uuid4()), 'RHINOBEYOND_OUT_MASS_KG', None),
 ])
 MEM_DISP = MEM_MASS = None
 for inst, (tname, nick, cont) in C.items():
@@ -241,8 +241,8 @@ for obj in root.iter('chunk'):
         continue
     ci = cont.find('items')
     nick = next((it.text for it in ci.iter('item') if it.get('name') == 'NickName'), None)
-    if nick in ('ALMOND_OUT_DISP_MM', 'ALMOND_OUT_MASS_KG'):
-        src = MEM_DISP if nick == 'ALMOND_OUT_DISP_MM' else MEM_MASS
+    if nick in ('RHINOBEYOND_OUT_DISP_MM', 'RHINOBEYOND_OUT_MASS_KG'):
+        src = MEM_DISP if nick == 'RHINOBEYOND_OUT_DISP_MM' else MEM_MASS
         e = ET.SubElement(ci, 'item', {'name': 'Source', 'index': '0', 'type_name': 'gh_guid', 'type_code': '9'})
         e.text = src
         sc = next((it for it in ci.iter('item') if it.get('name') == 'SourceCount'), None)
@@ -265,11 +265,11 @@ t, root = load('04_LargeDeformationTriangularGridshell.xml')
 C = containers_of(root)
 G_LINES, G_MAXD, G_SUP = str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4())
 add_params(root, [
-    (PARAM_CURVE, 'Curve', G_LINES, 'ALMOND_IN_LINES', None),
-    (PARAM_NUMBER, 'Number', G_MAXD, 'ALMOND_IN_MAXDISP_M', None),
-    (PARAM_POINT, 'Point', G_SUP, 'ALMOND_IN_SUPPORTS', None),
-    (PARAM_NUMBER, 'Number', str(uuid.uuid4()), 'ALMOND_OUT_DISP_MM', None),
-    (PARAM_NUMBER, 'Number', str(uuid.uuid4()), 'ALMOND_OUT_MASS_KG', None),
+    (PARAM_CURVE, 'Curve', G_LINES, 'RHINOBEYOND_IN_LINES', None),
+    (PARAM_NUMBER, 'Number', G_MAXD, 'RHINOBEYOND_IN_MAXDISP_M', None),
+    (PARAM_POINT, 'Point', G_SUP, 'RHINOBEYOND_IN_SUPPORTS', None),
+    (PARAM_NUMBER, 'Number', str(uuid.uuid4()), 'RHINOBEYOND_OUT_DISP_MM', None),
+    (PARAM_NUMBER, 'Number', str(uuid.uuid4()), 'RHINOBEYOND_OUT_MASS_KG', None),
 ])
 GS_DISP = '06f35033-1277'  # LaDeform Maximum Displacement [cm] (prefix)
 lad = next(v for v in C.values() if v[0] == 'Large Deformation Analysis (Karamba3D)')
@@ -316,8 +316,8 @@ for obj in root.iter('chunk'):
         continue
     ci = cont.find('items')
     nick = next((it.text for it in ci.iter('item') if it.get('name') == 'NickName'), None)
-    if nick in ('ALMOND_OUT_DISP_MM', 'ALMOND_OUT_MASS_KG'):
-        src = GS_DISP_FULL if nick == 'ALMOND_OUT_DISP_MM' else GS_MASS_FULL
+    if nick in ('RHINOBEYOND_OUT_DISP_MM', 'RHINOBEYOND_OUT_MASS_KG'):
+        src = GS_DISP_FULL if nick == 'RHINOBEYOND_OUT_DISP_MM' else GS_MASS_FULL
         e = ET.SubElement(ci, 'item', {'name': 'Source', 'index': '0', 'type_name': 'gh_guid', 'type_code': '9'})
         e.text = src
         sc = next((it for it in ci.iter('item') if it.get('name') == 'SourceCount'), None)
@@ -339,10 +339,10 @@ t, root = load('01_HighRiseSystems.xml')
 C = containers_of(root)
 G_LINES, G_SUP = str(uuid.uuid4()), str(uuid.uuid4())
 add_params(root, [
-    (PARAM_CURVE, 'Curve', G_LINES, 'ALMOND_IN_LINES', None),
-    (PARAM_POINT, 'Point', G_SUP, 'ALMOND_IN_SUPPORTS', None),
-    (PARAM_NUMBER, 'Number', str(uuid.uuid4()), 'ALMOND_OUT_DISP_MM', None),
-    (PARAM_NUMBER, 'Number', str(uuid.uuid4()), 'ALMOND_OUT_MASS_KG', None),
+    (PARAM_CURVE, 'Curve', G_LINES, 'RHINOBEYOND_IN_LINES', None),
+    (PARAM_POINT, 'Point', G_SUP, 'RHINOBEYOND_IN_SUPPORTS', None),
+    (PARAM_NUMBER, 'Number', str(uuid.uuid4()), 'RHINOBEYOND_OUT_DISP_MM', None),
+    (PARAM_NUMBER, 'Number', str(uuid.uuid4()), 'RHINOBEYOND_OUT_MASS_KG', None),
 ])
 HR_DISP = '726db907-6b3a-47aa-bb91-6a21b3ef3641'
 HR_MASS = '26d1e879-9d11-4c42-81c6-5dab3fb88e64'
@@ -354,8 +354,8 @@ for obj in root.iter('chunk'):
         continue
     ci = cont.find('items')
     nick = next((it.text for it in ci.iter('item') if it.get('name') == 'NickName'), None)
-    if nick in ('ALMOND_OUT_DISP_MM', 'ALMOND_OUT_MASS_KG'):
-        src = HR_DISP if nick == 'ALMOND_OUT_DISP_MM' else HR_MASS
+    if nick in ('RHINOBEYOND_OUT_DISP_MM', 'RHINOBEYOND_OUT_MASS_KG'):
+        src = HR_DISP if nick == 'RHINOBEYOND_OUT_DISP_MM' else HR_MASS
         e = ET.SubElement(ci, 'item', {'name': 'Source', 'index': '0', 'type_name': 'gh_guid', 'type_code': '9'})
         e.text = src
         sc = next((it for it in ci.iter('item') if it.get('name') == 'SourceCount'), None)

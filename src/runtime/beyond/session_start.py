@@ -1,7 +1,7 @@
 """Explicitly open a new Rhino, then reuse its shared external attach protocol.
 
 No model save, kill, worker, DB, slot allocator, or native policy lives here.
-The existing AlmondRhino RHP owns those leases and allocates its A-J slot when
+The existing RhinoBeyond RHP owns those leases and allocates its A-J slot when
 the broker connects. This module is imported only for a start_session call.
 """
 from __future__ import annotations
@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 
 from host_runtime import DOCUMENT_RUNTIME
+from retained_records import session_environment
 from process_identity import process_identity
 from winpipe import read_hosts
 from detached_process import launch_detached
@@ -26,7 +27,7 @@ class RhinoStart:
             raise ValueError("model_path must be an absolute path to an existing saved local .3dm.")
         from project import project_paths
         # Existing runtime validation rejects missing, remote and storage paths.
-        # Do not create .almond or touch a DB until the RHP attaches this model.
+        # Do not create .rhinobeyond or touch a DB until the RHP attaches this model.
         project = project_paths(model_path, create=False)
         self.model_path = project["model_path"]
         config = json.loads(settings_path.read_text(encoding="utf-8-sig"))
@@ -36,10 +37,7 @@ class RhinoStart:
         self.data, self.host_reader, self.identity_reader = data, host_reader, identity_reader
         self.timeout, self.poll_interval = timeout, poll_interval
         # The independent Rhino must start without credentials for any client session.
-        environment = {key: value for key, value in os.environ.items()
-                       if not (key.startswith("ALMOND") and key.endswith("_SESSION_TOKEN"))}
-        for key in ("ALMOND_SESSION_FOLDER", "ALMOND_ISOLATED_RUN", "ALMOND_V2_RUN", "ALMOND_V3_SESSION"):
-            environment.pop(key, None)
+        environment = session_environment(os.environ)
         # The launcher verifies complete job breakaway before Rhino can execute;
         # ending a Terminal/client job must never terminate this separate Rhino.
         self.process = process_factory(
@@ -68,5 +66,5 @@ class RhinoStart:
             if matches:
                 return matches[0]
             if loop.time() >= deadline:
-                raise TimeoutError("Check the new Rhino window for startup dialogs and AlmondRhino AtStartup registration (install_runtime.ps1 -VerifyOnly). Rhino remains open.")
+                raise TimeoutError("Check the new Rhino window for startup dialogs and RhinoBeyond AtStartup registration (install_runtime.ps1 -VerifyOnly). Rhino remains open.")
             await asyncio.sleep(self.poll_interval)

@@ -10,8 +10,8 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from almond_mcp.asset.asset_passport import read_embedded_passport
-from almond_mcp.asset.drafting import load_triangles
+from rhinobeyond.asset.asset_passport import read_embedded_passport
+from rhinobeyond.asset.drafting import load_triangles
 from render_tool_declarations import ROOT
 
 
@@ -62,7 +62,7 @@ def test_overlay_detects_tamper(tmp_path, filename):
 
     async def inspect():
         process = await asyncio.create_subprocess_exec(
-            os.environ["ALMOND_ARCHIVE_TEST_HOST"], "--serve", str(release), str(snapshot),
+            os.environ["RHINOBEYOND_ARCHIVE_TEST_HOST"], "--serve", str(release), str(snapshot),
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
         )
         try:

@@ -10,7 +10,7 @@ using Rhino;
 using Rhino.DocObjects;
 using Rhino.Geometry;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     // Semantic records bind persistent group GUIDs; actual groups remain geometry truth.
     public static class ComponentRegistry
@@ -399,7 +399,7 @@ namespace RhinoAlmondBridge
         }
 
 #if SCENE_DISPLAY_FIXTURE
-        private const string SceneNamesKey = "Almond.SceneNames";
+        private const string SceneNamesKey = "RhinoBeyond.SceneNames";
 
         // Offline projection comparison only: this can create a separate native Undo record.
         private static JObject ProjectSceneNames(RhinoDoc doc, JObject request, ref bool started)
@@ -430,12 +430,12 @@ namespace RhinoAlmondBridge
 
             var groups = doc.Groups.Where(g => g != null && !g.IsDeleted && !g.IsReference)
                 .Select(g => (Group: g, Value: Value(groupNames, g.Id)))
-                .Where(g => g.Group.GetUserString(SceneNamesKey) != g.Value).ToArray();
+                .Where(g => ModelKeyReader.SceneNames(g.Group.GetUserString, g.Value) != g.Value).ToArray();
             var objects = doc.Objects.GetObjectList(new ObjectEnumeratorSettings {
                     NormalObjects = true, HiddenObjects = true, LockedObjects = true })
                 .Where(o => !o.IsDeleted && !o.IsReference && !o.IsInstanceDefinitionGeometry && o.Attributes.Space == ActiveSpace.ModelSpace)
                 .Select(o => (Object: o, Value: Value(objectNames, o.Id)))
-                .Where(o => o.Object.Attributes.GetUserString(SceneNamesKey) != o.Value).ToArray();
+                .Where(o => ModelKeyReader.SceneNames(o.Object.Attributes.GetUserString, o.Value) != o.Value).ToArray();
             var reply = new JObject { ["status"] = "success", ["model_path"] = doc.Path,
                 ["changed_groups"] = groups.Length, ["changed_objects"] = objects.Length };
             if (groups.Length == 0 && objects.Length == 0) { return reply; }

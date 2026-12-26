@@ -129,7 +129,7 @@ def test_reject_bad_reply(sample, reply, fault):
 def test_no_redirect_or_error_body(sample, monkeypatch):
     with patch.object(decisions, "_token", return_value="fake-token") as auth, \
             patch.object(decisions.http.client, "HTTPSConnection") as https:
-        monkeypatch.delenv("ALMOND_TEST_ROOT")
+        monkeypatch.delenv("RHINOBEYOND_TEST_ROOT")
         response = https.return_value.getresponse.return_value
         response.status = 307
         response.read.return_value = b"private-body"
@@ -142,7 +142,7 @@ def test_no_redirect_or_error_body(sample, monkeypatch):
 
 
 def test_cli_stdin_and_offline_guard(tmp_path):
-    env = dict(os.environ, ALMOND_TEST_ROOT=str(tmp_path))
+    env = dict(os.environ, RHINOBEYOND_TEST_ROOT=str(tmp_path))
     p_dup = subprocess.run(
         [sys.executable, "-E", "-s", "-B", "-X", "utf8", str(ROOT / "rb_judge.py"), "-"],
         input=b'{"a":1,"a":2}',
@@ -166,7 +166,7 @@ def test_cli_stdin_and_offline_guard(tmp_path):
 
 def test_stdio_server_exposes_clean_schema_without_send(tmp_path, sample):
     async def check():
-        env = dict(os.environ, ALMOND_TEST_ROOT=str(tmp_path))
+        env = dict(os.environ, RHINOBEYOND_TEST_ROOT=str(tmp_path))
         server = StdioTransport(
             command=sys.executable,
             args=["-E", "-s", "-B", "-X", "utf8", str(ROOT / "rb_judge.py"), "--stdio",

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 
-from almond_mcp.model import modeling_policy
+from rhinobeyond.model import modeling_policy
 
 ASSIGNMENT_METADATA_VERSION = 5
 LAYER_ASSIGNMENT_VERSION = 2
@@ -22,7 +22,7 @@ def recipe(material: dict) -> dict:
 
 
 def script(call: str) -> str:
-    return "using System;\nusing System.Collections.Generic;\nusing Rhino;\nusing RhinoAlmondBridge;\n" + (
+    return "using System;\nusing System.Collections.Generic;\nusing Rhino;\nusing RhinoBeyondBridge;\n" + (
         "public class Script { public static object Run(RhinoDoc doc) { return " + call + "; } }\n"
     )
 

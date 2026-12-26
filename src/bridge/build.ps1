@@ -1,7 +1,7 @@
 # Build only; no Rhino, Codex, package registration, or global PATH changes.
 [CmdletBinding()]
 param(
-    [string]$OutputDirectory = 'RhinoAlmondBridge\plugin-runtime',
+    [string]$OutputDirectory = 'RhinoBeyondBridge\plugin-runtime',
     [string]$PythonExecutable = ''
 )
 $ErrorActionPreference='Stop'
@@ -15,7 +15,7 @@ $output=if([IO.Path]::IsPathRooted($OutputDirectory)) {
 } else {
     [IO.Path]::GetFullPath((Join-Path $install $OutputDirectory))
 }
-$bridge=Join-Path $install 'RhinoAlmondBridge'
+$bridge=Join-Path $install 'RhinoBeyondBridge'
 Assert-RuntimeOutputAvailable $output $bridge
 if(-not $PythonExecutable) { $PythonExecutable=Join-Path $repo 'src\engine\.venv\Scripts\python.exe' }
 if(-not (Get-Command $PythonExecutable -ErrorAction SilentlyContinue)) { throw "Python environment not found: $PythonExecutable" }

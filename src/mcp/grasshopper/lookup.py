@@ -3,10 +3,10 @@ import json
 
 from pydantic import StrictBool
 
-from almond_mcp.query_output import (
+from rhinobeyond.query_output import (
     query_output, requires_full_evidence, select_fields, validate_field_groups,
 )
-from almond_mcp.tool_declarations import public_tool
+from rhinobeyond.tool_declarations import public_tool
 from .ghx_parser import GHParser
 
 

@@ -4,8 +4,8 @@ import re
 import unicodedata
 from pathlib import Path
 
-from almond_mcp.query_output import query_output, select_result_records, validate_field_groups
-from almond_mcp.tool_declarations import public_tool
+from rhinobeyond.query_output import query_output, select_result_records, validate_field_groups
+from rhinobeyond.tool_declarations import public_tool
 
 
 GROUPS = {

@@ -61,7 +61,7 @@ function Assert-DirectoryTree([string]$Path) {
 if (-not $AntigravityPath -or $AntigravityPath -ieq 'auto' -or
     -not (Test-Path -LiteralPath $AntigravityPath -PathType Leaf)) {
     . (Join-Path $PSScriptRoot 'antigravity_path.ps1')
-    $AntigravityPath = Resolve-AlmondAntigravity -PreferredPath $AntigravityPath
+    $AntigravityPath = Resolve-RhinoBeyondAntigravity -PreferredPath $AntigravityPath
 }
 if (-not (Test-Path -LiteralPath $AntigravityPath -PathType Leaf)) { throw "Antigravity executable missing: $AntigravityPath" }
 
@@ -76,8 +76,8 @@ Push-Location -LiteralPath $fullWorkDir
 $previousInput = [Console]::InputEncoding
 $previousOutput = [Console]::OutputEncoding
 $previousPipe = $OutputEncoding
-$previousProjectRoot = $env:ALMOND_PROJECT_ROOT
-$env:ALMOND_PROJECT_ROOT = $effectiveProjectRoot
+$previousProjectRoot = $env:RHINOBEYOND_PROJECT_ROOT
+$env:RHINOBEYOND_PROJECT_ROOT = $effectiveProjectRoot
 try {
     [Console]::InputEncoding = $utf8
     [Console]::OutputEncoding = $utf8
@@ -148,7 +148,7 @@ try {
     }
 }
 finally {
-    $env:ALMOND_PROJECT_ROOT = $previousProjectRoot
+    $env:RHINOBEYOND_PROJECT_ROOT = $previousProjectRoot
     [Console]::InputEncoding = $previousInput
     [Console]::OutputEncoding = $previousOutput
     $OutputEncoding = $previousPipe

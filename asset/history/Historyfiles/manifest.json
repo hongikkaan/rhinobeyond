@@ -1,6 +1,6 @@
 {
   "library_id": "typology_narratives",
-  "library_name": "Almond architectural typology narratives",
+  "library_name": "RhinoBeyond architectural typology narratives",
   "schema_version": 1,
   "source": "Narratives distilled and paraphrased from Ching, Jarzombek & Prakash, A Global History of Architecture (Wiley); gha_ref gives PDF page numbers in that volume (see src/mcp/profiles/construction_system/references/gha_toc.txt). Historical narratives and typology context; project-specific dimensions, loads and capacity are outside this library.",
   "entries": [

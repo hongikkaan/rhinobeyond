@@ -9,14 +9,14 @@ import uuid
 from fastmcp.tools import ToolResult
 from mcp.types import ImageContent, TextContent
 from PIL import Image
-from almond_mcp.capture.capture_artifacts import save_png
-from almond_mcp.capture.scope_resolution import (
+from rhinobeyond.capture.capture_artifacts import save_png
+from rhinobeyond.capture.scope_resolution import (
     resolve_group_object_ids,
     resolve_holon_object_ids,
     resolve_scene_object_ids,
 )
-from almond_mcp.inspect.context_query import display_mode_menu_error
-from almond_mcp.tool_response import script_result
+from rhinobeyond.inspect.context_query import display_mode_menu_error
+from rhinobeyond.tool_response import script_result
 
 
 MAX_TILES = 16

@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import sys
 
-from almond_mcp.bridge_transport import BridgeTransport
+from rhinobeyond.bridge_transport import BridgeTransport
 import beyond_host
 from project import process_start_ticks, write_json
 
@@ -26,7 +26,7 @@ class AnalysisRhino(OfflineRhino):
 
 
 def serve():
-    data = Path(os.environ["ALMOND_TEST_ROOT"])
+    data = Path(os.environ["RHINOBEYOND_TEST_ROOT"])
     target = AnalysisRhino(data / "model", "analysis", os.getpid())
     target.advertisement["process_start_ticks"] = process_start_ticks(os.getpid())
     make_broker = partial(beyond_host.Broker, host_reader=lambda _: [target.advertisement],

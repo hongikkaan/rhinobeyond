@@ -4,9 +4,9 @@ import math
 import os
 import socket
 
-from almond_mcp.standalone import needs_document
-from almond_mcp.tool_declarations import public_tool
-from almond_mcp.tool_response import error_payload
+from rhinobeyond.standalone import needs_document
+from rhinobeyond.tool_declarations import public_tool
+from rhinobeyond.tool_response import error_payload
 
 from .model_export import classify_export
 from .output import validation_display, validation_result
@@ -124,7 +124,7 @@ def register(mcp, context):
             except socket.timeout:
                 return present(error_payload("Structural validation timed out (>60s)."))
             except ConnectionRefusedError:
-                return present(error_payload("Connection refused. Is the RhinoAlmondBridge plugin loaded in Rhino?"))
+                return present(error_payload("Connection refused. Is the RhinoBeyondBridge plugin loaded in Rhino?"))
             except Exception as e:
                 return present(error_payload(f"Bridge error: {e}"))
             try:
@@ -162,7 +162,7 @@ def register(mcp, context):
                         result["warnings"].extend(check["warnings"])
                 except Exception:
                     pass
-                from almond_mcp import __version__
+                from rhinobeyond import __version__
                 method = (results_block or {}).get("analysis_method", "unknown")
                 archived_overlay = native_inputs.pop("overlay", None)
                 if method == "native":
@@ -179,8 +179,8 @@ def register(mcp, context):
                     # must not be recorded as if Karamba/template/rule-based used them.
                     inputs = dict(request, fixed_rotations=fixed_supports, self_weight=self_weight)
                 analysis = dict(engine=method, version=__version__, inputs=inputs)
-                if method == "native" and os.environ.get("ALMOND_MODEL_PATH"):
-                    analysis["model_path"] = os.environ["ALMOND_MODEL_PATH"]
+                if method == "native" and os.environ.get("RHINOBEYOND_MODEL_PATH"):
+                    analysis["model_path"] = os.environ["RHINOBEYOND_MODEL_PATH"]
                 if archived_overlay:
                     analysis["overlay"] = archived_overlay
                 result["run_id"] = context.retrieval_store.record_validation_run(
@@ -200,11 +200,11 @@ def register(mcp, context):
         try:
             reply = json.loads(context._send_and_receive(json.dumps({"type": "asset_placements"}).encode('utf-8'), timeout=60.0))
         except ConnectionRefusedError:
-            return None, "Connection refused. Is the RhinoAlmondBridge plugin loaded in Rhino?"
+            return None, "Connection refused. Is the RhinoBeyondBridge plugin loaded in Rhino?"
         except Exception as e:
             return None, f"Could not read asset placements from Rhino ({e})."
         if not isinstance(reply, dict) or reply.get("status") != "ok":
-            return None, "This bridge version cannot export asset placements (update almondbridge)."
+            return None, "This bridge version cannot export asset placements (update rhinobeyondbridge)."
         placements = reply.get("placements") or []
         catalogue = structure_study.asset_catalogue(placements, context.generated_asset_indexer.get)
         return {"placements": placements, "table": table, "catalogue": catalogue}, None
@@ -231,7 +231,7 @@ def register(mcp, context):
             model = json.loads(context._send_and_receive(
                 json.dumps({"type": "structure_model", "guids": guids, "strict_native": True}).encode('utf-8'), timeout=60.0))
         except ConnectionRefusedError:
-            return _export_error("Connection refused. Is the RhinoAlmondBridge plugin loaded in Rhino?")
+            return _export_error("Connection refused. Is the RhinoBeyondBridge plugin loaded in Rhino?")
         except socket.timeout:
             return _export_error("Exporting the structural model timed out.")
         except Exception as e:
@@ -418,7 +418,7 @@ def register(mcp, context):
         except socket.timeout:
             return json.dumps(error_payload(f"Structure view timed out (>{timeout:.0f}s)."))
         except ConnectionRefusedError:
-            return json.dumps(error_payload("Connection refused. Is the RhinoAlmondBridge plugin loaded in Rhino?"))
+            return json.dumps(error_payload("Connection refused. Is the RhinoBeyondBridge plugin loaded in Rhino?"))
         except Exception as e:
             return json.dumps(error_payload(f"Bridge error: {e}"))
 
@@ -486,7 +486,7 @@ def register(mcp, context):
             return json.dumps(error_payload(f"No structural validation run with ID {run_id} in this project.",
                                             error_code="run_not_found"))
         try:
-            request, drawing, span, saved = replay.saved_view(runs[0], view, os.environ.get("ALMOND_MODEL_PATH"))
+            request, drawing, span, saved = replay.saved_view(runs[0], view, os.environ.get("RHINOBEYOND_MODEL_PATH"))
         except replay.Unavailable as exc:
             return json.dumps(error_payload(f"Run {run_id}: {exc}", error_code="run_not_replayable"))
         return _present_native({**request, **display}, drawing, span, saved, run_id=run_id)

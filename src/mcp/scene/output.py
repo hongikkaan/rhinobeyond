@@ -3,7 +3,7 @@ from functools import wraps
 import json
 import re
 
-from almond_mcp.query_output import requires_full_evidence, select_fields, select_records
+from rhinobeyond.query_output import requires_full_evidence, select_fields, select_records
 
 
 CORE = {"component_id", "name", "status", "registration_status", "availability", "object_count", "effective_object_count",

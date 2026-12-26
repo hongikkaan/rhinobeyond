@@ -142,7 +142,7 @@ class DocumentConnectionRequired(Exception):
 
 def document_required():
     return error_payload(
-        "Connect the saved Rhino document with RhinoTerminal On, then almond, "
+        "Connect the saved Rhino document with RhinoTerminal On, then codex or agy, "
         "or select the open saved document in beyond via connect_01-list_up tool and connect_02-session tool.",
         error_code="document_connection_required",
     )
@@ -188,7 +188,7 @@ def adapt_tool_result(function, error_mode):
 
 @lru_cache(maxsize=None)
 def _payload_schema(name):
-    from almond_mcp.output_contracts import public_output_schema
+    from rhinobeyond.output_contracts import public_output_schema
     return public_output_schema(name)
 
 

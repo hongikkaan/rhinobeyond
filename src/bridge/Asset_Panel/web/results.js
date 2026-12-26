@@ -35,10 +35,10 @@ function head(table, cols, sortable = false) {
   table.tHead.replaceChildren(tr);
 }
 function notice(text) { el('notice').textContent = text || ''; }
-window.almondResultsNotice = notice;
+window.rhinoBeyondResultsNotice = notice;
 function act(action, data) {
-  if (!native) { notice('Open AlmondResults inside Rhino to use this.'); return; }
-  location.href = '/almond-action/' + token + '/results/' + action + (data ? '?data=' + encodeURIComponent(JSON.stringify(data)) : '');
+  if (!native) { notice('Open BeyondResults inside Rhino to use this.'); return; }
+  location.href = '/rhinobeyond-action/' + token + '/results/' + action + (data ? '?data=' + encodeURIComponent(JSON.stringify(data)) : '');
 }
 
 // ------------------------------------------------------------------ members
@@ -163,7 +163,7 @@ function renderCombinations() {
 function renderLoads() {
   const s = report.settings || {}, r = report.result, code = r.design_code;
   facts(el('settings'), [
-    ['Engine', s.engine === 'karamba' ? 'Karamba3D' : 'Almond native'], ['Design code', code?.name],
+    ['Engine', s.engine === 'karamba' ? 'Karamba3D' : 'RhinoBeyond native'], ['Design code', code?.name],
     ['ULS expression', code?.uls_expression], ['Structure', s.structure], ['Material', s.material],
     ['Imposed point load', finite(s.load_kn) ? s.load_kn + ' kN over the free nodes' : null],
     ['Floor load', s.floor_imposed_kn_m2 || s.floor_dead_kn_m2 ? s.floor_imposed_kn_m2 + ' imposed + ' + s.floor_dead_kn_m2 + ' build-up kN/m²' : 'none'],
@@ -216,7 +216,7 @@ function renderNotes() {
 function renderSummary() {
   const r = report.result, m = r.results || {}, st = stabilityState(r, report.native), c = counts(rows);
   const review = reviewDisplay(r);
-  el('method').textContent = engineLabel(r, report.settings) + (report.native?.version ? ' · almond-mcp ' + report.native.version : '');
+  el('method').textContent = engineLabel(r, report.settings) + (report.native?.version ? ' · rhinobeyond ' + report.native.version : '');
   el('verdict').textContent = review.label;
   el('verdict').parentElement.dataset.state = review.state;
   el('verdict-note').textContent = review.note;
@@ -242,7 +242,7 @@ function render() {
   renderSummary(); renderMembers(); renderSupports(); renderCombinations(); renderLoads(); renderNotes();
 }
 
-window.almondResultsReceive = payload => {
+window.rhinoBeyondResultsReceive = payload => {
   report = payload && payload.result ? payload : null;
   notice(report ? '' : '');
   render();
@@ -260,5 +260,5 @@ el('search').addEventListener('input', () => report && renderMembers());
 el('support-combo').addEventListener('change', renderSupports);
 el('refresh').addEventListener('click', () => act('refresh'));
 el('export').addEventListener('click', () => act('export_csv'));
-if (!native) notice('This page shows results inside Rhino: run AlmondResults there.');
+if (!native) notice('This page shows results inside Rhino: run BeyondResults there.');
 render();

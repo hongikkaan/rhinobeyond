@@ -1,6 +1,6 @@
 using Rhino;
 
-namespace RhinoAlmondBridge;
+namespace RhinoBeyondBridge;
 
 // Consumed on the UI thread by the placement command that owns Undo.
 internal sealed class PlacementRequest(RhinoDoc document, string id, bool drag, bool light)

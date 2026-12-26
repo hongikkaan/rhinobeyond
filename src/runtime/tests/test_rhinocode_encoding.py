@@ -64,7 +64,7 @@ def test_get_execution_decodes_cp949_result_json(tmp_path):
     (exec_dir / "result.json").write_bytes(result_bytes)
 
     journal = {
-        "schema": "almond-rhinocode-execution",
+        "schema": "rhinobeyond-rhinocode-execution",
         "version": 1,
         "layout": "compact-v1",
         "token": token,
@@ -85,7 +85,7 @@ def test_get_execution_decodes_cp949_result_json(tmp_path):
     }
     (exec_dir / "request.json").write_text(json.dumps(journal), encoding="utf-8")
     completion = {
-        "schema": "almond-rhinocode-completion",
+        "schema": "rhinobeyond-rhinocode-completion",
         "version": 1,
         "layout": "compact-v1",
         "status": "success",

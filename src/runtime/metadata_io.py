@@ -79,6 +79,11 @@ def publish_owned(path: str | Path, value: dict, *, retry_replace=False) -> None
                           or path.parent.name != value.get("token")):
         raise ValueError("Only the owning generation can retry operation metadata.")
     temporary = path.with_name(path.name + ".new-" + uuid.uuid4().hex)
+    # The UUID stage can exceed MAX_PATH even when the retained receipt fits.
+    # Keep the full nonce and the same directory for exclusive, atomic publication.
+    if (sys.platform == "win32" and temporary.is_absolute() and len(temporary.drive) == 2
+            and ".." not in temporary.parts and len(str(temporary).encode("utf-16-le")) >= 520):
+        temporary = Path("\\\\?\\" + str(temporary))
     stream = temporary.open("x", encoding="utf-8", newline="\n")
     try:
         with stream:

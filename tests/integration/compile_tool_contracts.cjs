@@ -19,7 +19,7 @@ const TS_IN_VSCODE = path.join('resources', 'app', 'extensions', 'node_modules',
 const {values: options} = parseArgs({
   options: {check: {type: 'boolean'}, typescript: {type: 'string'}},
 });
-const ts = loadTypeScript(options.typescript ?? process.env.ALMOND_TYPESCRIPT_PATH);
+const ts = loadTypeScript(options.typescript ?? process.env.RHINOBEYOND_TYPESCRIPT_PATH);
 
 const K = ts.SyntaxKind;
 const kindToType = {
@@ -418,7 +418,7 @@ function readDocumentSources() {
 
 function readRegistration() {
   const executable = process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python';
-  const python = process.env.ALMOND_TEST_PYTHON ?? path.join(ROOT, 'data/development/.venv', executable);
+  const python = process.env.RHINOBEYOND_TEST_PYTHON ?? path.join(ROOT, 'data/development/.venv', executable);
   const output = execFileSync(python, ['-I', '-B', path.join(__dirname, 'tool_registration.py')], {encoding: 'utf8'});
   return JSON.parse(output);
 }

@@ -10,14 +10,14 @@ from fastmcp.tools import ToolResult
 from mcp.types import ImageContent, TextContent
 from PIL import Image
 
-from almond_mcp.capture.capture_artifacts import save_png
-from almond_mcp.intersect.queries import (
+from rhinobeyond.capture.capture_artifacts import save_png
+from rhinobeyond.intersect.queries import (
     IDENTICAL_GEOMETRY, handle, incomplete_intersection, intersection_next_cursor,
     intersection_unsupported, partial_intersection, validate_intersection_page,
 )
-from almond_mcp.inspect.object_queries import dispatch, object_ids, validate_filters
-from almond_mcp.managed_paths import bound_model_path
-from almond_mcp.tool_response import error_payload
+from rhinobeyond.inspect.object_queries import dispatch, object_ids, validate_filters
+from rhinobeyond.managed_paths import bound_model_path
+from rhinobeyond.tool_response import error_payload
 
 
 REVIEW_VERSION = 3

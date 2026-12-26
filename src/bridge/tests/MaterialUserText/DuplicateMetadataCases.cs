@@ -1,6 +1,6 @@
 using Rhino.DocObjects;
 using Rhino.Geometry;
-using RhinoAlmondBridge;
+using RhinoBeyondBridge;
 
 internal static class DuplicateMetadataCases
 {

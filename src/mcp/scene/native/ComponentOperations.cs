@@ -9,7 +9,7 @@ using Rhino.Display;
 using Rhino.DocObjects;
 using Rhino.Geometry;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     // The caller resolves Component descendants in the same native UI callback.
     // These operations consume current object identities; native helpers remain MCP-owned.

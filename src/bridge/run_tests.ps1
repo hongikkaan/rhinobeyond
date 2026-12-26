@@ -19,7 +19,7 @@ Push-Location $repo
 try {
     $env:TEMP = $work
     $env:TMP = $work
-    $sdk = $env:ALMOND_TEST_DOTNET
+    $sdk = $env:RHINOBEYOND_TEST_DOTNET
     $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
     $env:DOTNET_NOLOGO = '1'
     $env:DOTNET_CLI_HOME = Join-Path $repo 'data/dotnet-home'
@@ -38,7 +38,7 @@ try {
         if ($LASTEXITCODE) { throw "Native behavior check failed: $scenario" }
     }
 
-    & $env:ALMOND_TEST_PYTHON -E -s -B -X utf8 ./src/mcp/drawing/PlanSection/tests/test_update_placement.py -v
+    & $env:RHINOBEYOND_TEST_PYTHON -E -s -B -X utf8 ./src/mcp/drawing/PlanSection/tests/test_update_placement.py -v
     if ($LASTEXITCODE) { throw 'PlanSection behavior checks failed.' }
 
     & $node.Source --test ./src/bridge/Asset_Panel/tests/results_view.test.mjs

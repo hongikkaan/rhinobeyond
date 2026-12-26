@@ -91,8 +91,8 @@ def execution_summary(value):
 
 
 def _persist_full_output(value: dict) -> str:
-    root = os.environ.get("ALMOND_PROJECT_ROOT", "")
-    artifact_dir = os.environ.get("ALMOND_ARTIFACT_DIR", "")
+    root = os.environ.get("RHINOBEYOND_PROJECT_ROOT", "")
+    artifact_dir = os.environ.get("RHINOBEYOND_ARTIFACT_DIR", "")
     if root and artifact_dir:
         target_dir = Path(root).resolve() / artifact_dir
         target_dir.mkdir(parents=True, exist_ok=True)
@@ -197,7 +197,7 @@ def execution_output(value, *, include_diagnostics=False):
 def add_result_page(result, value, result_fields, offset, limit, *, initial, include_ids):
     selected, info = _result_page(value, result_fields, offset, limit, initial=initial)
     if not include_ids:
-        from almond_mcp.query_output import project_query
+        from rhinobeyond.query_output import project_query
         selected = project_query(selected, include_ids=False)
     if len(json.dumps(info, ensure_ascii=True).encode("ascii")) > PAGE_INFO_BYTES:
         info = dict(type=info["type"], metadata_truncated=True,

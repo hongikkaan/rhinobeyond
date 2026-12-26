@@ -10,7 +10,7 @@ using Rhino.Commands;
 using Rhino.DocObjects;
 using Rhino.FileIO;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     /// <summary>Document-private meaning bindings. Geometry and group membership stay in Rhino.</summary>
     public static class ComponentSemanticRegistry
@@ -30,7 +30,7 @@ namespace RhinoAlmondBridge
         // Only the legacy migration reader owns this old on-object storage key.
         private const string LegacyComponentRecordKey = "component_record";
         private static DocumentData Data(RhinoDoc doc) => new DocumentData(doc.RuntimeData.GetValue(
-            "almond:semantic_registry/v1", _ => new Dictionary<string, object> {
+            "rhinobeyond:semantic_registry/v1", _ => new Dictionary<string, object> {
                 ["records"] = new JObject(), ["problems"] = new JArray(), ["initialized"] = false }));
 
         internal static JObject Records(RhinoDoc doc, JArray seeds = null) => LoadRecords(doc, Data(doc), seeds);

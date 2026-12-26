@@ -1,5 +1,5 @@
 // Preset: clipping/create_clipping_plane.cs
-// Runs inside Almond RhinoCode C# statement-body wrapper (doc, result_json, JObject, JArray, Formatting are in scope).
+// Runs inside RhinoBeyond RhinoCode C# statement-body wrapper (doc, result_json, JObject, JArray, Formatting are in scope).
 var p = JObject.Parse(/*__PRESET_PARAMS_JSON__*/"{}");
 
 string cpName = (string)p["name"];

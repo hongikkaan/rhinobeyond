@@ -45,7 +45,7 @@
 Python MCP는 시작할 때 다음 순서로 레시피 폴더 하나를 선택한다.
 
 1. `RHINO_MCP_DRAWING_RECIPE_DIR`에 기존 AppData 기본 위치와 다른 폴더를 지정하면 그 폴더를 사용한다.
-2. 저장소에서 실행하면 문서 연결 worker와 독립 서버 모두 `asset/drawing/DrawingRecipes`를 사용한다. 런처가 기존 기본 위치인 `%LOCALAPPDATA%\Almond\DrawingRecipes`를 전달해도 같다.
+2. 저장소에서 실행하면 문서 연결 worker와 독립 서버 모두 `asset/drawing/DrawingRecipes`를 사용한다. 런처가 기존 기본 위치인 `%LOCALAPPDATA%\RhinoBeyond\DrawingRecipes`를 전달해도 같다.
 3. 저장소 레시피 폴더가 없는 설치 패키지는 지정한 폴더 또는 사용자 기본 위치를 사용한다. 독립 서버는 환경변수가 없을 때 패키지 기본 레시피 중 누락된 파일을 사용자 기본 폴더에 복사한다.
 
 선택된 폴더 바로 아래의 JSON을 프로세스 시작 시 색인한다. 레시피 파일 추가·수정이나 검색 폴더 변경은 연결을 정상 종료하고 새 MCP 세션에서 확인한다. 사용자 파일을 기본값으로 덮어쓰지 않는다. 기본 패키지에는 A4와 `technical_axon_v1`이 포함된다.

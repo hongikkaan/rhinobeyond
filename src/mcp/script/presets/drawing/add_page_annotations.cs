@@ -1,5 +1,5 @@
 // Preset: drawing/add_page_annotations.cs
-// Runs inside Almond RhinoCode C# statement-body wrapper (doc, result_json, JObject, JArray, Formatting are in scope).
+// Runs inside RhinoBeyond RhinoCode C# statement-body wrapper (doc, result_json, JObject, JArray, Formatting are in scope).
 var p = JObject.Parse(/*__PRESET_PARAMS_JSON__*/"{}");
 
 string layoutName = p["layout_name"] != null ? ((string)p["layout_name"] ?? "").Trim() : "";

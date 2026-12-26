@@ -10,12 +10,12 @@ from mcp.types import ImageContent, TextContent
 from PIL import Image as PillowImage
 from pydantic import StrictBool, StrictFloat, StrictInt
 
-from almond_mcp.capture import inspection_capture, manipulation, named_view, view_capture, zoom_image
-from almond_mcp.capture.capture_artifacts import capture_directory, sanitize_capture_file_name, save_png
-from almond_mcp.managed_paths import bound_model_path
-from almond_mcp.standalone import needs_document
-from almond_mcp.tool_declarations import public_tool
-from almond_mcp.tool_response import error_payload
+from rhinobeyond.capture import inspection_capture, manipulation, named_view, view_capture, zoom_image
+from rhinobeyond.capture.capture_artifacts import capture_directory, sanitize_capture_file_name, save_png
+from rhinobeyond.managed_paths import bound_model_path
+from rhinobeyond.standalone import needs_document
+from rhinobeyond.tool_declarations import public_tool
+from rhinobeyond.tool_response import error_payload
 
 
 def _viewport_result(metadata: dict) -> ToolResult:

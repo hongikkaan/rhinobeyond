@@ -9,7 +9,7 @@ using Rhino.Geometry;
 using Rhino.Input;
 using Rhino.Input.Custom;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     internal static class LibraryPlacement
     {
@@ -23,7 +23,7 @@ namespace RhinoAlmondBridge
         {
             if (pending == null)
             {
-                RhinoApp.WriteLine("Use Place or drag a model from AlmondLibrary.");
+                RhinoApp.WriteLine("Use Place or drag a model from BeyondLibrary.");
                 return null;
             }
             if (!pending.TryConsume(document)) return null;
@@ -51,9 +51,9 @@ namespace RhinoAlmondBridge
                         throw new InvalidOperationException("The active document changed. Place the asset again in the intended document.");
                     if (drag && !LeftDown) return;
                     pending = request;
-                    RhinoApp.RunScript("_AlmondPlaceLibraryAsset", false);
+                    RhinoApp.RunScript("_BeyondPlaceLibraryAsset", false);
                 }
-                catch (Exception ex) { RhinoApp.WriteLine("Almond placement: {0}", ex.Message); }
+                catch (Exception ex) { RhinoApp.WriteLine("RhinoBeyond placement: {0}", ex.Message); }
                 finally { pending = null; Busy = false; }
             });
         }
@@ -97,7 +97,7 @@ namespace RhinoAlmondBridge
             var placed = LibraryAssetSource.Place(doc, root, id, point, out var name);
             if (placed.Status != "success")
             {
-                RhinoApp.WriteLine("Almond placement: {0}", placed.Message);
+                RhinoApp.WriteLine("RhinoBeyond placement: {0}", placed.Message);
                 if (placed.RequiresReconciliation) RhinoApp.WriteLine("Placement completion is uncertain. Inspect the document before retrying.");
                 return Result.Failure;
             }
@@ -122,15 +122,15 @@ namespace RhinoAlmondBridge
         }
     }
 
-    public sealed class AlmondPlaceLibraryAssetCommand : Command
+    public sealed class BeyondPlaceLibraryAssetCommand : Command
     {
-        public override string EnglishName => "AlmondPlaceLibraryAsset";
+        public override string EnglishName => "BeyondPlaceLibraryAsset";
         protected override Result RunCommand(RhinoDoc doc, RunMode mode)
         {
             var request = LibraryPlacement.Take(doc);
             if (request == null) return Result.Cancel;
             try { return LibraryPlacement.Place(doc, request.Id, request.Drag, request.Light); }
-            catch (Exception ex) { RhinoApp.WriteLine("Almond placement: {0}", ex.Message); return Result.Failure; }
+            catch (Exception ex) { RhinoApp.WriteLine("RhinoBeyond placement: {0}", ex.Message); return Result.Failure; }
         }
     }
 }

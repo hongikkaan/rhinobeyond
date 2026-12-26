@@ -3,7 +3,7 @@ using System.Linq;
 using Rhino;
 using Rhino.DocObjects;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     // Native document adapter: the caller chooses the path and style.
     public static class DocumentLayers

@@ -69,7 +69,7 @@ class OfflineRhino:
             token = fields["session_token"]
             paths = connection_paths(self.model, "A", token, create=True)
             self.binding = dict(self.status(), **{
-                "schema": "almond-project", "storage_protocol": 2,
+                "schema": "rhinobeyond-project", "storage_protocol": 2,
                 "token": token, "label": "A", "port": 1, **paths,
             })
             write_json(paths["ready_path"], self.binding)
@@ -189,7 +189,7 @@ class Execution:
             )}, "pipe_id": "fixture"},
         )
         journal = dict(
-            self.identity, schema="almond-rhinocode-execution", version=1, layout="compact-v1",
+            self.identity, schema="rhinobeyond-rhinocode-execution", version=1, layout="compact-v1",
             language="python", child={"pid": 2999982, "process_start_ticks": "1"},
         )
         self.directory = execution_directory(binding["call_root"], journal)
@@ -201,7 +201,7 @@ class Execution:
         payload = json.dumps(result).encode("utf-8")
         self._publish_once("result.json", payload)
         receipt = dict(
-            self.identity, schema="almond-rhinocode-completion", version=1, layout="compact-v1",
+            self.identity, schema="rhinobeyond-rhinocode-completion", version=1, layout="compact-v1",
             status="success", mutation_state="completed", execution_complete=True,
             result_available=True, result_bytes=len(payload),
             result_sha256=hashlib.sha256(payload).hexdigest(),

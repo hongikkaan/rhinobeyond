@@ -121,10 +121,10 @@ orch steer --building museum --message "서측 벽체는 유지하고 중앙 코
 
 ## 기록 위치
 
-- **설계 기록**은 `modeling/.almond/scene.sqlite3`에 둔다. 컨트롤러는 읽기 전용으로 조회한다.
+- **설계 기록**은 `modeling/.rhinobeyond/scene.sqlite3`에 둔다. 컨트롤러는 읽기 전용으로 조회한다. 구버전 저장 폴더가 남아 있으면 파견을 보류하고 두 경로와 장부의 DB·산출물 참조를 대조한다. 사용자 자료를 자동 이동하거나 병합하지 않는다.
 - **실행 기록**은 `.orchestrate/runs/<proc_id>/`에 남긴다. `launch.json`은 기동 시도, `started.json`은 워커 PID, `result.json`은 종료 시각·종료 코드·응답, `runner.log`는 오류 진단용이다. `RUN_UNCONFIRMED`가 지속되면 같은 실행의 파일과 프로세스를 대조한다. 결과 파일이 없거나 손상되었으면 장부를 유지하고 중복 실행을 막는다. 기존 Hermes 기록만 해당 프로필의 `logs/process-results/<proc_id>.json`에서 읽는다. 실행 기록과 임시 프롬프트에는 프로젝트 자료가 포함될 수 있어 외부에 공유하지 않는다.
 - **총괄 장부**는 `.orchestrate/state.json`이다. 건물별 `plan_id`·`rhino_file`·`version_no`·`expected_action`·`status`·`run_id`·`proc_id`·`agy_conversation_id`·`last_verify_log`·`last_pdf_path`와 `progress`를 원자적으로 갱신한다. `progress[].wrapper`에는 지시 요지, `progress[].cli`에는 해당 결과를 남긴다. 검토 대상은 식별자·경로·비교값으로 연결하고 본문을 복사하지 않는다. `last_pdf_path`는 같은 Plan의 마지막 제출 때만 갱신한다.
 - 총괄 메모와 조사 결과는 `.orchestrate/YYYY/MM/DD/<session_id>/ledger.md`와 `chores/`에 둔다. 프로젝트 밖에 장부나 사본을 두지 않는다. `dispatch`의 일회용 OS Temp 프롬프트는 결과 확인 후 정리하며 `brief/`에 보관하지 않는다.
-- **회차 산출물**은 `modeling/.almond/produced/<file_id>/.../<plan_id>/<NN>/`에 둔다. 루트는 PDF·요약, `brief/`는 작업자료, `Feedback/`은 사용자 마크업 수신 전용, `work/`는 중간물, `verify/`는 검증 증적이다. 구상·미바인딩 검증은 `.orchestrate/verify_fallback/`에 기록한다. 로그를 지우거나 미착수 폴더를 선점하지 않는다.
+- **회차 산출물**은 `modeling/.rhinobeyond/produced/<file_id>/.../<plan_id>/<NN>/`에 둔다. 루트는 PDF·요약, `brief/`는 작업자료, `Feedback/`은 사용자 마크업 수신 전용, `work/`는 중간물, `verify/`는 검증 증적이다. 구상·미바인딩 검증은 `.orchestrate/verify_fallback/`에 기록한다. 로그를 지우거나 미착수 폴더를 선점하지 않는다.
 
 스킬 변경 후에는 [운영 자료 정렬 및 검증](README.md#변경-후-프로젝트-운영-자료-정렬-및-검증)을 따른다.

@@ -9,10 +9,10 @@ $entries = @(Get-RuntimeRegistration $repo)
 $engineHashes = foreach ($entry in $entries) {
     if (-not (Test-Path -LiteralPath $entry.File -PathType Leaf)) { throw "Committed runtime missing: $($entry.File)" }
     if ([Reflection.AssemblyName]::GetAssemblyName($entry.File).Name -cne $entry.Name) { throw 'Unexpected runtime assembly.' }
-    (Get-FileHash -LiteralPath (Join-Path (Split-Path $entry.File -Parent) 'Almond.Engine.dll')).Hash
+    (Get-FileHash -LiteralPath (Join-Path (Split-Path $entry.File -Parent) 'RhinoBeyond.Engine.dll')).Hash
 }
 if ($engineHashes[0] -cne $engineHashes[1]) {
-    throw 'Bridge and AlmondRhino Engine binaries differ. Pull a complete runtime bundle.'
+    throw 'Bridge and RhinoBeyond Engine binaries differ. Pull a complete runtime bundle.'
 }
 if ($VerifyOnly) {
     Assert-RuntimeRegistration $entries

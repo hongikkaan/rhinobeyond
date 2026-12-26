@@ -10,26 +10,26 @@ from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parents[3]
 MANIFESTS = {
-    "bridge": "src/bridge/RhinoAlmondBridge/runtime-manifest.json",
-    "beyond": "src/bridge/AlmondRhino/runtime-manifest.json",
+    "bridge": "src/bridge/RhinoBeyondBridge/runtime-manifest.json",
+    "beyond": "src/bridge/RhinoBeyond/runtime-manifest.json",
 }
-BUNDLES = ("src/rhp/RhinoAlmondBridge/plugin-runtime", "src/rhp/AlmondRhino/plugin-runtime")
+BUNDLES = ("src/rhp/RhinoBeyondBridge/plugin-runtime", "src/rhp/RhinoBeyond/plugin-runtime")
 COMPONENT_BUNDLES = dict(zip(MANIFESTS, BUNDLES))
 SOURCE_ROOTS = {
-    "bridge": ("src/bridge/RhinoAlmondBridge/",
+    "bridge": ("src/bridge/RhinoBeyondBridge/",
                "src/bridge/Asset_Panel/", "src/runtime/RhinoTerminal/", "src/bridge/Engine/",
                "src/mcp/rhino/"),
-    "beyond": ("src/bridge/AlmondRhino/", "src/bridge/Engine/"),
+    "beyond": ("src/bridge/RhinoBeyond/", "src/bridge/Engine/"),
 }
 SHARED_INPUTS = {"global.json", "src/bridge/tools/build_runtime.ps1"}
 BRIDGE_INPUTS = {
     "LICENSE", "THIRD-PARTY-NOTICES.md", "pyproject.toml", "uv.lock",
     "src/bridge/build.ps1", "src/bridge/tools/build_archive_bundle.py",
-    "src/mcp/__init__.py", "src/mcp/paths.py",
+    "src/mcp/__init__.py", "src/mcp/rhinobeyond.py", "src/mcp/paths.py",
     "src/mcp/drawing/PlanSection/PlanSection.py",
     "src/mcp/profiles/material/manifest.json", "asset/drawing/DrawingAssetfiles/manifest.json",
     *(f"src/mcp/asset/{name}" for name in (
-        "asset_repository.py", "asset_passport.py",
+        "asset_repository.py", "asset_passport.py", "legacy_format.py", "user_storage.py",
         "drafting.py", "files.py", "model_index.py", "library_index.py",
         "generation/document_generation_sources.py",
     )),
@@ -60,7 +60,7 @@ def source_digest(path):
 @cache
 def native_source_patterns():
     # Read the compiler's item list so manifest verification follows each feature move.
-    project = ROOT / "src/bridge/RhinoAlmondBridge/RhinoAlmondBridge.csproj"
+    project = ROOT / "src/bridge/RhinoBeyondBridge/RhinoBeyondBridge.csproj"
     items = ElementTree.parse(project).findall(".//McpNative")
     return tuple(normpath((project.parent.relative_to(ROOT) / pattern.strip()).as_posix())
                  for item in items for pattern in item.attrib["Include"].split(";"))
@@ -73,7 +73,7 @@ def is_source(relative, component):
         return False
     if relative in SHARED_INPUTS:
         return True
-    if component == "beyond" and relative == "src/bridge/AlmondRhino/build.ps1":
+    if component == "beyond" and relative == "src/bridge/RhinoBeyond/build.ps1":
         return True
     if component == "bridge":
         if relative in BRIDGE_INPUTS:
@@ -97,12 +97,13 @@ def source_files(root, component):
 def required_outputs(component):
     """Minimum release payload, shared by recording and later verification."""
     bundle = COMPONENT_BUNDLES[component]
-    entry = "RhinoAlmondBridge.rhp" if component == "bridge" else "AlmondRhino.rhp"
-    required = [f"{bundle}/{entry}", f"{bundle}/Almond.Engine.dll"]
+    entry = "RhinoBeyondBridge.rhp" if component == "bridge" else "RhinoBeyond.rhp"
+    required = [f"{bundle}/{entry}", f"{bundle}/RhinoBeyond.Engine.dll"]
     if component == "bridge":
         required += [f"{bundle}/{name}" for name in (
             "LICENSE", "THIRD-PARTY-NOTICES.md", "archive/THIRD-PARTY-NOTICES.md",
-            "archive/ATTRIBUTION.txt", "archive/ui/vendor/LICENSE", "archive/ui/vendor/THIRD-PARTY-LICENSES.txt",
+            "archive/ATTRIBUTION.txt", "archive/ui/favicon.svg", "archive/ui/preferences.mjs",
+            "archive/ui/vendor/LICENSE", "archive/ui/vendor/THIRD-PARTY-LICENSES.txt",
             *(f"licenses/{name}-LICENSE.txt" for name in ("Porta.Pty", "Vanara", "addon-fit", "addon-image", "xterm")),
         )]
     return required
@@ -137,8 +138,8 @@ def record(root, component):
 
 
 def verify_engine_pair(root):
-    if digest(root / BUNDLES[0] / "Almond.Engine.dll") != digest(root / BUNDLES[1] / "Almond.Engine.dll"):
-        raise RuntimeError("Bridge and AlmondRhino must ship the same Engine binary. Build both after an Engine change.")
+    if digest(root / BUNDLES[0] / "RhinoBeyond.Engine.dll") != digest(root / BUNDLES[1] / "RhinoBeyond.Engine.dll"):
+        raise RuntimeError("Bridge and RhinoBeyond must ship the same Engine binary. Build both after an Engine change.")
 
 
 def main():

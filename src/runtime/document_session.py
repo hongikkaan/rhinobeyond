@@ -31,7 +31,7 @@ def run_document_session(args, *, register_tools, validate_binding=None, configu
             if validate_binding is not None:
                 validate_binding(args, binding, locations)
             worker_path = Path(locations['session_dir']) / 'worker.json'
-            worker = dict(schema='almond-worker', storage_protocol=STORAGE_PROTOCOL, token=args.token,
+            worker = dict(schema='rhinobeyond-worker', storage_protocol=STORAGE_PROTOCOL, token=args.token,
                           pid=os.getpid(), process_start_ticks=process_start_ticks(os.getpid()))
             write_json(worker_path, worker)
             try:
@@ -47,12 +47,12 @@ def run_document_session(args, *, register_tools, validate_binding=None, configu
 
 
 def _exchange_reports(runtime):
-    from almond_mcp.asset.exchange_runtime import ExchangeReports
+    from rhinobeyond.asset.exchange_runtime import ExchangeReports
     from storage_cleanup import plain_descendant
 
     batch = runtime.scope.get()
     if batch is None or batch.sealed:
-        raise RuntimeError("No active operation for Almond asset helper reports.")
+        raise RuntimeError("No active operation for RhinoBeyond asset helper reports.")
     # send() creates this directory only after admitting the capability request.
     # The report helper may use the owned directory, but cannot create it.
     directory = Path(runtime.locations["call_root"]) / batch.operation_id
@@ -60,8 +60,8 @@ def _exchange_reports(runtime):
 
 
 def _serve(args, binding, locations, db, *, register_tools, configure):
-    from almond_mcp.bridge_transport import BridgeTransport
-    from almond_mcp.startup import create_server
+    from rhinobeyond.bridge_transport import BridgeTransport
+    from rhinobeyond.startup import create_server
     from library_paths import bound_library_dirs
     from shared_store import ProjectRuntime, StoreGate
     from storage_cleanup import migrate_database, cleanup_retired_sessions
@@ -70,8 +70,8 @@ def _serve(args, binding, locations, db, *, register_tools, configure):
     # These worker-process values are used by managed path helpers and scripts.
     # The store and transport below receive their configuration explicitly.
     os.chdir(locations['project_dir'])
-    os.environ["ALMOND_PROJECT_ROOT"] = locations["project_dir"]
-    os.environ["ALMOND_MODEL_PATH"] = locations["model_path"]
+    os.environ["RHINOBEYOND_PROJECT_ROOT"] = locations["project_dir"]
+    os.environ["RHINOBEYOND_MODEL_PATH"] = locations["model_path"]
 
     transport = BridgeTransport("127.0.0.1", args.port)
     runtime = ProjectRuntime(args, binding, locations)
@@ -110,14 +110,14 @@ def _serve(args, binding, locations, db, *, register_tools, configure):
             await configure(mcp, args, binding, locations, runtime)
 
     asyncio.run(prepare())
-    from almond_mcp.modeling_guidance import startup_instructions
+    from rhinobeyond.modeling_guidance import startup_instructions
 
     mcp.instructions = startup_instructions()
-    print("[AlmondParallel] Rhino target: {0}:{1}".format(
+    print("[RhinoBeyondParallel] Rhino target: {0}:{1}".format(
         transport.host, transport.port), file=sys.stderr)
-    print("[AlmondParallel] Scene DB: {0}".format(db), file=sys.stderr)
-    # Use the same MCP entry point as Almond's own cmd_serve.
+    print("[RhinoBeyondParallel] Scene DB: {0}".format(db), file=sys.stderr)
+    # Use the same MCP entry point as RhinoBeyond's own cmd_serve.
     # stdout is reserved for the MCP protocol.
-    print("[AlmondParallel] This is NOT a read-only service. Almond C# queries can create default layers.", file=sys.stderr)
+    print("[RhinoBeyondParallel] This is NOT a read-only service. RhinoBeyond C# queries can create default layers.", file=sys.stderr)
     mcp.run()
     return 0

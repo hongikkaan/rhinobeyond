@@ -2,9 +2,9 @@
 import json
 import uuid
 
-from almond_mcp.managed_paths import bound_model_path
-from almond_mcp.inspect.object_queries import dispatch, object_ids
-from almond_mcp.tool_response import error_payload, wrapped_json_error, wrapped_json_result
+from rhinobeyond.managed_paths import bound_model_path
+from rhinobeyond.inspect.object_queries import dispatch, object_ids
+from rhinobeyond.tool_response import error_payload, wrapped_json_error, wrapped_json_result
 
 
 def handle(value):

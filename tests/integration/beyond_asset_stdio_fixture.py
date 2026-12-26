@@ -55,7 +55,7 @@ async def run(root, *, targets=None):
 
 
 if __name__ == "__main__":
-    root = Path(os.environ["ALMOND_TEST_ROOT"])
+    root = Path(os.environ["RHINOBEYOND_TEST_ROOT"])
     pending = None
     if "--gate-describe" in sys.argv[1:]:
         pending = [PendingRhino(root / f"p{i}", f"fixture-{i}", pid=2999952 + i) for i in (1, 2)]

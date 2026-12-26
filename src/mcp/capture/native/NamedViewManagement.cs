@@ -6,7 +6,7 @@ using Rhino;
 using Rhino.Display;
 using Rhino.DocObjects;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     public static class NamedViewManagement
     {

@@ -127,7 +127,7 @@ namespace Rhino.DocObjects
     }
 }
 
-namespace AlmondEngine
+namespace RhinoBeyond.Engine
 {
     public sealed record MutationOutcome(bool Success, string State, string? Error);
 
@@ -141,7 +141,7 @@ namespace AlmondEngine
     }
 }
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     public static class DocumentLayers
     {

@@ -15,9 +15,9 @@ from mcp.types import ImageContent, TextContent
 from PIL import Image as PillowImage
 from PIL import ImageDraw
 
-from almond_mcp.capture.capture_artifacts import capture_directory, sanitize_capture_file_name, save_png
-from almond_mcp.managed_paths import project_path, relative_path
-from almond_mcp.tool_response import error_payload
+from rhinobeyond.capture.capture_artifacts import capture_directory, sanitize_capture_file_name, save_png
+from rhinobeyond.managed_paths import project_path, relative_path
+from rhinobeyond.tool_response import error_payload
 
 RegionPreset = Literal["full", "top_left", "top_right", "bottom_left", "bottom_right", "center"]
 
@@ -427,7 +427,7 @@ def execute(
     except (ValueError, KeyError) as exc:
         return _error("invalid_arguments", str(exc))
 
-    base_root = Path(os.environ.get("ALMOND_PROJECT_ROOT") or os.getcwd()).resolve()
+    base_root = Path(os.environ.get("RHINOBEYOND_PROJECT_ROOT") or os.getcwd()).resolve()
     try:
         resolved = project_path(image_path.strip(), base=base_root)
     except ValueError as exc:

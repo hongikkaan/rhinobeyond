@@ -66,13 +66,13 @@ _KARAMBA_PATTERN = re.compile("|".join(re.escape(name.lower()) for name in KARAM
 
 # ── Capsule Manifests ────────────────────────────────────────────────────────
 # A capsule is a GH definition plus a sidecar manifest (<name>.capsule.json)
-# declaring a typed input/output contract bound by reserved ALMOND_IN_* /
-# ALMOND_OUT_* NickNames. See asset/capsules/capsule.schema.json for the full schema.
+# declaring a typed input/output contract bound by reserved RHINOBEYOND_IN_* /
+# RHINOBEYOND_OUT_* NickNames. See asset/capsules/capsule.schema.json for the full schema.
 # Validation here is a small manual check (no jsonschema runtime dependency).
 
 CAPSULE_REQUIRED_KEYS = ("capsule_id", "capability", "definition_file", "inputs", "outputs", "audited")
 CAPSULE_CAPABILITIES = {"analyze", "generate", "form_find", "aggregate"}
-from almond_mcp import paths as _paths
+from rhinobeyond import paths as _paths
 
 def validate_capsule_manifest(manifest: Any) -> List[str]:
     """Manually validate a capsule manifest against the required contract.
@@ -104,7 +104,9 @@ def validate_capsule_manifest(manifest: Any) -> List[str]:
     if not isinstance(manifest["audited"], bool):
         errors.append("audited must be a boolean.")
 
-    for field, prefix in (("inputs", "ALMOND_IN_"), ("outputs", "ALMOND_OUT_")):
+    # Existing audited definitions bind these exact NickNames.
+    for field, prefix, audited_prefix in (("inputs", "RHINOBEYOND_IN_", "ALMOND_IN_"),
+                                           ("outputs", "RHINOBEYOND_OUT_", "ALMOND_OUT_")):
         ports = manifest[field]
         if not isinstance(ports, list):
             errors.append(f"{field} must be a list.")
@@ -115,8 +117,8 @@ def validate_capsule_manifest(manifest: Any) -> List[str]:
                 errors.append(f"{label} must be an object.")
                 continue
             name = port.get("name")
-            if not isinstance(name, str) or not name.startswith(prefix):
-                errors.append(f"{label}.name must be a string starting with {prefix}.")
+            if not isinstance(name, str) or not name.startswith((prefix, audited_prefix)):
+                errors.append(f"{label}.name must be a string starting with {prefix} or the audited legacy prefix.")
             if not isinstance(port.get("type"), str) or not port.get("type"):
                 errors.append(f"{label}.type must be a non-empty string.")
     return errors

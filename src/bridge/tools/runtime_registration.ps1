@@ -1,12 +1,13 @@
 # Shared registration identities and the installer transaction. Dot-source from both callers.
+. (Join-Path $PSScriptRoot 'previous_commands.ps1')
 function Get-RuntimeRegistration([string]$Repo) {
     $base = 'HKCU:\Software\McNeel\Rhinoceros\8.0\Plug-ins'
     $definitions = @(
-        @{ Name = 'RhinoAlmondBridge'; Guid = 'c337dbb8-394a-4593-9c2b-a3d7cfc91893'; Mode = 1
-           Commands = @{}; Retired = @('AlmondMCPStart', 'AlmondMCPStop', 'AlmondMCPStatus') },
-        @{ Name = 'AlmondRhino'; Guid = '39eb74f6-8283-4e43-bf26-f0106d891b75'; Mode = 1
-           Commands = @{ almonddisconnect = '2;almonddisconnect' }
-           Retired = @('almondconnect', 'AlmondCOS', 'AlmondCOSDisconnect') }
+        @{ Name = 'RhinoBeyondBridge'; Guid = 'c337dbb8-394a-4593-9c2b-a3d7cfc91893'; Mode = 1
+           Commands = @{}; Retired = @(Get-PreviousCommands Bridge) },
+        @{ Name = 'RhinoBeyond'; Guid = '39eb74f6-8283-4e43-bf26-f0106d891b75'; Mode = 1
+           Commands = @{ BeyondDisconnect = '2;BeyondDisconnect' }
+           Retired = @(Get-PreviousCommands Connection) }
     )
     foreach ($entry in $definitions) {
         $entry.File = Join-Path $Repo "src/rhp/$($entry.Name)/plugin-runtime/$($entry.Name).rhp"
@@ -85,6 +86,13 @@ function Get-RegistrationPlan($Entries, [scriptblock]$Registry) {
         }
         foreach ($value in $values) {
             $value.Original = & $Registry Read $value.Path $value.Name
+            if ($null -eq $value.Desired -and $null -ne $value.Original) {
+                Assert-PreviousCommand $value.Name $value.Original
+            }
+            if ($value.Path -eq $entry.CommandKey -and $null -ne $value.Desired -and
+                $null -ne $value.Original -and -not (Test-RegistrationValue $value.Original $value.Desired)) {
+                throw "Conflicting command registration for $($value.Name). Inspect it before installation."
+            }
             if (-not (Test-RegistrationValue $value.Original $value.Desired -IgnoreCase:($value.Name -eq 'FileName'))) {
                 $value
             }

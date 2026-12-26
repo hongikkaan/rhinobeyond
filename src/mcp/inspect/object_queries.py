@@ -2,10 +2,10 @@
 import json
 import uuid
 
-from almond_mcp.managed_paths import bound_model_path
-from almond_mcp.tool_response import error_payload, wrapped_json_error, wrapped_json_result
-from almond_mcp.managed_paths import relative_output
-from almond_mcp.inspect.object_inputs import FILTERS
+from rhinobeyond.managed_paths import bound_model_path
+from rhinobeyond.tool_response import error_payload, wrapped_json_error, wrapped_json_result
+from rhinobeyond.managed_paths import relative_output
+from rhinobeyond.inspect.object_inputs import FILTERS
 
 
 OBJECT_FIELDS = frozenset({

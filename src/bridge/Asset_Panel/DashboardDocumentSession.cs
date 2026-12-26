@@ -1,9 +1,9 @@
 #nullable enable
 using System;
 using System.IO;
-using AlmondEngine;
+using RhinoBeyond.Engine;
 
-namespace RhinoAlmondBridge;
+namespace RhinoBeyondBridge;
 
 internal sealed record DashboardDocumentContext(string? DocumentPath, uint SerialNumber, string? DatabasePath, string Status)
 {
@@ -24,7 +24,7 @@ internal sealed record DashboardDocumentContext(string? DocumentPath, uint Seria
         try
         {
             // Reuse the same saved-document → project storage contract as
-            // AlmondHost/RhinoHost. create:false does not allocate a session,
+            // RhinoBeyondHost/RhinoHost. create:false does not allocate a session,
             // take a slot/lease, create directories, or initialize a database.
             var paths = SessionFiles.Paths(modelPath, "A", new string('0', 32), create: false);
             string database = paths.StateDb;

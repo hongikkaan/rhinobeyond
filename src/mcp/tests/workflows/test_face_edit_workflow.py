@@ -6,7 +6,7 @@ from uuid import UUID
 from fastmcp import FastMCP
 import pytest
 
-from almond_mcp.model import tools
+from rhinobeyond.model import tools
 
 
 FIRST, SECOND, THIRD = (str(UUID(int=n)) for n in (1, 2, 3))
@@ -25,7 +25,7 @@ def applied(object_id):
 
 def server_for(monkeypatch, tmp_path, response, *, version=2):
     path = str(tmp_path / "Atrium.3dm")
-    monkeypatch.setenv("ALMOND_MODEL_PATH", path)
+    monkeypatch.setenv("RHINOBEYOND_MODEL_PATH", path)
     requests = []
 
     def bridge(raw, **_options):

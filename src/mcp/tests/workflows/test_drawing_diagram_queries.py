@@ -5,8 +5,8 @@ import json
 
 import pytest
 
-from almond_mcp import paths
-from almond_mcp.startup import create_server
+from rhinobeyond import paths
+from rhinobeyond.startup import create_server
 
 
 @pytest.fixture

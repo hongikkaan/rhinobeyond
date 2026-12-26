@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {readPreference, savePreference} from '../web/preferences.mjs';
 import {modelPlacementAction, placementNotice} from '../web/placement-state.mjs';
 import {filterRows, memberRows, sortRows} from '../web/results-view.mjs';
 
@@ -34,4 +35,40 @@ test('Karamba rows remain selectable by model object and keep unreported utiliza
     ['M1', 1.26],
     ['M2', null],
   ]);
+});
+
+test('the panel reads previous settings until the user chooses a new value', t => {
+  const data = new Map();
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, 'localStorage', original);
+    else delete globalThis.localStorage;
+  });
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: key => data.get(key) ?? null,
+      setItem: (key, value) => data.set(key, value),
+    },
+  });
+  for (const [name, previous, current, oldValue, selection] of [
+    ['collection', 'almond.saved', 'rhinobeyond.saved', '["desk"]', '[]'],
+    ['engine', 'almond-structure-engine', 'rhinobeyond-structure-engine', 'karamba', 'native'],
+    ['tab', 'almond-structure-tab', 'rhinobeyond-structure-tab', 'loads', 'model'],
+    ['code', 'almond-design-code', 'rhinobeyond-design-code', 'eurocode', 'off'],
+  ]) {
+    data.set(previous, oldValue);
+    assert.equal(readPreference(name), oldValue);
+    assert.equal(data.has(current), false);
+    savePreference(name, selection);
+    assert.equal(readPreference(name), selection);
+    assert.equal(data.get(previous), oldValue);
+    assert.equal(data.get(current), selection);
+  }
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    get() { throw new Error('storage unavailable'); },
+  });
+  assert.equal(readPreference('engine'), null);
+  assert.doesNotThrow(() => savePreference('engine', 'native'));
 });

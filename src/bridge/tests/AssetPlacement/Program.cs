@@ -4,7 +4,26 @@ using Rhino;
 using Rhino.DocObjects;
 using Rhino.FileIO;
 using Rhino.Geometry;
-using RhinoAlmondBridge;
+using RhinoBeyondBridge;
+
+var tags = new Dictionary<string, string> {
+    ["Almond.AssetId"] = "marker", ["Almond.UniformScale"] = "2.0",
+    ["Almond.Section"] = "rect 30x60", ["Almond.Release"] = "start"
+};
+string ReadTag(string key) => tags.GetValueOrDefault(key);
+Require(ModelKeyReader.AssetId(ReadTag) == "marker" && ModelKeyReader.Scale(ReadTag) == 2 &&
+    ModelKeyReader.Section(ReadTag) == "rect 30x60" && ModelKeyReader.Release(ReadTag) == "start" &&
+    ModelKeyReader.Material("ALMOND::steel", "steel"), "Previous model tags were not readable.");
+tags["asset_id"] = tags["rhinobeyond.asset_id"] = "marker";
+tags["scale"] = "2";
+Require(ModelKeyReader.AssetId(ReadTag) == "marker" && ModelKeyReader.Scale(ReadTag) == 2,
+    "Equal aliases should resolve to one value.");
+tags["asset_id"] = "other";
+tags["scale"] = "3";
+try { ModelKeyReader.AssetId(ReadTag); throw new InvalidOperationException("Conflicting IDs were accepted."); }
+catch (ArgumentException) { }
+try { ModelKeyReader.Scale(ReadTag); throw new InvalidOperationException("Conflicting scales were accepted."); }
+catch (ArgumentException) { }
 
 string root = Directory.CreateDirectory(args[0]).FullName;
 string svg = Path.Combine(root, "marker.svg");
@@ -74,6 +93,9 @@ modelRequest.LayoutId = null;
 var model = manager.Place(doc, modelRequest);
 Require(model.Status == "success" && model.LinkType == "linked" && doc.Imports == 1, model.Message);
 var modelObject = doc.Objects.FindId(Guid.Parse(model.ObjectGuid));
+Require(modelObject.Attributes.GetUserString("asset_id") == "model" &&
+    modelObject.Attributes.GetUserString("rhinobeyond.asset_source") == modelFile &&
+    modelObject.Attributes.GetUserString("almond.asset_source") == null, "New writes used previous model tags.");
 Require(MaterialFloor.Matches(modelObject.Attributes, "2F"), "Instance Floor was not retained.");
 
 var linkedDefinition = doc.InstanceDefinitions.Single(definition => definition.Name == model.BlockDefinition);

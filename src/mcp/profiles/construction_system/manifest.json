@@ -1,6 +1,6 @@
 {
   "library_id": "construction_systems",
-  "library_name": "Almond construction system guidance",
+  "library_name": "RhinoBeyond construction system guidance",
   "schema_version": 1,
   "source": "Parameters distilled and paraphrased from Francis D.K. Ching, Building Construction Illustrated, 4th ed. (Wiley, 2014). Section numbers in bci_ref cite the source. All values are preliminary-sizing rules of thumb for design plausibility checks - not a substitute for engineering analysis or the governing building code.",
   "notes": "span_range_m is the horizontal span for floor/roof/longspan systems. For wall systems span_axis is 'vertical' and span_range_m is the unsupported height range. depth_rules give depth ~= span / span_ratio. structural_material matches validate_structure's material parameter; render_material_ids link to Materialfiles material_ids so the stated construction material is reflected on the Rhino objects.",

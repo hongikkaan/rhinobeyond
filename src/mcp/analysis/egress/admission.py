@@ -3,8 +3,8 @@
 import json
 from math import hypot
 
-from almond_mcp.tool_response import DocumentConnectionRequired
-from almond_mcp.inspect.object_queries import dispatch, object_ids
+from rhinobeyond.tool_response import DocumentConnectionRequired
+from rhinobeyond.inspect.object_queries import dispatch, object_ids
 
 from .footprint import XY_TOLERANCE_MM, Z_TOLERANCE_MM, contains
 

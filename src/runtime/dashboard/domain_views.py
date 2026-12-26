@@ -1,6 +1,6 @@
 """Read-only named projections of the stored Scene/Holon/Phase/Plan/Version model.
 
-Never instantiate AlmondStore here: its constructor migrates the selected DB.
+Never instantiate RhinoBeyondStore here: its constructor migrates the selected DB.
 Task is the dashboard label for generation_plans records.
 """
 from __future__ import annotations

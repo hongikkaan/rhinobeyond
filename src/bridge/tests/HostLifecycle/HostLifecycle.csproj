@@ -6,10 +6,11 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../AlmondRhino/HostSession.cs" />
-    <Compile Include="../../AlmondRhino/RhinoHost.cs" />
+    <Compile Include="../../RhinoBeyond/HostSession.cs" />
+    <Compile Include="../../RhinoBeyond/RhinoHost.cs" />
     <Compile Include="../../Engine/NativeBinding.cs" />
     <Compile Include="../../Engine/SessionFiles.cs" />
+    <Compile Include="../../Engine/StorageTransition.cs" />
     <Compile Include="../../Engine/SharedStorageLease.cs" />
   </ItemGroup>
 </Project>

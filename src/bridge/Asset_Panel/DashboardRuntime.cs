@@ -6,9 +6,9 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
-using AlmondEngine;
+using RhinoBeyond.Engine;
 
-namespace RhinoAlmondBridge;
+namespace RhinoBeyondBridge;
 
 // Owns only the read-only Dashboard child. No document or MCP session is created.
 internal interface IDashboardProcess : IDisposable
@@ -161,7 +161,7 @@ internal sealed class DashboardProcess : IDashboardProcess
         {
             string? text = await process.StandardOutput.ReadLineAsync(cancellation).ConfigureAwait(false);
             if (text == null || text.Length > 4096) break;
-            const string prefix = "Almond DB Dashboard: ";
+            const string prefix = "RhinoBeyond DB Dashboard: ";
             if (text.StartsWith(prefix, StringComparison.Ordinal))
             {
                 _ = DrainAsync(process.StandardOutput);

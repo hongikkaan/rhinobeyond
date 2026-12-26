@@ -7,6 +7,6 @@
 - [정의 실행](execution.py)은 등록·감사 상태와 입력 포트를 검사한 뒤 문서에 연결된 Bridge로 요청한다. [Rhino 실행기](native/GhDefinitionRunner.cs)는 바인딩된 문서에서 포트의 정확한 NickName으로 값을 연결하고 정의를 푼다.
 - 베이크 중 실패하면 그 실행의 Undo 기록으로 복구한다. 복구를 확인할 수 없으면 남은 베이크 GUID와 `requires_reconciliation`을 반환한다. 응답이 유실된 경우에도 실제 문서를 확인한 뒤 재시도를 판단한다. [부분 베이크 오프라인 검사](../../bridge/tests/CapsuleRecovery/Program.cs)가 이 경계를 확인한다.
 
-설치한 패키지에서 `python -m almond_mcp.grasshopper.ghx_parser <file.ghx>`로 파싱할 수 있다. 기존 `almond_mcp.features.grasshopper.ghx_parser` 모듈 import와 실행도 지원한다.
+설치한 패키지에서 `python -m rhinobeyond.grasshopper.ghx_parser <file.ghx>`로 파싱할 수 있다. 기존 `rhinobeyond.features.grasshopper.ghx_parser` 모듈 import와 실행도 지원한다.
 
 캡슐 제작과 감사 절차는 [제작 가이드](../../../asset/capsules/AUTHORING.md)를 따른다. [제작 스크립트](authoring/)는 그 절차에서 쓰는 개발 도구다.

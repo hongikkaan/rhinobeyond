@@ -19,9 +19,10 @@ import threading
 import time
 from uuid import uuid4
 
-from almond_mcp.script.output import (
+from rhinobeyond.script.output import (
     LOG_STREAMS, STDOUT_COMPACT_THRESHOLD, STDOUT_PREVIEW_CHARS, add_result_page, execution_summary,
 )
+from retained_records import retained_schema
 from project import read_json, verify_process, write_json
 from owned_process import authorize_owned, child_process_identity, launch_owned, read_owned_identity, read_owned_exit
 
@@ -84,7 +85,7 @@ def _owned(path: Path, root: Path) -> Path:
 
 def _validate_journal(journal: dict) -> None:
     if (not isinstance(journal, dict)
-            or journal.get("schema") != "almond-rhinocode-execution"
+            or not retained_schema(journal, "rhinocode-execution")
             or type(journal.get("version")) is not int or journal["version"] != 1):
         raise ValueError("Unknown RhinoCode execution journal.")
     for field in ("token", "operation_id", "request_id", "nonce"):
@@ -129,7 +130,7 @@ def _receipt(path: Path, journal: dict) -> dict:
     if path.stat().st_size > RECEIPT_LIMIT:
         raise ValueError("RhinoCode completion receipt exceeds its limit.")
     result = read_json(path)
-    if (result.get("schema") != "almond-rhinocode-completion"
+    if (not retained_schema(result, "rhinocode-completion")
             or type(result.get("version")) is not int or result["version"] != 1
             or result.get("execution_complete") is not True
             or result.get("status") not in {"success", "error", "rejected"}
@@ -287,7 +288,7 @@ def inspect_session(session_dir, *, process_inspector=None) -> dict:
 
 
 def find_binary(explicit=None) -> Path:
-    choices = [explicit, os.environ.get("ALMOND_RHINOCODE"), shutil.which("rhinocode")]
+    choices = [explicit, os.environ.get("RHINOBEYOND_RHINOCODE"), shutil.which("rhinocode")]
     if sys.platform == "win32":
         choices.append(str(Path(os.environ.get("ProgramFiles", r"C:\Program Files")) /
                            "Rhino 8" / "System" / "rhinocode.exe"))
@@ -297,7 +298,7 @@ def find_binary(explicit=None) -> Path:
         if candidate:
             path = Path(candidate).expanduser().resolve()
             if not path.is_file():
-                if candidate == explicit or candidate == os.environ.get("ALMOND_RHINOCODE"):
+                if candidate == explicit or candidate == os.environ.get("RHINOBEYOND_RHINOCODE"):
                     raise FileNotFoundError("Configured RhinoCode executable does not exist.")
                 continue
             if sys.platform == "win32" and path.suffix.lower() != ".exe":
@@ -533,7 +534,7 @@ class RhinocodeExecution:
                       document_serial=_document_serial(self.binding["document_serial"]),
                       model_path=self.binding["model_path"],
                       pipe_id=instance["pipeId"])
-        journal = dict(schema="almond-rhinocode-execution", version=1, layout="compact-v1",
+        journal = dict(schema="rhinobeyond-rhinocode-execution", version=1, layout="compact-v1",
                        token=self.binding["token"],
                        operation_id=operation_id, request_id=request_id, nonce=uuid4().hex,
                        source_hash=hashlib.sha256(script.encode("utf-8")).hexdigest(),

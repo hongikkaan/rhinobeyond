@@ -10,10 +10,10 @@ from uuid import UUID
 import pytest
 from fastmcp import FastMCP
 
-from almond_mcp.analysis import reports
-from almond_mcp.analysis import structure_study
-from almond_mcp.analysis.tools import register
-from almond_mcp.retrieval_store import AlmondStore
+from rhinobeyond.analysis import reports
+from rhinobeyond.analysis import structure_study
+from rhinobeyond.analysis.tools import register
+from rhinobeyond.retrieval_store import RhinoBeyondStore
 
 
 VALIDATE = "analysis_02-validate_structure"
@@ -24,7 +24,7 @@ SECOND_MEMBER_ID = str(UUID(int=2))
 
 
 def test_export_rejection_can_be_reviewed_again_without_mutating_native_evidence():
-    from almond_mcp.analysis.model_export import classify_export
+    from rhinobeyond.analysis.model_export import classify_export
 
     model = {"status": "error", "error_code": "invalid_structure_inputs", "message": "Shell",
              "can_fallback_to_karamba": True,
@@ -66,7 +66,7 @@ def test_panel_buckling_keeps_report_result():
 
 def analysis_server(database, bridge, **context):
     server = FastMCP("Analysis workflow")
-    dependencies = SimpleNamespace(retrieval_store=AlmondStore(database), _send_and_receive=bridge, **context)
+    dependencies = SimpleNamespace(retrieval_store=RhinoBeyondStore(database), _send_and_receive=bridge, **context)
     reports.register(server, dependencies)
     register(server, dependencies)
     return server
@@ -94,7 +94,7 @@ def test_cantilever_report(tmp_path, call_tool):
     assert result["status"] == "indicative" and result["passed"] is None
     assert result["execution_status"] == "completed" and result["review_status"] == "partial_pass"
     assert result["results"]["analysis_method"] == "native"
-    assert result["message"].splitlines()[0] == "Requested: Native / Actual: Almond native / Verdict: Partial pass."
+    assert result["message"].splitlines()[0] == "Requested: Native / Actual: RhinoBeyond native / Verdict: Partial pass."
     # Euler–Bernoulli displacement of a fixed cantilever with a tip load, in mm.
     inertia_m4 = breadth_m * depth_m**3 / 12
     expected_mm = 1000 * tip_load_kn * length_m**3 / (3 * elasticity_kn_m2 * inertia_m4)
@@ -109,7 +109,7 @@ def test_cantilever_report(tmp_path, call_tool):
     assert result["members"][0]["source_guids"] == [BEAM_ID]
     assert isinstance(result["run_id"], int)
 
-    run, = AlmondStore(database).list_validation_runs()
+    run, = RhinoBeyondStore(database).list_validation_runs()
     assert run["result"]["passed"] is None
     assert "message" not in run["result"] and run["result"]["checks"] == result["checks"]
     assert run["analysis"]["inputs"]["model"] == model
@@ -192,7 +192,7 @@ def test_invalid_model_has_no_run(tmp_path, call_tool):
     _, result = call_tool(server, VALIDATE, guids=[BEAM_ID], engine="native")
     assert result["status"] == "error"
     assert "run_id" not in result
-    assert AlmondStore(database).list_validation_runs() == []
+    assert RhinoBeyondStore(database).list_validation_runs() == []
     assert result["message"].splitlines() == [
         "Requested: Native / Actual: No calculation result / Verdict: Not assessed.",
         "No line members found for the given GUIDs.",
@@ -217,7 +217,7 @@ def test_bad_input_does_not_analyse_the_other_members(tmp_path, call_tool, tool,
     _, result = call_tool(server, tool, guids=[BEAM_ID, SECOND_MEMBER_ID], engine="auto")
     assert result["status"] == "error" and result["execution_status"] == "failed"
     assert result["invalid_objects"] == issues and "run_id" not in result
-    assert AlmondStore(database).list_validation_runs() == []
+    assert RhinoBeyondStore(database).list_validation_runs() == []
 
 
 @pytest.mark.parametrize("guid", [BEAM_ID, "{" + BEAM_ID + "}", "{0x0,0x0,0x0,{0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x1}}"])
@@ -287,7 +287,7 @@ def test_shell_view_rejects_unapplied_loads(tmp_path, call_tool, options, load_k
     assert "Karamba" in result["message"] and load_kind in result["message"]
     expected = ["asset_placements"] if options.get("asset_loads") else []
     assert calls == [*expected, "structure_model"]
-    assert "run_id" not in result and AlmondStore(database).list_validation_runs() == []
+    assert "run_id" not in result and RhinoBeyondStore(database).list_validation_runs() == []
 
     calls.clear()
     updated, _ = call_tool(server, VISUALIZE, reanalyze=False)
@@ -371,7 +371,7 @@ def test_rejects_unconfirmed_shell_fallback(tmp_path, call_tool, tool, case):
     transport, result = call_tool(analysis_server(database, bridge), tool, guids=requested, engine="auto")
     assert transport.is_error and result["execution_status"] == "failed"
     assert calls == ["structure_model"]
-    assert "run_id" not in result and AlmondStore(database).list_validation_runs() == []
+    assert "run_id" not in result and RhinoBeyondStore(database).list_validation_runs() == []
 
 
 @pytest.mark.parametrize("tool", [VALIDATE, VISUALIZE])
@@ -404,7 +404,7 @@ def test_native_export_failure_stops_auto(tmp_path, call_tool, tool, export):
 
     transport, result = call_tool(analysis_server(database, bridge), tool, guids=[BEAM_ID], engine="auto")
     assert transport.is_error and result["execution_status"] == "failed"
-    assert "run_id" not in result and AlmondStore(database).list_validation_runs() == []
+    assert "run_id" not in result and RhinoBeyondStore(database).list_validation_runs() == []
     assert calls == ["structure_model"]
 
 
@@ -435,7 +435,7 @@ def test_native_draw_failure_stops_auto(tmp_path, call_tool, failure):
     transport, result = call_tool(analysis_server(database, bridge), VISUALIZE, guids=[BEAM_ID], engine="auto")
     assert transport.is_error and "run_id" not in result
     assert calls == ["structure_model", "structure_draw"]
-    assert AlmondStore(database).list_validation_runs() == []
+    assert RhinoBeyondStore(database).list_validation_runs() == []
 
 
 @pytest.mark.parametrize(("tool", "kind"), [(VALIDATE, "validate"), (VISUALIZE, "structure_view")])
@@ -478,7 +478,7 @@ def test_karamba_request_labels_fallback(tmp_path, call_tool, method, confidence
     assert {key: result[key] for key in reply if key != "verdict"} == {
         key: value for key, value in reply.items() if key != "verdict"
     }
-    run, = AlmondStore(database).list_validation_runs(run_id=result["run_id"])
+    run, = RhinoBeyondStore(database).list_validation_runs(run_id=result["run_id"])
     assert run["request"]["engine"] == "karamba" and run["request"]["load_kn"] == 3.0
     assert run["analysis"]["engine"] == method
     assert run["analysis"]["inputs"] == dict(expected_inputs, fixed_rotations=True, self_weight=True)
@@ -510,7 +510,7 @@ def test_karamba_without_result_ignores_default_method(tmp_path, call_tool, stat
                                   self_weight=False)
     assert transport.is_error == (status == "error")
     assert result["status"] == status and result["passed"] is False
-    assert "run_id" not in result and AlmondStore(database).list_validation_runs() == []
+    assert "run_id" not in result and RhinoBeyondStore(database).list_validation_runs() == []
     assert result["message"].splitlines() == [
         "Requested: Karamba / Actual: No calculation result / Verdict: Not assessed.", verdict,
     ]
@@ -604,7 +604,7 @@ def test_deflection_overlay_uses_review_samples(tmp_path, call_tool):
     displayed_max = 1000 * max(math.hypot(*p) for p in current_mesh)
     assert displayed_max == pytest.approx(validation["results"]["max_deflection_mm"], abs=1e-10)
     assert drawing["max_displacement_mm"] == replay["max_displacement_mm"] == validation["results"]["max_deflection_mm"]
-    assert len(AlmondStore(database).list_validation_runs()) == 1
+    assert len(RhinoBeyondStore(database).list_validation_runs()) == 1
 
 
 def test_failed_history_write_has_no_run_id(tmp_path, call_tool):
@@ -689,12 +689,12 @@ def test_replay_in_a_new_session_preserves_the_saved_result(tmp_path, call_tool,
     assert call_tool(replaying, VISUALIZE, reanalyze=False)[1]["status"] == "error"
     assert call_tool(replaying, VISUALIZE, run_id=run["run_id"], guids=[BEAM_ID])[1]["status"] == "error"
     assert call_tool(replaying, VISUALIZE, run_id=run["run_id"] + 1)[1]["status"] == "error"
-    assert len(AlmondStore(database).list_validation_runs()) == 1
+    assert len(RhinoBeyondStore(database).list_validation_runs()) == 1
 
 
 def test_incomplete_legacy_run_remains_exportable_with_unknown_counts(tmp_path, call_tool):
     database = tmp_path / "project.sqlite3"
-    run_id = AlmondStore(database).record_validation_run({}, {"status": "indicative", "verdict": "Original verdict",
+    run_id = RhinoBeyondStore(database).record_validation_run({}, {"status": "indicative", "verdict": "Original verdict",
         "results": {"analysis_method": "native", "max_deflection_mm": 0.021}}, [BEAM_ID, SECOND_MEMBER_ID])
     server = analysis_server(database, lambda *_args, **_options: pytest.fail("Legacy history must not query Rhino"))
     report = tmp_path / "historical.md"
@@ -724,7 +724,7 @@ def test_replay_keeps_recorded_buckling_factor_across_uls_cases(tmp_path, call_t
     validating = analysis_server(database, lambda *_args, **_options: json.dumps(model))
     _, run = call_tool(validating, VALIDATE, guids=members + supports, engine="native", load_kn=0.07,
                        material="Steel", uls_combination="6.10ab")
-    [stored] = AlmondStore(database).list_validation_runs(run_id=run["run_id"])
+    [stored] = RhinoBeyondStore(database).list_validation_runs(run_id=run["run_id"])
     factors = stored["result"]["results"]["stability"]["alpha_cr"]
     assert factors == {"ULS 6.10a": pytest.approx(6.436, abs=0.002), "ULS 6.10b": pytest.approx(4.978, abs=0.002)}
 
@@ -765,7 +765,7 @@ def test_buckling_view_prioritizes_confirmed_failure(tmp_path, call_tool, load_k
     server = analysis_server(database, bridge)
     args = dict(guids=[BEAM_ID], load_kn=load_kn, span_m=span_m, material="Concrete", self_weight=False, stability="off")
     _, validation = call_tool(server, VALIDATE, **args)
-    stored = AlmondStore(database).list_validation_runs()
+    stored = RhinoBeyondStore(database).list_validation_runs()
     _, drawing = call_tool(server, VISUALIZE, view="buckling", **args)
     _, updated = call_tool(server, VISUALIZE, reanalyze=False, scale=10)
     draw = draw_commands[0]
@@ -784,4 +784,4 @@ def test_buckling_view_prioritizes_confirmed_failure(tmp_path, call_tool, load_k
         assert checks["deflection"]["status"] == "fail"
     assert updated["checks"] == drawing["checks"]
     assert not buckles or validation["review_status"] == "partial_pass"
-    assert AlmondStore(database).list_validation_runs() == stored
+    assert RhinoBeyondStore(database).list_validation_runs() == stored

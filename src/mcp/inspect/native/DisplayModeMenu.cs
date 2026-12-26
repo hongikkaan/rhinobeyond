@@ -4,7 +4,7 @@ using System.Linq;
 using Newtonsoft.Json.Linq;
 using Rhino.Display;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     internal static class DisplayModeMenu
     {

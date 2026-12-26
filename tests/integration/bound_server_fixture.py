@@ -13,9 +13,9 @@ from uuid import UUID, uuid4
 
 from PIL import Image
 
-from almond_mcp.bridge_transport import BridgeTransport
-from almond_mcp.asset import drawing_assets
-from almond_mcp.asset.library_index import AssetLibraryIndexer
+from rhinobeyond.bridge_transport import BridgeTransport
+from rhinobeyond.asset import drawing_assets
+from rhinobeyond.asset.library_index import AssetLibraryIndexer
 from mcp_server import main as run_worker
 from project import STORAGE_PROTOCOL, connection_paths, process_start_ticks, write_json
 from shared_store import ProjectRuntime
@@ -30,7 +30,7 @@ ANALYSIS_BEAM = "01020304-0000-0000-0000-000000000004"
 EGRESS_EXIT = "01020304-0000-0000-0000-000000000006"
 ANALYSIS_COLUMN = "01020304-0000-0000-0000-000000000007"
 ANALYSIS_SHELL = "01020304-0000-0000-0000-000000000008"
-LOST_REPLY = "ALMOND_TEST_LOST_REPLY"
+LOST_REPLY = "RHINOBEYOND_TEST_LOST_REPLY"
 HOLON_GROUP_ID = "01020304-0000-0000-0000-000000000004"
 SCENE_GROUP_ID = "01020304-0000-0000-0000-000000000005"
 ASSET_INSTANCE = "01020304-0000-0000-0000-000000000002"
@@ -42,7 +42,7 @@ def extract_asset(operation):
     Path(operation["normalized_path"]).write_bytes(model)
     width = int(model)
     artifact = {
-        "schema": "almond-triangles/v1", "units": "mm", "up_axis": "z", "origin": "preserved",
+        "schema": "rhinobeyond-triangles/v1", "units": "mm", "up_axis": "z", "origin": "preserved",
         "input_sha256": hashlib.sha256(model).hexdigest(), "source_sha256": hashlib.sha256(model).hexdigest(),
         "bounds_mm": [0, 0, 0, width, 300, 450], "triangle_count": 2,
     }
@@ -91,11 +91,11 @@ def native_transport(model, token, session):
             case "run_definition":
                 with (model.parent / "fixture-capsule-calls.jsonl").open("a", encoding="utf-8") as log:
                     log.write(json.dumps(operation) + "\n")
-                length = operation["inputs"]["ALMOND_IN_LENGTH"]
+                length = operation["inputs"]["RHINOBEYOND_IN_LENGTH"]
                 partial = length == 120
                 value = {"status": "error" if partial else "ok",
                          "analysis_method": "template", "confidence": "medium",
-                         "outputs": {} if partial else {"ALMOND_OUT_LENGTH": length},
+                         "outputs": {} if partial else {"RHINOBEYOND_OUT_LENGTH": length},
                          "baked_guids": ["2faf94c7-35d0-42ec-a45a-946ab034e150"],
                          "mutation_state": "unknown" if partial else "completed",
                          "requires_reconciliation": partial,
@@ -382,31 +382,31 @@ def native_transport(model, token, session):
         # The bound worker requires a receipt for the exact completed frame.
         sequence += 1
         identity = {key: request[key] for key in ("token", "operation_id", "request_id", "storage_protocol")}
-        _publish_native_receipt(session, {**identity, "schema": "almond-native", "pending": 0,
+        _publish_native_receipt(session, {**identity, "schema": "rhinobeyond-native", "pending": 0,
                                          "sequence": sequence, "completion_status": "completed"})
         marker = {"cleanup_temp": "fixture-drop-temp-reply",
                   "cleanup_step_temp": "fixture-drop-temp-reply",
                   "save_rhino_document": "fixture-drop-save-reply"}.get(operation["type"])
         if marker and (model.parent / marker).is_file():
             raise TimeoutError("Fixture lost the native reply after the effect.")
-        return json.dumps({**identity, "schema": "almond-native-response", "native_sequence": sequence,
+        return json.dumps({**identity, "schema": "rhinobeyond-native-response", "native_sequence": sequence,
                            "completion_status": "completed", "payload": json.dumps(value)})
 
     return respond
 
 
 def main(model_name):
-    root = Path(os.environ["ALMOND_TEST_ROOT"]).resolve(strict=True)
+    root = Path(os.environ["RHINOBEYOND_TEST_ROOT"]).resolve(strict=True)
     model = (root / model_name).resolve(strict=True)
     if model.parent != root or not model.is_file():
         raise ValueError("Use a model fixture inside the scratch directory")
-    token = os.environ.get("ALMOND_TEST_TOKEN", "a" * 32)
-    slot = os.environ.get("ALMOND_TEST_SLOT", "A")
+    token = os.environ.get("RHINOBEYOND_TEST_TOKEN", "a" * 32)
+    slot = os.environ.get("RHINOBEYOND_TEST_SLOT", "A")
     port = 5501 + ord(slot) - ord("A")
     # Beyond's simulated Rhino already allocated this exact generation.
-    attached = os.environ.get("ALMOND_TEST_ATTACHED") == "1"
+    attached = os.environ.get("RHINOBEYOND_TEST_ATTACHED") == "1"
     locations = connection_paths(model, slot, token, create=not attached)
-    binding = {"schema": "almond-project", "token": token, "label": slot, "port": port,
+    binding = {"schema": "rhinobeyond-project", "token": token, "label": slot, "port": port,
                "document_serial": 1, "storage_protocol": STORAGE_PROTOCOL, "valid": True,
                "pid": os.getpid(), "process_start_ticks": process_start_ticks(os.getpid()),
                **{key: locations[key] for key in ("model_path", "storage", "temp", "session_dir", "ready_path")}}
@@ -475,7 +475,7 @@ def main(model_name):
     ProjectRuntime._require_rhinocode_fence = lambda _runtime: None
     RhinocodeExecution.execute = simulated_script
     args = ["--port", str(port), "--token", token, "--session", locations["ready_path"]]
-    if response_mode := os.environ.get("ALMOND_TEST_RESPONSE_MODE"):
+    if response_mode := os.environ.get("RHINOBEYOND_TEST_RESPONSE_MODE"):
         args.extend(["--response-mode", response_mode])
     if attached and os.environ.get(LOST_REPLY):
         return run_worker(args, configure=expose_completion)
@@ -499,7 +499,7 @@ async def beyond_main(root):
     target = offline_rhino.OfflineRhino(root / "model", "disposable", pid=2999951)
     parameters = stdio_parameters("terminal", root / "worker")
     assert parameters.env is not None
-    parameters.env["ALMOND_TEST_ROOT"] = str(target.model.parent)
+    parameters.env["RHINOBEYOND_TEST_ROOT"] = str(target.model.parent)
     fault = os.environ.get(LOST_REPLY)
     if fault:
         parameters.env[LOST_REPLY] = fault
@@ -511,7 +511,7 @@ async def beyond_main(root):
 
         def worker_for(binding, *args):
             worker = make_worker(binding, *args)
-            env = dict(parameters.env or {}, ALMOND_TEST_TOKEN=binding["token"], ALMOND_TEST_ATTACHED="1")
+            env = dict(parameters.env or {}, RHINOBEYOND_TEST_TOKEN=binding["token"], RHINOBEYOND_TEST_ATTACHED="1")
             params = parameters.model_copy(update={"env": env})
             started = asyncio.get_running_loop().create_future()
             stop = asyncio.Event()
@@ -573,6 +573,6 @@ def attach_faults(worker, root, fault, worker_class):
 
 if __name__ == "__main__":
     if sys.argv[1] == "--beyond":
-        asyncio.run(beyond_main(Path(os.environ["ALMOND_TEST_ROOT"])))
+        asyncio.run(beyond_main(Path(os.environ["RHINOBEYOND_TEST_ROOT"])))
     else:
         raise SystemExit(main(sys.argv[1]))

@@ -10,7 +10,7 @@
     "psi_0": {"value": 0.7, "source": "EN 1990 Table A1.1: imposed loads, categories A (domestic, residential) and B (offices)", "verified": true},
     "xi": {"value": 0.85, "source": "EN 1990 Table A1.2(B) note: reduction factor for unfavourable permanent actions in 6.10b", "verified": true},
     "uls_expression": {"value": "either", "source": "EN 1990 6.4.3.2(3): expression 6.10, or the less favourable of 6.10a and 6.10b, by National Annex choice", "verified": true},
-    "uls_default": {"value": "6.10", "source": "Almond default where the code leaves the choice open", "verified": true},
+    "uls_default": {"value": "6.10", "source": "RhinoBeyond default where the code leaves the choice open", "verified": true},
     "deflection_limit_ratio": {"value": 250, "source": "Not fixed by EN 1990 (A1.4.2: limits agreed per project or National Annex); span/250 is an indicative screen", "verified": true},
     "gamma_M0": {"value": 1.0, "source": "EN 1993-1-1 6.1(1) Note 2B: resistance of cross-sections", "verified": true},
     "gamma_M1": {"value": 1.0, "source": "EN 1993-1-1 6.1(1) Note 2B: resistance of members to instability", "verified": true},

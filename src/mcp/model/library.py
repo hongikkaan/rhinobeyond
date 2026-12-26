@@ -3,8 +3,8 @@ import json
 import sys
 from pathlib import Path
 
-from almond_mcp import paths
-from almond_mcp.model import modeling_policy
+from rhinobeyond import paths
+from rhinobeyond.model import modeling_policy
 
 
 def _installed_layer_defaults(directory: Path) -> dict:

@@ -1,9 +1,9 @@
 using System.Diagnostics;
 using System.Text.Json;
-using AlmondRhino;
+using RhinoBeyond;
 
 using var process = Process.GetCurrentProcess();
-var pipe = $"AlmondRhino-{process.Id}-{Guid.NewGuid():N}";
+var pipe = $"RhinoBeyond-{process.Id}-{Guid.NewGuid():N}";
 var access = Guid.NewGuid().ToString("N");
 var timeout = TimeSpan.FromSeconds(20);
 using var server = new ControlPipe(pipe, access, Respond, Release);

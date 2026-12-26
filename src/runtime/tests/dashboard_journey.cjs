@@ -144,7 +144,7 @@ async function checkJourney(page, { url, plan, phase, launch }) {
   await note.getByRole("button", { name: plan, exact: true }).waitFor();
   assert.equal(await fields.locator("dt:has-text('최근 제출 PDF') + dd").innerText(), "로비_01.pdf");
   const folder = fields.locator("dt:has-text('제출 폴더') + dd button");
-  assert.equal(await folder.innerText(), ".almond/produced/");
+  assert.equal(await folder.innerText(), ".rhinobeyond/produced/");
   await folder.click();
   await page.locator("#message").filter({ hasText: /produced$/ }).waitFor();
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), path.dirname(pdfPath));
@@ -227,7 +227,7 @@ async function checkJourney(page, { url, plan, phase, launch }) {
   assert.equal(await file.inputValue(), "Lobby.3dm");
   await page.locator(".task-group > .task-card .plan-id").first().click();
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), plan);
-  const directory = page.locator(".task-group > .task-card .artifact-link").filter({ hasText: ".almond/produced" }).first();
+  const directory = page.locator(".task-group > .task-card .artifact-link").filter({ hasText: ".rhinobeyond/produced" }).first();
   await page.locator(".task-group > .task-card summary").filter({ hasText: "Input Refs" }).click();
   await directory.click();
   await page.getByRole("status").filter({ hasText: "produced" }).first().waitFor();
@@ -528,7 +528,7 @@ async function checkPanel(page, { url }) {
 }
 
 async function main(fixtureName, check, report) {
-  const data = process.env.ALMOND_TEST_ROOT || path.join(repo, "data");
+  const data = process.env.RHINOBEYOND_TEST_ROOT || path.join(repo, "data");
   mkdirSync(data, { recursive: true });
   if (process.env.DASHBOARD_SCREENSHOTS) mkdirSync(evidence, { recursive: true });
   const scratch = mkdtempSync(path.join(data, "dashboard-"));

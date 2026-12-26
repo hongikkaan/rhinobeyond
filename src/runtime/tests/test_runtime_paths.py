@@ -9,7 +9,7 @@ from unittest.mock import MagicMock, Mock
 
 import pytest
 
-from almond_mcp.runtime import desktop_runtime
+from rhinobeyond.runtime import desktop_runtime
 from bridge import RhinoBackend
 from process_identity import process_identity, process_identity_alive, process_identity_from_handle, process_start_ticks
 from project import connection_paths
@@ -36,7 +36,7 @@ def test_separate_window_loads_shipped_engine(monkeypatch):
     bridge = backend.create(5501)
 
     selected, = reflection.Assembly.LoadFrom.call_args.args
-    shipped = SRC / "rhp" / "RhinoAlmondBridge" / "plugin-runtime" / "Almond.Engine.dll"
+    shipped = SRC / "rhp" / "RhinoBeyondBridge" / "plugin-runtime" / "RhinoBeyond.Engine.dll"
     assert Path(selected).samefile(shipped)
     assert bridge is system.Activator.CreateInstance.return_value
 
@@ -48,8 +48,8 @@ def test_separate_window_loads_shipped_engine(monkeypatch):
     RUNTIME / "beyond" / "antigravity_host.py",
     RUNTIME / "beyond" / "tools" / "launch_integration_rhino.py",
     RUNTIME / "mcp_server.py",
-    "almond_mcp.asset.asset_repository",
-    "almond_mcp.features.assets.asset_repository",
+    "rhinobeyond.asset.asset_repository",
+    "rhinobeyond.features.assets.asset_repository",
 ])
 def test_desktop_bootstrap_accepts_documented_entries(entry):
     assert Path(desktop_runtime.__file__).resolve() == RUNTIME / "desktop_runtime.py"
@@ -60,11 +60,11 @@ def test_desktop_bootstrap_accepts_documented_entries(entry):
 @pytest.mark.parametrize("entry", [
     SRC / "mcp" / "runtime" / "mcp_server.py",
     SRC / "codex_host.py",
-    "almond_mcp.unrelated",
+    "rhinobeyond.unrelated",
 ])
 def test_desktop_bootstrap_rejects_other_entries(entry):
     args = ["-m", entry] if isinstance(entry, str) else [str(entry)]
-    with pytest.raises(ValueError, match="Only Almond runtime entry points"):
+    with pytest.raises(ValueError, match="Only RhinoBeyond runtime entry points"):
         desktop_runtime._validate_args(args)
 
 
@@ -95,7 +95,7 @@ def test_inaccessible_identity_stays_unknown(monkeypatch, error, expected):
 
 
 def _worker_args(server, port, token="a" * 32, project="C:/fixture"):
-    ready = f"{project}/.almond/.sessions/{token}/ready.json"
+    ready = f"{project}/.rhinobeyond/.sessions/{token}/ready.json"
     return [str(server), "--port", port, "--session", ready, "--token", token]
 
 
@@ -106,6 +106,17 @@ def test_cleanup_matches_both_exact_checkout_paths():
                for index, root in enumerate(roots, 1)]
 
     assert [(target.process.pid, target.slot) for target in classify(entries)] == [(1, "A"), (2, "A")]
+
+
+def test_cleanup_requires_current_button_and_generation():
+    def button(pid, name):
+        return Process(pid, 0, pid, "cmd.exe", "cmd.exe", ["cmd.exe", "/c", str(RUNTIME / name)])
+
+    old = _worker_args(RUNTIME / "mcp_server.py", "5501")
+    old[4] = old[4].replace(".rhinobeyond", ".almond")
+    processes = [button(1, "Almond 시작.cmd"), button(2, "RhinoBeyond 시작.cmd"),
+                 Process(3, 0, 3, "python.exe", sys.executable, [sys.executable, *old])]
+    assert [entry.process.pid for entry in classify(processes)] == [2]
 
 
 def test_cleanup_identifies_document_codex_by_its_server():
@@ -134,7 +145,7 @@ def test_cleanup_identifies_document_codex_by_its_server():
         processes.append(Process(pid, 0, pid, "codex.exe", "codex.exe", [*processes[0].argv, "-c", override]))
     targets = classify(processes)
     assert [(t.process.pid, t.kind, t.slot) for t in targets] == [
-        (1, "codex", "B"), (2, "codex", "B"), (6, "mcp", "B"),
+        (1, "codex", "B"), (6, "mcp", "B"),
     ]
     assert planned(targets, "leftovers") == []
 
@@ -145,8 +156,8 @@ def test_cleanup_identifies_antigravity_sessions_and_skips_unrelated(tmp_path):
     launcher = RUNTIME / "antigravity.ps1"
     token_a = "a" * 32
     token_b = "b" * 32
-    add_dir_a = str(tmp_path / ".almond" / "tmp" / "antigravity" / token_a)
-    add_dir_b = str(tmp_path / ".almond" / "tmp" / "antigravity" / token_b)
+    add_dir_a = str(tmp_path / ".rhinobeyond" / "tmp" / "antigravity" / token_a)
+    add_dir_b = str(tmp_path / ".rhinobeyond" / "tmp" / "antigravity" / token_b)
     processes = [
         # Launcher-owned agy.exe + mcp_server.py on slot A.
         Process(10, 1, 10, "powershell.exe", "powershell.exe",
@@ -155,8 +166,8 @@ def test_cleanup_identifies_antigravity_sessions_and_skips_unrelated(tmp_path):
                 ["agy.exe", "--add-dir", add_dir_a]),
         Process(12, 11, 12, "python.exe", str(python),
                 [str(python), "-B", "-X", "utf8", "-u", *_worker_args(server, "5501", token_a, tmp_path)]),
-        # Direct terminal_almond invocation where powershell.exe is not antigravity.ps1:
-        # agy.exe is matched via its .almond/tmp/antigravity/<token> --add-dir and live mcp child/token.
+        # Direct terminal_rhinobeyond invocation where powershell.exe is not antigravity.ps1:
+        # agy.exe is matched via its .rhinobeyond/tmp/antigravity/<token> --add-dir and live mcp child/token.
         Process(20, 1, 20, "powershell.exe", "powershell.exe", ["powershell.exe", "-NoExit"]),
         Process(21, 20, 21, "agy.exe", "agy.exe",
                 ["agy.exe", "--add-dir", add_dir_b]),
@@ -183,7 +194,7 @@ def test_auto_agy_only_protects_its_slot(tmp_path):
     server = RUNTIME / "mcp_server.py"
     launcher = RUNTIME / "launch.ps1"
     token = "a" * 32
-    add_dir = str(tmp_path / ".almond" / "tmp" / "antigravity" / token)
+    add_dir = str(tmp_path / ".rhinobeyond" / "tmp" / "antigravity" / token)
     processes = [
         Process(10, 1, 10, "powershell.exe", "powershell.exe",
                 ["powershell.exe", "-File", str(launcher), "-Target", "Auto", "-Client", "agy"]),
@@ -205,7 +216,7 @@ def test_cleanup_rejects_mismatch(tmp_path, case):
     server = RUNTIME / "mcp_server.py"
     token_a = "a" * 32
     token_b = "b" * 32
-    add_dir = tmp_path / ".almond" / "tmp" / "antigravity" / token_a
+    add_dir = tmp_path / ".rhinobeyond" / "tmp" / "antigravity" / token_a
     agy_args = ["agy.exe"] if case == "missing_workspace" else ["agy.exe", "--add-dir", str(add_dir)]
     launcher = RUNTIME / ("antigravity.ps1" if case == "slot" else "codex.ps1")
     port = "5501" if case.startswith("repeated_") else "5502"
@@ -297,7 +308,7 @@ def test_conflicting_controller_keeps_claimed_slots(protected):
 def test_live_agy_claim_survives_exclusion(tmp_path, exe, protected):
     server = RUNTIME / "mcp_server.py"
     token = "a" * 32
-    workspace = tmp_path / ".almond" / "tmp" / "antigravity" / token
+    workspace = tmp_path / ".rhinobeyond" / "tmp" / "antigravity" / token
     processes = [
         Process(1, 5 if exe == "node.exe" else 0, 1, exe, exe, [exe, "--add-dir", str(workspace)]),
         Process(2, 6, 3, "python.exe", sys.executable, [sys.executable, *_worker_args(server, "5501", token, tmp_path)]),
@@ -328,7 +339,7 @@ def test_integration_rhino_launcher_relays_through_desktop_when_in_job(monkeypat
     calls = []
     monkeypatch.setattr(sys, "argv", [str(tools_dir / "launch_integration_rhino.py"), "--rhino", str(rhino), "--model", str(model)])
 
-    monkeypatch.delenv("ALMOND_DESKTOP_STOP_EVENT", raising=False)
+    monkeypatch.delenv("RHINOBEYOND_DESKTOP_STOP_EVENT", raising=False)
     monkeypatch.setattr(launch_integration_rhino, "current_process_in_job", lambda: True)
     monkeypatch.setattr(direct_desktop_runtime, "run_desktop", lambda args, **kw: calls.append(("relay", args, kw)) or 0)
     with pytest.raises(SystemExit) as exited:
@@ -349,12 +360,12 @@ def test_integration_rhino_launcher_relays_through_desktop_when_in_job(monkeypat
                         lambda pid, handle: {"pid": pid, "process_start_ticks": "123"})
 
     # Already inside the desktop relay: never recurse into run_desktop.
-    monkeypatch.setenv("ALMOND_DESKTOP_STOP_EVENT", "Local\\AlmondDesktop-test")
+    monkeypatch.setenv("RHINOBEYOND_DESKTOP_STOP_EVENT", "Local\\RhinoBeyondDesktop-test")
     launch_integration_rhino.main()
     assert calls == [("direct", [str(rhino), "/nosplash", str(model)])]
 
     calls.clear()
-    monkeypatch.delenv("ALMOND_DESKTOP_STOP_EVENT", raising=False)
+    monkeypatch.delenv("RHINOBEYOND_DESKTOP_STOP_EVENT", raising=False)
     monkeypatch.setattr(launch_integration_rhino, "current_process_in_job", lambda: False)
     launch_integration_rhino.main()
     assert calls == [("direct", [str(rhino), "/nosplash", str(model)])]
@@ -422,7 +433,7 @@ $ErrorActionPreference = 'Stop'
 $tokens = $null
 $errors = $null
 $source = [Management.Automation.Language.Parser]::ParseFile(
-    $env:ALMOND_TEST_LAUNCH, [ref]$tokens, [ref]$errors)
+    $env:RHINOBEYOND_TEST_LAUNCH, [ref]$tokens, [ref]$errors)
 if ($errors) { throw ($errors -join [Environment]::NewLine) }
 $setup = $source.FindAll({
     param($node)
@@ -430,8 +441,8 @@ $setup = $source.FindAll({
     $node.Extent.Text -match '^\$psi(?:=|\.(?!Arguments))'
 }, $true) | ForEach-Object { $_.Extent.Text }
 $config = @{rhino_exe = Join-Path $PSHOME 'powershell.exe'}
-$project = @{project_dir = $env:ALMOND_TEST_PROJECT; model_path = 'fixture.3dm'; temp = $env:ALMOND_TEST_TEMP}
-$folder = $env:ALMOND_TEST_PROJECT
+$project = @{project_dir = $env:RHINOBEYOND_TEST_PROJECT; model_path = 'fixture.3dm'; temp = $env:RHINOBEYOND_TEST_TEMP}
+$folder = $env:RHINOBEYOND_TEST_PROJECT
 $launch = @{token = 'fixture-token'}
 . ([ScriptBlock]::Create($setup -join [Environment]::NewLine))
 
@@ -453,8 +464,8 @@ try {
         ["powershell.exe", "-NoProfile", "-NonInteractive", "-File", str(probe)],
         env={
             **os.environ, "TEMP": str(inherited), "TMP": str(inherited),
-            "ALMOND_TEST_LAUNCH": str(RUNTIME / "launch.ps1"),
-            "ALMOND_TEST_PROJECT": str(tmp_path), "ALMOND_TEST_TEMP": str(project_temp),
+            "RHINOBEYOND_TEST_LAUNCH": str(RUNTIME / "launch.ps1"),
+            "RHINOBEYOND_TEST_PROJECT": str(tmp_path), "RHINOBEYOND_TEST_TEMP": str(project_temp),
         },
         capture_output=True, encoding="utf-8", timeout=15,
     )

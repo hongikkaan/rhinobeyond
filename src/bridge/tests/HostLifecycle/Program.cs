@@ -1,6 +1,6 @@
 using System.Text.Json;
-using AlmondEngine;
-using AlmondRhino;
+using RhinoBeyond.Engine;
+using RhinoBeyond;
 using Rhino;
 
 var root = RuntimeEnvironment.Root = Directory.CreateDirectory(args.Single()).FullName;
@@ -16,7 +16,7 @@ Require(ControlPipe.Open == 0 && RhinoApp.Subscriptions == 0 &&
 var model = Path.Combine(root, "host.3dm");
 File.WriteAllText(model, "synthetic");
 var doc = RhinoDoc.ActiveDoc = new RhinoDoc { Path = model };
-var storage = Path.Combine(root, ".almond");
+var storage = Path.Combine(root, ".rhinobeyond");
 var active = Path.Combine(root, "A", "active.json");
 var token = Guid.NewGuid().ToString("N");
 var owner = new HostSession();

@@ -1,4 +1,4 @@
-"""Almond's native structural check: a conditioned line model -> frame_solver -> validation result.
+"""RhinoBeyond's native structural check: a conditioned line model -> frame_solver -> validation result.
 
 The bridge's ``structure_model`` message exports the same conditioned geometry the Karamba
 path analyses (welded nodes, members split at intersections, inferred sections, declared
@@ -36,7 +36,7 @@ import time
 
 import numpy as np
 
-from almond_mcp.tool_response import error_payload
+from rhinobeyond.tool_response import error_payload
 
 from . import asset_loads as al
 from . import ec3
@@ -44,11 +44,11 @@ from . import design_codes as dc
 from . import floor_loads as fl
 from . import frame_solver as fs
 
-METHOD_PREFIX = "[ALMOND NATIVE FEA (LINEAR 3D FRAME), {confidence} CONFIDENCE] "
+METHOD_PREFIX = "[RHINOBEYOND NATIVE FEA (LINEAR 3D FRAME), {confidence} CONFIDENCE] "
 LINE_TYPES = ("beam", "frame", "truss", "canopy", "highrise")
 ASSUMPTIONS = [
     (
-        'Linear-elastic 3D frame analysis (Almond native solver); second-order (P-Delta) where the stability '
+        'Linear-elastic 3D frame analysis (RhinoBeyond native solver); second-order (P-Delta) where the stability '
         'check calls for it (see Stability).'
     ),
     'Joints as stated under Connections; supports as described in support_mode.',
@@ -233,7 +233,7 @@ def build_frame(model: dict, load_kn: float, material: str = "Steel", fixed_supp
                       for guid in sorted(exported_members - accepted_members))
     if unordered:
         warnings.append(f"{unordered} member(s) asked for a one-sided release but the curve direction is "
-                        "unknown (update almondbridge); both ends were pinned.")
+                        "unknown (update rhinobeyondbridge); both ends were pinned.")
     if not frame.elements:
         if issues:
             raise InvalidInputs(issues)

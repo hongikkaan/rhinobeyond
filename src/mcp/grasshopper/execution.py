@@ -3,9 +3,9 @@ import json
 import os
 import socket
 
-from almond_mcp.standalone import needs_document
-from almond_mcp.tool_declarations import public_tool
-from almond_mcp.tool_response import error_payload
+from rhinobeyond.standalone import needs_document
+from rhinobeyond.tool_declarations import public_tool
+from rhinobeyond.tool_response import error_payload
 
 
 _CAPSULE_GEOMETRY_TYPES = {
@@ -108,12 +108,12 @@ def register(mcp, context):
 
         if not manifest.get("audited"):
             return json.dumps(error_payload(f"Capsule '{capsule_id}' is not audited: its definition has no verified "
-                    "ALMOND_IN_*/ALMOND_OUT_* harness params, so grasshopper_04-run_definition tool refuses to "
+                    "input/output harness params, so grasshopper_04-run_definition tool refuses to "
                     "execute it. It remains available as retrieval context (grasshopper_01-get_logic tool). "
                     "See asset/capsules/AUTHORING.md for how to harness and audit the definition."))
 
         if not isinstance(inputs, dict):
-            return json.dumps(error_payload("inputs must be an object keyed by ALMOND_IN_* port names."))
+            return json.dumps(error_payload("inputs must be an object keyed by the manifest input port names."))
 
         ports = {
             port["name"]: port
@@ -185,6 +185,6 @@ def register(mcp, context):
         except socket.timeout:
             return unconfirmed(f"No confirmation of capsule '{capsule_id}' completion after the solver budget ({timeout_s}s). Inspect Rhino before retrying.")
         except ConnectionRefusedError:
-            return json.dumps(error_payload("Connection refused. Is the RhinoAlmondBridge plugin loaded in Rhino?"))
+            return json.dumps(error_payload("Connection refused. Is the RhinoBeyondBridge plugin loaded in Rhino?"))
         except Exception as e:
             return unconfirmed(f"Capsule '{capsule_id}' completion is unconfirmed: {e}. Inspect Rhino before retrying.")

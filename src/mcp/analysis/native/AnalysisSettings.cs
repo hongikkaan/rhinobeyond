@@ -3,7 +3,7 @@ using System.IO;
 using System.Linq;
 using Newtonsoft.Json.Linq;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     // Shared, bounded panel contract. Parsing never invokes Rhino or the solver.
     internal sealed class AnalysisSettings
@@ -92,7 +92,7 @@ namespace RhinoAlmondBridge
             ["stability"]=Stability,["view"]=View,["span_m"]=SpanM,
             ["design_code"]=DesignCode,["deflection_limit_ratio"]=LimitRatio,["fabrication"]=Fabrication
         };
-        // what `almond-mcp solve` reads (explicit_supports is a Rhino-side capture rule; the export carries anchors)
+        // what `rhinobeyond solve` reads (explicit_supports is a Rhino-side capture rule; the export carries anchors)
         internal JObject SolverSettings() {
             var s = ToJson();
             s.Remove("engine"); s.Remove("explicit_supports");

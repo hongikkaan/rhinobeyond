@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 import tempfile
 
-from almond_mcp.managed_paths import project_path
+from rhinobeyond.managed_paths import project_path
 
 
 _SCRIPT_SOURCE_LIMIT = 262144
@@ -69,12 +69,12 @@ def _read_script_path(raw_path: str) -> str:
     else:
         candidate = Path(raw_path)
         if not candidate.is_absolute():
-            if not os.environ.get("ALMOND_PROJECT_ROOT"):
-                raise ValueError("Relative script_path requires ALMOND_PROJECT_ROOT.")
+            if not os.environ.get("RHINOBEYOND_PROJECT_ROOT"):
+                raise ValueError("Relative script_path requires RHINOBEYOND_PROJECT_ROOT.")
             resolved = project_path(raw_path)
         else:
             allowed_roots: list[Path] = []
-            project_root = os.environ.get("ALMOND_PROJECT_ROOT")
+            project_root = os.environ.get("RHINOBEYOND_PROJECT_ROOT")
             if project_root:
                 allowed_roots.append(Path(project_root).resolve())
             presets_root = _PRESETS_ROOT.resolve()

@@ -7,11 +7,11 @@ from types import SimpleNamespace
 import pytest
 from fastmcp import FastMCP
 
-from almond_mcp.plan.tools import register
-from almond_mcp.plan import workspace as plan_workspace
-from almond_mcp.plan.workspace import PlanArtifacts
-from almond_mcp.retrieval_store import AlmondStore
-from almond_mcp.scene import tools as scene_tools
+from rhinobeyond.plan.tools import register
+from rhinobeyond.plan import workspace as plan_workspace
+from rhinobeyond.plan.workspace import PlanArtifacts
+from rhinobeyond.retrieval_store import RhinoBeyondStore
+from rhinobeyond.scene import tools as scene_tools
 
 
 CREATE = "plan_02-create"
@@ -22,7 +22,7 @@ UPDATE = "plan_12-update"
 
 def planning_server(database, **context):
     server = FastMCP("Planning workflow")
-    register(server, SimpleNamespace(retrieval_store=AlmondStore(database), **context))
+    register(server, SimpleNamespace(retrieval_store=RhinoBeyondStore(database), **context))
     return server
 
 
@@ -109,7 +109,7 @@ def test_step_target_is_rejected(tmp_path, call_tool):
 
 
 def test_rename_artifact_folder_updates_only_file_refs(tmp_path):
-    store = AlmondStore(tmp_path / "project.sqlite3")
+    store = RhinoBeyondStore(tmp_path / "project.sqlite3")
     workspace = PlanArtifacts(
         store, tmp_path, tmp_path / "rename.json",
         lambda path: json.loads(path.read_text(encoding="utf-8")),
@@ -119,7 +119,7 @@ def test_rename_artifact_folder_updates_only_file_refs(tmp_path):
     pid = plan["plan_id"]
     working = workspace.set_working(pid, artifact_name="261208_before")
     version_dir = working["artifact_dir"]
-    assert version_dir == ".almond/produced/261208_before/01"
+    assert version_dir == ".rhinobeyond/produced/261208_before/01"
     source = tmp_path / version_dir / "entrance.pdf"
     source.write_bytes(b"artifact")
     ref = version_dir + "/entrance.pdf"
@@ -141,7 +141,7 @@ def test_rename_artifact_folder_updates_only_file_refs(tmp_path):
 
 def test_plan_file_edit_is_atomic(tmp_path, call_tool):
     database = tmp_path / "project.sqlite3"
-    catalog = AlmondStore(database)
+    catalog = RhinoBeyondStore(database)
     for name in ("Existing.3dm", "Proposed.3dm", "Unrelated.3dm"):
         catalog.upsert_project_file(name)
     server = planning_server(database)
@@ -161,12 +161,12 @@ def test_plan_file_edit_is_atomic(tmp_path, call_tool):
     _, listed = call_tool(server, LIST, target="plan")
     row, = listed["plans"]
     assert row["file_name"] == saved["file_name"]
-    assert len(AlmondStore(database).list_project_files()["files"]) == 3
+    assert len(RhinoBeyondStore(database).list_project_files()["files"]) == 3
 
 
 def test_plan_file_replacement_and_history(tmp_path, call_tool):
     database = tmp_path / "project.sqlite3"
-    catalog = AlmondStore(database)
+    catalog = RhinoBeyondStore(database)
     catalog.upsert_project_file("Site.3dm")
     server = planning_server(database)
     _, created = call_tool(server, CREATE, target="plan", title="Survey", goal="Review the site")
@@ -211,8 +211,8 @@ def test_saved_plan_holon_lookup(tmp_path, monkeypatch, call_tool):
     database = tmp_path / "project.sqlite3"
     object_id = "00000000-0000-0000-0000-000000000001"
     group_id = "00000000-0000-0000-0000-000000000002"
-    monkeypatch.setenv("ALMOND_MODEL_PATH", str(tmp_path / "Entrance.3dm"))
-    store = AlmondStore(database)
+    monkeypatch.setenv("RHINOBEYOND_MODEL_PATH", str(tmp_path / "Entrance.3dm"))
+    store = RhinoBeyondStore(database)
     scene_id = store.create_scene("Entrance")["scene_id"]
     server = planning_server(database)
 
@@ -251,7 +251,7 @@ def test_saved_plan_holon_lookup(tmp_path, monkeypatch, call_tool):
 
     reopened = planning_server(database)
     scene_tools.register(reopened, SimpleNamespace(
-        _send_and_receive=reject_native, retrieval_store=AlmondStore(database),
+        _send_and_receive=reject_native, retrieval_store=RhinoBeyondStore(database),
     ))
     _, plan = call_tool(reopened, GET, target="plan", plan_id=created["plan"]["plan_id"], include_details=True)
     assert plan["plan"]["scene_ids"] == [scene_id]
@@ -294,7 +294,7 @@ def test_legacy_plan_tables_are_not_auto_purged(tmp_path):
         """)
 
     with pytest.raises(ValueError, match="Legacy generation_plans schema"):
-        AlmondStore(database)
+        RhinoBeyondStore(database)
     with closing(sqlite3.connect(database)) as db:
         tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         assert {"generation_plans", "generation_plan_loops", "generation_plan_steps", "generation_loop_steps"} <= tables
@@ -303,7 +303,7 @@ def test_legacy_plan_tables_are_not_auto_purged(tmp_path):
 
 
 def test_completion_guide_requires_a_plan_status_transition(tmp_path, call_tool):
-    store = AlmondStore(tmp_path / "project.sqlite3")
+    store = RhinoBeyondStore(tmp_path / "project.sqlite3")
     artifacts = PlanArtifacts(
         store,
         tmp_path,
@@ -337,7 +337,7 @@ def test_completion_guide_requires_a_plan_status_transition(tmp_path, call_tool)
 
 
 def test_plan_03_complete_returns_cleanup_checklist_and_best_effort_audit(tmp_path, call_tool):
-    store = AlmondStore(tmp_path / "project.sqlite3")
+    store = RhinoBeyondStore(tmp_path / "project.sqlite3")
     artifacts = PlanArtifacts(
         store,
         tmp_path,
@@ -452,12 +452,12 @@ def test_plan_03_complete_returns_cleanup_checklist_and_best_effort_audit(tmp_pa
 
 
 def test_plan_completed_summary_lifecycle(tmp_path, monkeypatch, call_tool):
-    from almond_mcp.plan.output import PLAN_HANDOFF_FIELDS
+    from rhinobeyond.plan.output import PLAN_HANDOFF_FIELDS
 
     assert "completed_summary" in PLAN_HANDOFF_FIELDS
-    monkeypatch.setenv("ALMOND_PROJECT_ROOT", str(tmp_path))
+    monkeypatch.setenv("RHINOBEYOND_PROJECT_ROOT", str(tmp_path))
     database = tmp_path / "project.sqlite3"
-    store = AlmondStore(database)
+    store = RhinoBeyondStore(database)
     artifacts = PlanArtifacts(
         store,
         tmp_path,
@@ -478,7 +478,7 @@ def test_plan_completed_summary_lifecycle(tmp_path, monkeypatch, call_tool):
     assert next_ver["version_no"] == 2
     assert next_ver["completed_summary"] == ""
 
-    summary_path = str((tmp_path / ".almond/produced/review.pdf").resolve())
+    summary_path = str((tmp_path / ".rhinobeyond/produced/review.pdf").resolve())
     _, completed = call_tool(
         server,
         "plan_03-set_working",

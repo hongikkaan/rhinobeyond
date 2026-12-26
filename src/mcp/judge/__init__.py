@@ -1,1 +1,1 @@
-"""OpenGateway Decisions pre-inspection feature module for Almond MCP."""
+"""OpenGateway Decisions pre-inspection feature module for RhinoBeyond MCP."""

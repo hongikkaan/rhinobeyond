@@ -46,10 +46,10 @@ if (-not (Test-Path -LiteralPath $beyondHost -PathType Leaf)) { throw "Missing b
 if (-not $CodexPath -or $CodexPath -ieq 'auto' -or
     -not (Test-Path -LiteralPath $CodexPath -PathType Leaf)) {
     . (Join-Path $PSScriptRoot 'codex_path.ps1')
-    $CodexPath = Resolve-AlmondCodex -PreferredPath $CodexPath
+    $CodexPath = Resolve-RhinoBeyondCodex -PreferredPath $CodexPath
 }
 . (Join-Path $PSScriptRoot 'slots.ps1')
-$pythonPath = Get-AlmondPython
+$pythonPath = Get-RhinoBeyondPython
 if (-not (Test-Path -LiteralPath $CodexPath -PathType Leaf)) { throw "Codex executable missing: $CodexPath" }
 if (-not (Test-Path -LiteralPath $pythonPath -PathType Leaf)) { throw 'The checkout Python runtime is missing. Run src/mcp/rebuild_environment.ps1.' }
 
@@ -58,8 +58,8 @@ Push-Location -LiteralPath $WorkDir
 $previousInput = [Console]::InputEncoding
 $previousOutput = [Console]::OutputEncoding
 $previousPipe = $OutputEncoding
-$previousProjectRoot = $env:ALMOND_PROJECT_ROOT
-$env:ALMOND_PROJECT_ROOT = $effectiveProjectRoot
+$previousProjectRoot = $env:RHINOBEYOND_PROJECT_ROOT
+$env:RHINOBEYOND_PROJECT_ROOT = $effectiveProjectRoot
 try {
     [Console]::InputEncoding = New-Object System.Text.UTF8Encoding($false)
     [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
@@ -107,7 +107,7 @@ try {
     $overrides += @('-c', "mcp_servers.$serverName.tool_timeout_sec=240")
     $overrides += @('-c', "mcp_servers.$serverName.env.PYTHONUTF8='1'")
     $overrides += @('-c', "mcp_servers.$serverName.env.PYTHONIOENCODING='utf-8'")
-    $runtimeEnv = @('TEMP', 'TMP', 'TMPDIR', 'PYTHONDONTWRITEBYTECODE', 'LOCALAPPDATA', 'WINDIR', 'ALMOND_PROJECT_ROOT',
+    $runtimeEnv = @('TEMP', 'TMP', 'TMPDIR', 'PYTHONDONTWRITEBYTECODE', 'LOCALAPPDATA', 'WINDIR', 'RHINOBEYOND_PROJECT_ROOT',
         'RHINO_MCP_LIBRARY_DIR', 'RHINO_MCP_DRAWING_ASSET_DIR', 'RHINO_MCP_DIAGRAM_ASSET_DIR',
         'RHINO_MCP_GENERATED_ASSET_DIR', 'RHINO_MCP_DRAWING_RECIPE_DIR', 'RHINO_MCP_DRAFTING_DIR',
         'RHINO_MCP_CAPSULE_DIR', 'RHINO_MCP_MATERIAL_DIR', 'RHINO_MCP_CONSTRUCTION_DIR', 'RHINO_MCP_HISTORY_DIR')
@@ -147,7 +147,7 @@ try {
     }
 }
 finally {
-    $env:ALMOND_PROJECT_ROOT = $previousProjectRoot
+    $env:RHINOBEYOND_PROJECT_ROOT = $previousProjectRoot
     [Console]::InputEncoding = $previousInput
     [Console]::OutputEncoding = $previousOutput
     $OutputEncoding = $previousPipe

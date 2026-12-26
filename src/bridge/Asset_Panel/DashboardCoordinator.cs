@@ -4,18 +4,18 @@ using System.Collections.Generic;
 using System.Linq;
 using Rhino;
 
-namespace RhinoAlmondBridge;
+namespace RhinoBeyondBridge;
 
 // One document selection per Rhino event, independent of docked panel count.
 internal sealed class DashboardCoordinator
 {
-    readonly HashSet<AlmondDashboardPanel> panels = new();
+    readonly HashSet<BeyondDashboardPanel> panels = new();
     readonly DashboardDocumentSession documents;
     long generation;
 
     internal DashboardCoordinator(DashboardDocumentSession documents) => this.documents = documents;
 
-    internal void Attach(AlmondDashboardPanel panel)
+    internal void Attach(BeyondDashboardPanel panel)
     {
         if (panels.Add(panel) && panels.Count == 1)
         {
@@ -26,7 +26,7 @@ internal sealed class DashboardCoordinator
         Refresh();
     }
 
-    internal void Detach(AlmondDashboardPanel panel)
+    internal void Detach(BeyondDashboardPanel panel)
     {
         if (!panels.Remove(panel)) return;
         panel.Clear("Dashboard 종료됨");
@@ -80,6 +80,6 @@ internal sealed class DashboardCoordinator
                 panel.ShowCurrent(runtime, version, context.DocumentFileName);
     }
 
-    internal bool Current(AlmondDashboardPanel panel, DashboardRuntime runtime, long version) =>
+    internal bool Current(BeyondDashboardPanel panel, DashboardRuntime runtime, long version) =>
         version == generation && panels.Contains(panel) && ReferenceEquals(documents.Runtime, runtime);
 }

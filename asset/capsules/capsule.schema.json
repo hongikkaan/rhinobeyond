@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://almondmcp.local/schemas/capsule.schema.json",
-  "title": "Almond Capsule Manifest",
-  "description": "Sidecar manifest (<name>.capsule.json) that turns a Grasshopper definition into a capsule: a file plus a typed input/output contract. Binding is exact NickName match on reserved ALMOND_IN_* / ALMOND_OUT_* parameter names inside the GHX. Manifests with audited=false are retrieval context only; run_definition refuses them.",
+  "$id": "https://rhinobeyond.local/schemas/capsule.schema.json",
+  "title": "RhinoBeyond Capsule Manifest",
+  "description": "Sidecar manifest (<name>.capsule.json) that turns a Grasshopper definition into a capsule: a file plus a typed input/output contract. Binding is exact NickName match on reserved RHINOBEYOND_IN_* / RHINOBEYOND_OUT_* parameter names inside the GHX. Existing audited definitions retain their original ALMOND_IN_* and ALMOND_OUT_* ports. Manifests with audited=false are retrieval context only; run_definition refuses them.",
   "type": "object",
   "required": [
     "capsule_id",
@@ -106,8 +106,8 @@
       "properties": {
         "name": {
           "type": "string",
-          "pattern": "^ALMOND_IN_[A-Z0-9_]+$",
-          "description": "Reserved NickName the GH param must carry, e.g. ALMOND_IN_LINES."
+          "pattern": "^(RHINOBEYOND|ALMOND)_IN_[A-Z0-9_]+$",
+          "description": "Reserved NickName the GH param must carry, e.g. RHINOBEYOND_IN_LINES."
         },
         "type": {"$ref": "#/$defs/value_type"},
         "units": {
@@ -128,8 +128,8 @@
       "properties": {
         "name": {
           "type": "string",
-          "pattern": "^ALMOND_OUT_[A-Z0-9_]+$",
-          "description": "Reserved NickName the GH param must carry, e.g. ALMOND_OUT_DISP_MM."
+          "pattern": "^(RHINOBEYOND|ALMOND)_OUT_[A-Z0-9_]+$",
+          "description": "Reserved NickName the GH param must carry, e.g. RHINOBEYOND_OUT_DISP_MM."
         },
         "type": {"$ref": "#/$defs/value_type"},
         "units": {

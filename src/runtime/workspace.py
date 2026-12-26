@@ -1,8 +1,8 @@
 """Publish each document connection's working Plan version after the shared Plan commits."""
 from pathlib import Path
 
-from almond_mcp.managed_paths import project_path
-from almond_mcp.plan.workspace import PlanArtifacts
+from rhinobeyond.managed_paths import project_path
+from rhinobeyond.plan.workspace import PlanArtifacts
 from project import read_json, write_json
 
 

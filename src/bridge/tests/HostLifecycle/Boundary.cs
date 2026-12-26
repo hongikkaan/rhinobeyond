@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace AlmondEngine
+namespace RhinoBeyond.Engine
 {
     public static class RuntimeEnvironment
     {
@@ -27,7 +27,7 @@ namespace AlmondEngine
     }
 }
 
-namespace AlmondRhino
+namespace RhinoBeyond
 {
     internal sealed class Process : IDisposable
     {

@@ -1,4 +1,4 @@
-namespace AlmondEngine;
+namespace RhinoBeyond.Engine;
 
 /// <summary>New sessions share these handles; legacy FileShare.None owners exclude them in both directions.</summary>
 public sealed class SharedStorageLease : IDisposable

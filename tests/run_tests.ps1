@@ -26,7 +26,7 @@ if ($Scope -in 'All', 'Native') {
 }
 if ($Scope -notin 'All', 'Dot', 'Integration') { return }
 & (Join-Path $repo 'src/runtime/use_offline_environment.ps1') @testEnvironment -RequireDotNet:($Scope -ne 'Dot')
-$python = $env:ALMOND_TEST_PYTHON
+$python = $env:RHINOBEYOND_TEST_PYTHON
 if ($Scope -in 'All', 'Dot') {
     $dotArgs = @(Get-PytestArguments 'Dot' 'dot-tests.xml')
     $temp = Join-Path $env:TEMP ('dot-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
@@ -34,27 +34,27 @@ if ($Scope -in 'All', 'Dot') {
     if ($LASTEXITCODE) { throw 'Dot client tests failed.' }
     if ($Scope -eq 'Dot') { return }
 }
-$sdk = $env:ALMOND_TEST_DOTNET
+$sdk = $env:RHINOBEYOND_TEST_DOTNET
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
 $env:DOTNET_NOLOGO = '1'
 $env:DOTNET_CLI_HOME = Join-Path $repo 'data/dotnet-home'
-$project = Join-Path $repo 'src/bridge/RhinoAlmondBridge/tests/archive_host/ArchiveHost.csproj'
+$project = Join-Path $repo 'src/bridge/RhinoBeyondBridge/tests/archive_host/ArchiveHost.csproj'
 $archiveBuild = Join-Path $env:TEMP ('archive-' + [guid]::NewGuid().ToString('N'))
-$previousHost = $env:ALMOND_ARCHIVE_TEST_HOST
+$previousHost = $env:RHINOBEYOND_ARCHIVE_TEST_HOST
 New-Item -ItemType Directory -Path $archiveBuild -ErrorAction Stop | Out-Null
 Push-Location $repo
 try {
     & $sdk build $project -c Release --artifacts-path $archiveBuild --nologo -p:UseSharedCompilation=false -p:NuGetAudit=false -nodeReuse:false
     if ($LASTEXITCODE) { throw 'ArchiveHost build failed; integration tests did not run.' }
-    $env:ALMOND_ARCHIVE_TEST_HOST = Join-Path $archiveBuild 'bin/ArchiveHost/release/ArchiveHost.exe'
-    if (-not (Test-Path -LiteralPath $env:ALMOND_ARCHIVE_TEST_HOST -PathType Leaf)) { throw 'ArchiveHost executable is missing; integration tests did not run.' }
+    $env:RHINOBEYOND_ARCHIVE_TEST_HOST = Join-Path $archiveBuild 'bin/ArchiveHost/release/ArchiveHost.exe'
+    if (-not (Test-Path -LiteralPath $env:RHINOBEYOND_ARCHIVE_TEST_HOST -PathType Leaf)) { throw 'ArchiveHost executable is missing; integration tests did not run.' }
     $integrationArgs = @(Get-PytestArguments 'Integration' 'tests.xml')
     $temp = Join-Path $env:TEMP ('root-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
     & $python -B -X utf8 -m pytest -c (Join-Path $repo 'pyproject.toml') $PSScriptRoot --basetemp $temp @integrationArgs
     if ($LASTEXITCODE) { throw 'Integration tests failed.' }
 } finally {
     Pop-Location
-    $env:ALMOND_ARCHIVE_TEST_HOST = $previousHost
+    $env:RHINOBEYOND_ARCHIVE_TEST_HOST = $previousHost
     $target = (Resolve-Path -LiteralPath $archiveBuild).ProviderPath
     if ((Split-Path $target -Parent) -eq (Resolve-Path -LiteralPath $env:TEMP).ProviderPath) {
         Remove-Item -LiteralPath $target -Recurse -Force

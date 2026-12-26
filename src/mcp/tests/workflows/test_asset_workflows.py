@@ -14,15 +14,15 @@ import pytest
 from fastmcp import Client, FastMCP
 from mcp.shared.exceptions import MCPError
 
-from almond_mcp import paths
-from almond_mcp.asset import drawing_assets
-from almond_mcp.asset.asset_repository import AssetRepository
-from almond_mcp.asset.drafting import audit_package
-from almond_mcp.asset.preparation import SCHEMA, prepare, sha
-from almond_mcp.asset.library_index import AssetLibraryIndexer
-from almond_mcp.asset.tools import register
-from almond_mcp.retrieval_store import AlmondStore
-from almond_mcp.startup import create_server
+from rhinobeyond import paths
+from rhinobeyond.asset import drawing_assets
+from rhinobeyond.asset.asset_repository import AssetRepository
+from rhinobeyond.asset.drafting import audit_package
+from rhinobeyond.asset.preparation import SCHEMA, prepare, sha
+from rhinobeyond.asset.library_index import AssetLibraryIndexer
+from rhinobeyond.asset.tools import register
+from rhinobeyond.retrieval_store import RhinoBeyondStore
+from rhinobeyond.startup import create_server
 
 
 def manifest(root, library, *assets):
@@ -37,7 +37,7 @@ def extract_fixture(request):
     width = int(normalized_bytes.split()[-1])
     triangles = [[[0, 0, 0], [width, 0, 0], [width, 300, 450]],
                  [[0, 0, 0], [width, 300, 450], [0, 300, 0]]]
-    artifact = {"schema": "almond-triangles/v1", "units": "mm", "up_axis": "z", "origin": "preserved",
+    artifact = {"schema": "rhinobeyond-triangles/v1", "units": "mm", "up_axis": "z", "origin": "preserved",
                 "input_sha256": hashlib.sha256(input_bytes).hexdigest(),
                 "source_sha256": hashlib.sha256(normalized_bytes).hexdigest(), "triangle_count": 2,
                 "bounds_mm": [0, 0, 0, width, 300, 450]}
@@ -111,7 +111,7 @@ def test_register_and_refresh_plan(tmp_path, call_tool):
                 svg, = await client.read_resource(drawings["plan_svg_uri"])
                 assert svg.text.encode() == (package / f"{stem}.svg").read_bytes()
                 with pytest.raises(MCPError, match="No declared drawing representation"):
-                    await client.read_resource("almond://drawing/chair/drawing/front/50")
+                    await client.read_resource("rhinobeyond://drawing/chair/drawing/front/50")
 
         asyncio.run(resources())
         archive = AssetRepository(roots)
@@ -601,7 +601,7 @@ def drawing_package(library, package, filename, contents):
 def read_drawing(server):
     async def read():
         async with Client(server) as client:
-            result = await client.read_resource("almond://assets/chair/drawing/plan/50")
+            result = await client.read_resource("rhinobeyond://assets/chair/drawing/plan/50")
             return result[0].text
 
     return asyncio.run(read())
@@ -640,7 +640,7 @@ def test_search_list_drawing_id_is_exclusive(tmp_path, call_tool):
     assert response.structured_content == drawing
     assert set(drawing) == {"package_dir", "manifest", "plan_svg_uri"}
     assert drawing["manifest"]["source"]["asset_id"] == "chair"
-    assert drawing["plan_svg_uri"] == "almond://assets/chair/drawing/plan/50"
+    assert drawing["plan_svg_uri"] == "rhinobeyond://assets/chair/drawing/plan/50"
 
     _, missing = call_tool(server, "asset_00-search_list", asset_id="unknown")
     assert missing == {"error_code": "asset_drawing_not_found", "message": "No stored drawing for this asset"}
@@ -695,7 +695,7 @@ def test_linked_drawing_rejected(tmp_path):
 def test_catalogue_sync_is_atomic(tmp_path, failure):
     roots = {variable: tmp_path / name for variable, name in paths.LIBRARY_DIRS.items()}
     database = tmp_path / "project.sqlite3"
-    store = AlmondStore(database)
+    store = RhinoBeyondStore(database)
     dimensions = {"width": 100, "depth": 100, "height": 100}
     diagram = {"asset_id": "survey-symbol", "product": "Survey symbol", "file": "marker.svg",
                "dimensions_mm": dimensions}
@@ -720,7 +720,7 @@ def test_catalogue_sync_is_atomic(tmp_path, failure):
     with pytest.raises(ValueError, match=expected):
         create_server(state_db=database, library_dirs={key: str(path) for key, path in roots.items()}, send=unexpected_bridge)
 
-    reopened = AlmondStore(database)
+    reopened = RhinoBeyondStore(database)
     assert reopened.get_asset("survey-symbol", library_id="diagram_assets")["product"] == "Survey symbol"
     assert reopened.get_asset("shared", library_id="project_fixture")["product"] == "Earlier project index"
     assert reopened.get_asset("shared", library_id="generated_assets") is None
@@ -744,7 +744,7 @@ def test_library_results_are_reusable(tmp_path, monkeypatch, call_tool):
 
     server = create_server(state_db=tmp_path / "project.sqlite3", library_dirs=roots, send=unexpected_bridge).mcp
     with monkeypatch.context() as bound:
-        bound.setenv("ALMOND_PROJECT_ROOT", str(tmp_path))
+        bound.setenv("RHINOBEYOND_PROJECT_ROOT", str(tmp_path))
         _, logic = call_tool(server, "grasshopper_01-get_logic", logic_id="design")
     assert logic["metadata"] == metadata
 

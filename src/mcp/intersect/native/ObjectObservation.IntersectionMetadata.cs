@@ -7,7 +7,7 @@ using Rhino.Collections;
 using Rhino.DocObjects;
 using Rhino.Geometry;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     public static partial class ObjectObservation
     {

@@ -1,4 +1,4 @@
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     internal static class DiagramPlacement
     {

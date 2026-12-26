@@ -5,19 +5,19 @@ from dataclasses import dataclass
 from typing import Callable, TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from almond_mcp.asset.library_index import AssetLibraryIndexer
-    from almond_mcp.drawing.library import DrawingRecipeIndexer
-    from almond_mcp.asset.exchange_runtime import ExchangeReports
-    from almond_mcp.grasshopper.library import LibraryIndexer
-    from almond_mcp.research.library import ConstructionLibrary, HistoryLibrary
-    from almond_mcp.model.library import MaterialLibrary
-    from almond_mcp.retrieval_store import AlmondStore
+    from rhinobeyond.asset.library_index import AssetLibraryIndexer
+    from rhinobeyond.drawing.library import DrawingRecipeIndexer
+    from rhinobeyond.asset.exchange_runtime import ExchangeReports
+    from rhinobeyond.grasshopper.library import LibraryIndexer
+    from rhinobeyond.research.library import ConstructionLibrary, HistoryLibrary
+    from rhinobeyond.model.library import MaterialLibrary
+    from rhinobeyond.retrieval_store import RhinoBeyondStore
 
 
 @dataclass(frozen=True)
 class FeatureContext:
     _send_and_receive: Callable[..., str] | None
-    retrieval_store: AlmondStore
+    retrieval_store: RhinoBeyondStore
     LIBRARY_DIR: str
     DRAWING_LIBRARY_DIR: str
     GENERATED_LIBRARY_DIR: str

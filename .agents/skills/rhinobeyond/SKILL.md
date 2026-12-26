@@ -58,7 +58,7 @@ description: RhinoBeyond MCP로 대상 모델링 파일(.3dm)과 참조 자료�
 - **구축 모델링·구법 상세·전수 검수 실행** (`research_01`/`03`, 재질·메타, 간섭, 솔리드 위생, 비평, `judge_05` 완료 감사) → [구축 모델링](references/execution.md)
 - **도면 작도·시트 구성·PDF 출력** (Recipe vs `AGENT_Section`, `SectionStyle` 해치, `PlanSection`, A4 최대화, `judge_02` 회귀·영수증 검수) → [도면 작도](references/drawing.md)
 - **관찰·시점·픽셀 검수** (`view_01` 이동형 시점, `capture_05-zoom_image` vs `judge_02`~`05` 역할 경계, 교차·형상 검수) → [관찰과 검수](references/observation.md)
-- **정렬 작업** (`.3dm`↔`.almond/scene.sqlite3` DB·메타데이터 정렬, 설계 후 공식 문서 동기화) → [정렬 절차](references/align.md)
+- **정렬 작업** (`.3dm`↔`.rhinobeyond/scene.sqlite3` DB·메타데이터 정렬, 설계 후 공식 문서 동기화) → [정렬 절차](references/align.md)
 - **라이브러리 등록·갱신** (재질·구법·레시피·`asset_04-register`/`asset_03-refresh`) → [라이브러리 관리](references/libraries.md)
 
 비-Plan 단일 수정은 실행 권한이 있을 때 현행 문서에서 수정·검수·확인 후 보고한다.
@@ -67,7 +67,7 @@ description: RhinoBeyond MCP로 대상 모델링 파일(.3dm)과 참조 자료�
 
 - **`Phase → Plan → Version`** — [Defining Goal](references/defining-goal.md)에 따라 구상·보완 때 Grounding·Goal·`input_refs`를, 제출 때 Takeaways·Design Rationale·`output_refs`를 다시 읽는다. 결과에 대한 사용자 Feedback은 그 제출 회차에 남긴다. Version은 자동 넘버링하며 폴더는 `01/`, `02/` 순이다. Chores와 열린 설계가 섞여 있으면 구상에서 나누어 표시하고 실행 지시를 받은 뒤 처리한다.
 - **`plan_03-set_working` & 완료 게이트**: 실행할 때 현 회차면 `mode="start"`, 검토한 다음 회차 초안이면 `mode="next_version"`으로 한 번 바인딩한다. 기록 갱신은 `plan_12-update` tool을 쓴다. **`plan_12-update`로 `status="completed"` 설정은 금지**되며, 익환 승인 후 `plan_03-set_working(mode="complete")` 2단계(1차 `cleanup_pending`/`cleanup_audit` 확인 → 전용 Layout/ClippingPlane/NamedView/스터디 객체 정리·저장 → 2차 `completed_summary`+`cleanup_confirmed=true`+`cleanup_note` 확정)로만 완료한다.
-- **회차 `<NN>/` 5분류** (`.almond/produced/<file_id>/<plan_id>/<NN>/`): **루트**(최종 PDF·요약) / **`brief/`**(지시서·참조 이미지, 일회성 래퍼 프롬프트 미저장) / **`Feedback/`**(현 회차 산출물에 대한 사용자 마크업 수신 전용 — 이전 회차·상위 폴더·`brief/`의 피드백 파일이나 사본을 에이전트가 이 폴더로 복사·보관하지 않으며, 조회 시에만 `Feedback/`·`피드백/` 모두 확인) / **`work/`**(중간 산출물·인계 JSON; 임시 스크립트는 `.almond/tmp/`) / **`verify/`**(검증 로그·감사 증적·`pdf_receipt.json`).
+- **회차 `<NN>/` 5분류** (`.rhinobeyond/produced/<file_id>/<plan_id>/<NN>/`): **루트**(최종 PDF·요약) / **`brief/`**(지시서·참조 이미지, 일회성 래퍼 프롬프트 미저장) / **`Feedback/`**(현 회차 산출물에 대한 사용자 마크업 수신 전용 — 이전 회차·상위 폴더·`brief/`의 피드백 파일이나 사본을 에이전트가 이 폴더로 복사·보관하지 않으며, 조회 시에만 `Feedback/`·`피드백/` 모두 확인) / **`work/`**(중간 산출물·인계 JSON; 임시 스크립트는 `.rhinobeyond/tmp/`) / **`verify/`**(검증 로그·감사 증적·`pdf_receipt.json`).
 - **PDF 제출 보고 (최상단 3줄 manifest)** — 구상 반환과 PDF 없는 단순 정리는 파견문의 별도 형식을 따른다. 필요 시 변경·미결 1~2줄만 덧붙이며 요청 없는 HTML 보고서는 만들지 않는다(Slack은 지정 스레드에만 발송).
   ```text
   SAVE: OK | ERR(<사유>)

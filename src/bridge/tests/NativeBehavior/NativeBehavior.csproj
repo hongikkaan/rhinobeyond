@@ -8,13 +8,14 @@
   <ItemGroup>
     <Compile Include="../../Engine/BoundBridge.cs" />
     <Compile Include="../../Engine/NativeRequestState.cs" />
-    <Compile Include="../../RhinoAlmondBridge/DocumentDispatch.cs" />
+    <Compile Include="../../RhinoBeyondBridge/DocumentDispatch.cs" />
     <Compile Include="../../Engine/BridgeDispatchContext.cs" />
     <Compile Include="../../Engine/ExternalExecutionFence.cs" />
     <Compile Include="../../Engine/NativeLibraryRoots.cs" />
     <Compile Include="../../Engine/RhinoBridgeTarget.cs" />
     <Compile Include="../../Engine/RuntimeEnvironment.cs" />
     <Compile Include="../../Engine/SessionFiles.cs" />
+    <Compile Include="../../Engine/StorageTransition.cs" />
     <Compile Include="../../Engine/SharedStorageLease.cs" />
     <Compile Include="../../Engine/WindowsPeerIdentity.cs" />
   </ItemGroup>

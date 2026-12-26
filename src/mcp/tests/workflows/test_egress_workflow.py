@@ -6,8 +6,8 @@ from uuid import UUID
 import pytest
 from fastmcp import FastMCP
 
-from almond_mcp.analysis.egress.tools import register
-from almond_mcp.research.library import ConstructionLibrary
+from rhinobeyond.analysis.egress.tools import register
+from rhinobeyond.research.library import ConstructionLibrary
 
 
 EGRESS = "analysis_05-check_egress"
@@ -52,7 +52,7 @@ def test_legacy_xy_floor_unreviewed(call_tool):
 
 def bound_bridge(monkeypatch, tmp_path, *, units="Millimeters"):
     document = str(tmp_path / "Exit trial.3dm")
-    monkeypatch.setenv("ALMOND_MODEL_PATH", document)
+    monkeypatch.setenv("RHINOBEYOND_MODEL_PATH", document)
 
     def respond(raw):
         request = json.loads(raw)

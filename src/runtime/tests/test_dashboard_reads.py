@@ -94,7 +94,7 @@ def _request(server, path, *, headers=None, body=None):
 
 
 def test_dashboard_project_status_tracks_the_selected_project(tmp_path):
-    path = tmp_path / "01_Design" / ".almond" / "scene.sqlite3"
+    path = tmp_path / "01_Design" / ".rhinobeyond" / "scene.sqlite3"
     path.parent.mkdir(parents=True)
     plan, _, _ = create_sample(path)
     original = path.read_bytes()
@@ -205,7 +205,7 @@ def test_dashboard_filters_stored_context_and_keeps_previous_version_evidence(tm
             lobby_file_id = reader.execute(
                 "SELECT file_id FROM project_files WHERE file_name='Lobby.3dm'"
             ).fetchone()[0]
-        expected_artifact_dir = f".almond/produced/{lobby_file_id}/261211_entrance/02"
+        expected_artifact_dir = f".rhinobeyond/produced/{lobby_file_id}/261211_entrance/02"
         assert task["artifact_dir"] == expected_artifact_dir
         assert task["file_names"] == ["Lobby.3dm"]
         assert task["assigned_file_names"] == ["Lobby.3dm"]

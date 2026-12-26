@@ -2,13 +2,13 @@
 from contextlib import closing
 import importlib.util
 import json
+import math
 import os
 from pathlib import Path
 import sqlite3
 import subprocess
 import sys
 import tempfile
-import time
 
 import pytest
 
@@ -44,11 +44,25 @@ ctl.main(["--help"])
         assert "dispatch" in result.stdout and "verify" in result.stdout
 
 
+@pytest.mark.parametrize("current_exists", [False, True])
+def test_previous_storage_requires_review_before_dispatch(tmp_path, current_exists):
+    modeling = tmp_path / "modeling"
+    previous = modeling / ".almond"
+    previous.mkdir(parents=True)
+    current = modeling / ".rhinobeyond"
+    if current_exists:
+        current.mkdir()
+    with pytest.raises(OSError, match="Previous project storage"):
+        ctl._resolve_scene_db(tmp_path, {})
+    assert current.exists() == current_exists
+    assert not list(previous.iterdir())
+
+
 class Project:
     def __init__(self, root, capture):
         self.root, self.capture = root, capture
         self.model = root / "modeling/museum.3dm"
-        self.db = self.model.parent / ".almond/scene.sqlite3"
+        self.db = self.model.parent / ".rhinobeyond/scene.sqlite3"
         self.folder = self.db.parent / "produced/file/parent/p"
         self.state = root / ".orchestrate/state.json"
         self.results = root / "hermes/logs/process-results"
@@ -108,7 +122,7 @@ class Project:
         data = dict(id=proc, output=output, exit_code=exit_code)
         if b.get("result_source") == "project":
             data.update(run_id=b["run_id"], building="museum", runner_pid=111, worker_pid=222,
-                        started_at=b["dispatched_epoch"], finished_at=time.time())
+                        started_at=b["dispatched_epoch"], finished_at=b["dispatched_epoch"])
             self.result_path(proc).write_text(json.dumps(data), "utf-8")
         else:
             (self.results / f"{proc}.json").write_text(json.dumps(data), "utf-8")
@@ -793,8 +807,11 @@ def test_identity_mismatch_does_not_consume_result_or_review(project):
     receipt = dict(id=proc, run_id=active["run_id"], building="museum", worker_pid=22,
                    runner_pid=11, started_at=p.building()["dispatched_epoch"])
     path.with_name("started.json").write_text(json.dumps(receipt), "utf-8")
-    valid = dict(receipt, exit_code=0, finished_at=time.time(), output=f"준비\nPLAN_READY: {active['run_id']}")
-    for mismatch in [dict(worker_pid=100), dict(run_id="other"), dict(building="hall"), dict(started_at=0)]:
+    valid = dict(receipt, exit_code=0, finished_at=receipt["started_at"], output=f"준비\nPLAN_READY: {active['run_id']}")
+    for mismatch in [
+        dict(worker_pid=100), dict(run_id="other"), dict(building="hall"), dict(started_at=0),
+        dict(finished_at=math.nextafter(receipt["started_at"], -math.inf)),
+    ]:
         path.write_text(json.dumps(valid | mismatch), "utf-8")
         p.call(*active["verify_args"], code=2)
         assert p.building()["proc_id"] == proc

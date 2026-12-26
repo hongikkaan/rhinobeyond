@@ -84,21 +84,21 @@ function update() {
   updateCards();
 }
 
-window.almondDisplayReceive = message => {
+window.rhinoBeyondDisplayReceive = message => {
   if (!native || !message || typeof message.name !== 'string') return;
   viewport = {name: message.name.slice(0, 100), style: message.style, supported: message.supported === true};
   update();
 };
 
 // The app owns catalogue/filtering and viewer creation; no duplicate fetches.
-window.almondPreviewCards = records => {
+window.rhinoBeyondPreviewCards = records => {
   observer.disconnect();
   for (const stage of mounted.keys()) release(stage);
   visible = new Set();
   assets = new Map(records.filter(a => a.kind === 'model' && a.available && a.format === 'glb').map(a => [a.id, a]));
   for (const stage of grid.querySelectorAll('[data-asset-id]')) if (assets.has(stage.dataset.assetId)) observer.observe(stage);
 };
-window.almondPreviewModel = model => {
+window.rhinoBeyondPreviewModel = model => {
   applyPreviewStyle(model, current.style);
   model.addEventListener('load', () => applyPreviewStyle(model, current.style), {once: true});
   update();

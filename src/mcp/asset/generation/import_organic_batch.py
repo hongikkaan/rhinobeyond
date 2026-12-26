@@ -1,13 +1,13 @@
 """Import reviewed organic batch derivatives and exact, sanitized request evidence."""
 from datetime import datetime, timezone
+import argparse
 import hashlib
 import json
 from pathlib import Path
 import shutil
-import sys
 
 from build_generated_assets import normalise, load_material_colours, REPO
-from almond_mcp.asset.asset_passport import enrich_asset
+from rhinobeyond.asset.asset_passport import enrich_asset
 
 
 def write(path, value):
@@ -15,8 +15,16 @@ def write(path, value):
 
 
 def main():
-    batch_file=Path(sys.argv[1]);batch=json.loads(batch_file.read_text())
-    library=REPO/'asset'/'models'/'GeneratedAssetfiles';raw=library/'raw'/batch['batch_id']
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("batch", type=Path)
+    parser.add_argument("--library", type=Path, required=True)
+    args = parser.parse_args()
+    batch_file = args.batch
+    batch = json.loads(batch_file.read_text())
+    library = args.library
+    if library.resolve() == (REPO / "asset" / "models" / "GeneratedAssetfiles").resolve():
+        parser.error("Choose a separate library. The original pack is read only.")
+    raw = library/'raw'/batch['batch_id']
     evidence_dir=library/'batches'/batch['batch_id'];evidence_dir.mkdir(exist_ok=True)
     manifest=json.loads((library/'manifest.json').read_text())
     catalogue=json.loads((library/'catalogue.json').read_text())

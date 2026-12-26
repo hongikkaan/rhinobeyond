@@ -3,10 +3,10 @@ from datetime import datetime, timezone
 import json
 from pathlib import Path
 
-from almond_mcp import paths
-from almond_mcp.query_output import query_output, validate_field_groups
-from almond_mcp.tool_declarations import public_tool
-from almond_mcp.tool_response import error_payload
+from rhinobeyond import paths
+from rhinobeyond.query_output import query_output, validate_field_groups
+from rhinobeyond.tool_declarations import public_tool
+from rhinobeyond.tool_response import error_payload
 from . import design_codes
 from .output import GROUPS, project, validation_result
 from .store import validation_counts
@@ -18,12 +18,12 @@ def _render_validation_report(runs: list[dict]) -> str:
         "# Structural validation report",
         "",
         f"Generated {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')} "
-        f"by almond-mcp. {len(runs)} run(s), newest first.",
+        f"by rhinobeyond. {len(runs)} run(s), newest first.",
         "",
         "## How a run works",
         "",
         "`analysis_02-validate_structure tool` extracts the referenced Rhino geometry through the bridge.",
-        "With `engine='auto'`, line/frame models use **native** — Almond's frame FEA.",
+        "With `engine='auto'`, line/frame models use **native** — RhinoBeyond's frame FEA.",
         "Its confidence depends on the material and supported checks. Explicit shell requests",
         "or confirmed shell-only input rejections use the Karamba route. Explicit `engine='native'`",
         "requires native analysis; `engine='karamba'` selects the Karamba route directly.",

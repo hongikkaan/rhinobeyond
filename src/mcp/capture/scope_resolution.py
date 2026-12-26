@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import uuid
 
-from almond_mcp.scene.document import observe_objects, observe_scene_groups, send_component_request
+from rhinobeyond.scene.document import observe_objects, observe_scene_groups, send_component_request
 
 MAX_CAPTURED_OBJECTS = 4096
 MAX_GROUP_BATCH = 64

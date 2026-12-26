@@ -3,16 +3,16 @@ from dataclasses import dataclass
 import tempfile
 from typing import Callable
 
-from almond_mcp.tool_response import error_payload
+from rhinobeyond.tool_response import error_payload
 
 import hashlib
 import json
 from pathlib import Path
 import uuid
 
-from almond_mcp.model import modeling_setup
-from almond_mcp.model.library import MaterialLibrary
-from almond_mcp.asset.mutation import send_mutation, unresolved
+from rhinobeyond.model import modeling_setup
+from rhinobeyond.model.library import MaterialLibrary
+from rhinobeyond.asset.mutation import send_mutation, unresolved
 from . import exchange
 
 
@@ -49,7 +49,8 @@ class Exchange:
                       *material["base_color"], material["metallic"], material["roughness"], material["opacity"]]
             encoded = ", ".join(json.dumps(v, ensure_ascii=True) for v in values)
             encoded += ", " + modeling_setup.literal(resolved)
-            for alias in dict.fromkeys((exchange.material_name(material_id), material["name"], resolved["name"])):
+            for alias in dict.fromkeys((*(prefix + material_id for prefix in exchange.READ_PREFIXES),
+                                       material["name"], resolved["name"])):
                 lib_rows.append("{ " + json.dumps(alias, ensure_ascii=True) + ", new object[] { " + encoded + " } }")
         anchor = contract["spatial"].get("anchor", "bottom_center")
         # Library GLBs hold numeric millimetres, but Rhino's glTF import reads metres.
@@ -97,12 +98,12 @@ public class Script
             string id = (string)spec[0];
             if (!canonical.ContainsKey(id))
             {{
-                using var attributes = RhinoAlmondBridge.ModelingMaterials.CreateAttributes(
+                using var attributes = RhinoBeyondBridge.ModelingMaterials.CreateAttributes(
                     doc, (string)spec[10], attachMetadata: false, reuseLegacyMaterial: false);
                 canonical[id] = attributes.MaterialIndex;
             }}
         }}
-        int layerIndex = RhinoAlmondBridge.DocumentLayers.Ensure(doc, {json.dumps(layer, ensure_ascii=True)});
+        int layerIndex = RhinoBeyondBridge.DocumentLayers.Ensure(doc, {json.dumps(layer, ensure_ascii=True)});
 
         // 3. re-attach the metadata glTF dropped, keyed off the surviving name
         int stamped = 0;
@@ -157,7 +158,7 @@ public class Script
         }}
         double toMM = RhinoMath.UnitScale(doc.ModelUnitSystem, UnitSystem.Millimeters);
         RhinoApp.WriteLine(string.Format(
-            "ALMOND_IMPORT stamped={{0}} deduped={{1}} w={{2:F1}} d={{3:F1}} h={{4:F1}}",
+            "RHINOBEYOND_IMPORT stamped={{0}} deduped={{1}} w={{2:F1}} d={{3:F1}} h={{4:F1}}",
             stamped, deduped,
             (after.Max.X - after.Min.X) * toMM,
             (after.Max.Y - after.Min.Y) * toMM,
@@ -178,7 +179,7 @@ public class Script
     def material_groups(self, guids: list[str]) -> list[dict]:
         """Resolve actual ByObject/ByLayer materials, including readable library names."""
         reports = self.report_files()
-        report = reports.directory / f"almond_matgroups_{uuid.uuid4().hex}.txt"
+        report = reports.directory / f"rhinobeyond_matgroups_{uuid.uuid4().hex}.txt"
         names = ", ".join("{ " + json.dumps(m["name"], ensure_ascii=True) + ", " + json.dumps(mid) + " }"
                           for mid, m in self.material_library.materials.items())
         script = """
@@ -200,15 +201,23 @@ public class Script
             string mid = mat == null ? null : mat.GetUserString("material_id");
             string name = obj.GetRenderMaterial(true)?.Name ?? mat?.Name ?? "";
             if (string.IsNullOrEmpty(mid)) names.TryGetValue(name, out mid);
-            if (string.IsNullOrEmpty(mid) && name.StartsWith("ALMOND::"))
-                mid = name.Substring(8).Split(new[] { "::" }, StringSplitOptions.None)[0];
+            foreach (var prefix in new[] { %s })
+            {
+                if (!name.StartsWith(prefix, StringComparison.Ordinal)) continue;
+                var tagged = name.Substring(prefix.Length).Split(new[] { "::" }, StringSplitOptions.None)[0];
+                if (!string.IsNullOrEmpty(mid) && mid != tagged)
+                    throw new InvalidDataException("Conflicting material identifiers.");
+                mid = tagged;
+                break;
+            }
             if (!string.IsNullOrEmpty(mid)) rows.Add(mid + "|" + s);
         }
         File.WriteAllLines(%s, rows);
         return new { recorded = rows.Count };
     }
 }
-""" % (names, ", ".join(json.dumps(str(uuid.UUID(g))) for g in guids), json.dumps(str(report), ensure_ascii=True))
+""" % (names, ", ".join(json.dumps(str(uuid.UUID(g))) for g in guids),
+       ", ".join(map(json.dumps, exchange.READ_PREFIXES)), json.dumps(str(report), ensure_ascii=True))
         try:
             self.send(json.dumps({"type": "execute", "script": script}).encode("utf-8"), timeout=45.0)
             groups: dict[str, list[str]] = {}
@@ -243,8 +252,8 @@ public class Script
         # absolute paths are embedded in the native scripts and read here.
         token = uuid.uuid4().hex
         reports = self.report_files()
-        receipt = reports.directory / f"almond_imported_{token}.txt"
-        report_path = reports.directory / f"almond_import_report_{token}.json"
+        receipt = reports.directory / f"rhinobeyond_imported_{token}.txt"
+        report_path = reports.directory / f"rhinobeyond_import_report_{token}.json"
         managed = reports.managed
         import_script = """
 using System;

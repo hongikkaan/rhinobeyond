@@ -7,12 +7,12 @@ from uuid import UUID
 import pytest
 from fastmcp import FastMCP
 
-from almond_mcp.drawing import tools as drawing_tools
-from almond_mcp.inspect import tools as inspect_tools
-from almond_mcp.model import tools as model_tools
-from almond_mcp.research.library import ConstructionLibrary
-from almond_mcp.script import tools as script_tools
-from almond_mcp.script.output import STDOUT_COMPACT_THRESHOLD, STDOUT_PREVIEW_CHARS, execution_summary
+from rhinobeyond.drawing import tools as drawing_tools
+from rhinobeyond.inspect import tools as inspect_tools
+from rhinobeyond.model import tools as model_tools
+from rhinobeyond.research.library import ConstructionLibrary
+from rhinobeyond.script import tools as script_tools
+from rhinobeyond.script.output import STDOUT_COMPACT_THRESHOLD, STDOUT_PREVIEW_CHARS, execution_summary
 
 
 GUID_1 = str(UUID(int=1))
@@ -26,7 +26,7 @@ CONSTRUCTION_MANIFEST = Path(__file__).parents[2] / "profiles" / "construction_s
 
 def _metadata_server(tmp_path, monkeypatch, capabilities=None, native_result=None):
     model_path = str(tmp_path / "Atrium.3dm")
-    monkeypatch.setenv("ALMOND_MODEL_PATH", model_path)
+    monkeypatch.setenv("RHINOBEYOND_MODEL_PATH", model_path)
     calls = []
 
     def bridge(raw):
@@ -203,7 +203,7 @@ def test_inspect_03_layout_details_and_annotation_counts(call_tool, section):
 
 def test_drawing_09_manage_layout_crud_and_validation(tmp_path, monkeypatch, call_tool):
     model_path = str(tmp_path / "Plan.3dm")
-    monkeypatch.setenv("ALMOND_MODEL_PATH", model_path)
+    monkeypatch.setenv("RHINOBEYOND_MODEL_PATH", model_path)
     calls = []
 
     def bridge(raw):
@@ -278,7 +278,7 @@ def test_drawing_09_manage_layout_crud_and_validation(tmp_path, monkeypatch, cal
 
 def test_drawing_10_manage_detail_crud_and_clipping_clear(tmp_path, monkeypatch, call_tool):
     model_path = str(tmp_path / "Plan.3dm")
-    monkeypatch.setenv("ALMOND_MODEL_PATH", model_path)
+    monkeypatch.setenv("RHINOBEYOND_MODEL_PATH", model_path)
     dispatched = []
 
     def bridge(raw):
@@ -352,7 +352,7 @@ def test_drawing_10_manage_detail_crud_and_clipping_clear(tmp_path, monkeypatch,
 
 def test_drawing_09_and_10_normalize_bridge_runtime_error(tmp_path, monkeypatch, call_tool):
     model_path = str(tmp_path / "Plan.3dm")
-    monkeypatch.setenv("ALMOND_MODEL_PATH", model_path)
+    monkeypatch.setenv("RHINOBEYOND_MODEL_PATH", model_path)
 
     def bridge(raw):
         request = json.loads(raw)
@@ -398,7 +398,7 @@ def test_drawing_09_and_10_normalize_bridge_runtime_error(tmp_path, monkeypatch,
 
 
 def test_worksession_document_switch_rejected_before_rhinocode(tmp_path, monkeypatch, call_tool):
-    monkeypatch.setenv("ALMOND_PROJECT_ROOT", str(tmp_path))
+    monkeypatch.setenv("RHINOBEYOND_PROJECT_ROOT", str(tmp_path))
     (tmp_path / "switch.txt").write_text("_-Worksession _Current", encoding="utf-8")
     calls = []
 
@@ -423,7 +423,7 @@ def test_worksession_document_switch_rejected_before_rhinocode(tmp_path, monkeyp
 def test_script_02_script_path_and_validation(tmp_path, monkeypatch, call_tool):
     project_root = tmp_path / "project"
     project_root.mkdir()
-    monkeypatch.setenv("ALMOND_PROJECT_ROOT", str(project_root))
+    monkeypatch.setenv("RHINOBEYOND_PROJECT_ROOT", str(project_root))
 
     rel_script = project_root / "scripts" / "inspect_model.py"
     rel_script.parent.mkdir()
@@ -469,7 +469,7 @@ def test_script_02_script_path_and_validation(tmp_path, monkeypatch, call_tool):
 def test_script_02_script_path_cp949_and_bom_decoding(tmp_path, monkeypatch, call_tool):
     project_root = tmp_path / "project"
     project_root.mkdir()
-    monkeypatch.setenv("ALMOND_PROJECT_ROOT", str(project_root))
+    monkeypatch.setenv("RHINOBEYOND_PROJECT_ROOT", str(project_root))
 
     cp949_bytes = "# 오류 확인\nresult = {'label': '완료'}".encode("cp949")
     assert b"\xbf" in cp949_bytes
@@ -505,8 +505,8 @@ def test_script_02_script_path_cp949_and_bom_decoding(tmp_path, monkeypatch, cal
 
 
 def test_script_02_compact_output_and_stdout_threshold(tmp_path, monkeypatch, call_tool):
-    monkeypatch.setenv("ALMOND_PROJECT_ROOT", str(tmp_path))
-    monkeypatch.setenv("ALMOND_ARTIFACT_DIR", "artifacts")
+    monkeypatch.setenv("RHINOBEYOND_PROJECT_ROOT", str(tmp_path))
+    monkeypatch.setenv("RHINOBEYOND_ARTIFACT_DIR", "artifacts")
     long_stdout = "LINE-" * 1200  # 6000 chars > STDOUT_COMPACT_THRESHOLD (4096)
 
     def fake_execute(_source, _language, _timeout):

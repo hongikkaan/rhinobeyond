@@ -4,8 +4,8 @@ from uuid import UUID
 
 from fastmcp import FastMCP
 
-from almond_mcp.scene.tools import register
-from almond_mcp.retrieval_store import AlmondStore
+from rhinobeyond.scene.tools import register
+from rhinobeyond.retrieval_store import RhinoBeyondStore
 
 
 GROUP = str(UUID(int=1))
@@ -31,7 +31,7 @@ def holon_server(store, bridge):
 def test_register_and_align_group_without_a_scene(tmp_path):
     model = str(tmp_path / 'Atrium.3dm')
     database = tmp_path / 'project.sqlite3'
-    store = AlmondStore(database)
+    store = RhinoBeyondStore(database)
     archive = {}
 
     def bridge(request):
@@ -52,7 +52,7 @@ def test_register_and_align_group_without_a_scene(tmp_path):
 
     registered = store.upsert_component(model, rhino_group_id=GROUP, native_apply=bridge)
     holon_id = registered['component_id']
-    reopened = AlmondStore(database)
+    reopened = RhinoBeyondStore(database)
     assert [holon['component_id'] for holon in reopened.list_components(model)] == [holon_id]
     live = reopened.get_component(holon_id, live=True, native_inspect=bridge)
     assert (live['name'], live['rhino_group_id'], live['object_ids'], live['scene_ids']) == (
@@ -64,9 +64,9 @@ def test_register_and_align_group_without_a_scene(tmp_path):
 
 def test_meaning_can_be_edited_and_cleared(tmp_path, monkeypatch, call_tool):
     model = str(tmp_path / 'Atrium.3dm')
-    monkeypatch.setenv('ALMOND_MODEL_PATH', model)
+    monkeypatch.setenv('RHINOBEYOND_MODEL_PATH', model)
     database = tmp_path / 'project.sqlite3'
-    store = AlmondStore(database)
+    store = RhinoBeyondStore(database)
     archive = {}
 
     def bridge(request):
@@ -93,7 +93,7 @@ def test_meaning_can_be_edited_and_cleared(tmp_path, monkeypatch, call_tool):
     edit(server, meaning='Shades the entry')
     edit(server, meaning='Shelters the queue')
     edit(server)
-    reopened = AlmondStore(database)
+    reopened = RhinoBeyondStore(database)
     assert reopened.sync_component(model, handle, native_inspect=bridge)['meaning'] == 'Shelters the queue'
     assert reopened.get_component(handle)['rhino_group_id'] == GROUP
     reopened_server = holon_server(reopened, bridge)
@@ -104,8 +104,8 @@ def test_meaning_can_be_edited_and_cleared(tmp_path, monkeypatch, call_tool):
 
 def test_edit_only_one_scene_link_and_keep_last_unlinked_holon(tmp_path, monkeypatch, call_tool):
     model = str(tmp_path / 'Atrium.3dm')
-    monkeypatch.setenv('ALMOND_MODEL_PATH', model)
-    store = AlmondStore(tmp_path / 'project.sqlite3')
+    monkeypatch.setenv('RHINOBEYOND_MODEL_PATH', model)
+    store = RhinoBeyondStore(tmp_path / 'project.sqlite3')
     first, second, third = (store.create_scene(name)['scene_id'] for name in ('Canopy', 'Hall', 'Garden'))
     archive = {}
     writes = []
@@ -162,7 +162,7 @@ def test_edit_only_one_scene_link_and_keep_last_unlinked_holon(tmp_path, monkeyp
     assert uncertain['mutation_applied'] is None and uncertain['requires_reconciliation'] is True
     assert {key: uncertain['next_step_guide'][key] for key in recovery} == recovery
     assert writes.count((first, 'remove')) == 1
-    reopened = AlmondStore(tmp_path / 'project.sqlite3')
+    reopened = RhinoBeyondStore(tmp_path / 'project.sqlite3')
     assert reopened.get_component(holon_id)['scene_ids'] == sorted([first, third])
     assert reopened.get_scene(first)['revision'] == 1
     lose_reply = False
@@ -203,8 +203,8 @@ def test_edit_only_one_scene_link_and_keep_last_unlinked_holon(tmp_path, monkeyp
 
 def test_stale_ancestor_blocks_child_scene_write(tmp_path, monkeypatch, call_tool):
     model = str(tmp_path / 'Atrium.3dm')
-    monkeypatch.setenv('ALMOND_MODEL_PATH', model)
-    store = AlmondStore(tmp_path / 'project.sqlite3')
+    monkeypatch.setenv('RHINOBEYOND_MODEL_PATH', model)
+    store = RhinoBeyondStore(tmp_path / 'project.sqlite3')
     scene = store.create_scene('Gallery')['scene_id']
     parent_id, child_id = 'component_gallery', 'component_stair'
 

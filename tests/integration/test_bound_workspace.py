@@ -82,7 +82,7 @@ async def save_capture(client, model, directory, plan_id, root):
     saved = result.structured_content["image_file"]
     assert saved["status"] == "saved" and saved["lifetime"] == "plan"
     path = saved["path"]
-    assert Path(path).as_posix() == f".almond/produced/{directory}/captures/entrance_plan_check.png"
+    assert Path(path).as_posix() == f".rhinobeyond/produced/{directory}/captures/entrance_plan_check.png"
     image, = result.content
     assert image.type == "image"
     assert (root / path).read_bytes() == base64.b64decode(image.data)
@@ -142,9 +142,9 @@ async def assert_project_page(client, models, working, folder):
     assert "runtime_serial_number" not in first["document"]
     assert second["document"]["runtime_serial_number"] == 1
     plan = {"name": models[0], "goal": PLAN_GOAL, "feedback": "", **PLAN_HANDOFF}
-    directory = f".almond/produced/{folder}"
+    directory = f".rhinobeyond/produced/{folder}"
     expected = {
-        "database": ".almond/scene.sqlite3",
+        "database": ".rhinobeyond/scene.sqlite3",
         "version_no": working["version_no"],
         "read_only": False,
         "plan": plan,
@@ -212,13 +212,13 @@ def test_bound_workspace_isolation(tmp_path):
             clients = []
             for model, slot, prefix in zip(models, ("A", "B"), ("a", "b"), strict=True):
                 params = stdio_parameters("terminal", tmp_path, model_name=model)
-                params.env.update(ALMOND_TEST_SLOT=slot, ALMOND_TEST_TOKEN=prefix * 32)
+                params.env.update(RHINOBEYOND_TEST_SLOT=slot, RHINOBEYOND_TEST_TOKEN=prefix * 32)
                 client, _ = await stack.enter_async_context(open_stdio(params))
                 clients.append(client)
 
             entrance, courtyard = clients
             assert await current_work(entrance, include_ids=True) == {
-                "database": ".almond/scene.sqlite3", "plan": None,
+                "database": ".rhinobeyond/scene.sqlite3", "plan": None,
                 "produced_location": {"plan_artifact_dir": None, "artifact_dir": None},
             }
             entrance_plan, v1 = await start_plan(entrance, models[0], folders[0])
@@ -232,12 +232,12 @@ def test_bound_workspace_isolation(tmp_path):
             await assert_document_catalogs(entrance)
             await assert_project_page(entrance, models, v1, folders[0])
             await assert_worksession(courtyard, tmp_path, models[1], models)
-            await assert_scripts(entrance, tmp_path / models[0], f".almond/produced/{folders[0]}/01")
+            await assert_scripts(entrance, tmp_path / models[0], f".rhinobeyond/produced/{folders[0]}/01")
             invalid = await entrance.call_tool("analysis_04-export_structural_report", {
                 "path": "rejected/report.md", "unknown_field": True,
             })
             assert invalid.is_error
-            assert not (tmp_path / ".almond" / "produced" / folders[0] / "01" / "rejected").exists()
+            assert not (tmp_path / ".rhinobeyond" / "produced" / folders[0] / "01" / "rejected").exists()
             first = await save_capture(entrance, models[0], f"{folders[0]}/01", entrance_plan, tmp_path)
             second = await save_capture(courtyard, models[1], f"{folders[1]}/01", courtyard_plan, tmp_path)
             assert await plan_refs(courtyard, entrance_plan) == [f"file: {first}", "named view: Entrance"]
@@ -460,7 +460,7 @@ def test_script_output_and_version_fencing(tmp_path, route, case):
             if case == "peer_new_version":
                 peer = stdio_parameters("terminal", tmp_path / "peer")
                 assert peer.env is not None
-                peer.env.update(ALMOND_TEST_ROOT=str(root), ALMOND_TEST_TOKEN="b" * 32, ALMOND_TEST_SLOT="B")
+                peer.env.update(RHINOBEYOND_TEST_ROOT=str(root), RHINOBEYOND_TEST_TOKEN="b" * 32, RHINOBEYOND_TEST_SLOT="B")
                 async with open_stdio(peer) as (other, _):
                     v2 = await call(other, "plan_03-set_working", plan_id=plan_id, mode="next_version",
                                     feedback="Peer iteration")
@@ -479,7 +479,7 @@ def test_script_output_and_version_fencing(tmp_path, route, case):
                     return
 
         if case == "reconnect":
-            restart = params.model_copy(update={"env": dict(params.env or {}, ALMOND_TEST_TOKEN="b" * 32)})
+            restart = params.model_copy(update={"env": dict(params.env or {}, RHINOBEYOND_TEST_TOKEN="b" * 32)})
             async with open_stdio(restart) as (client, _):
                 resumed = await call(client, "plan_03-set_working", plan_id=plan_id, mode="start")
                 assert resumed["version_no"] == 1
@@ -547,7 +547,7 @@ def test_set_working_cleanup_after_lost_reply(tmp_path, route, fault):
             text = reply_text(result)
             await assert_unconfirmed_retry(client, tool, args)
 
-            db = root / ".almond" / "scene.sqlite3"
+            db = root / ".rhinobeyond" / "scene.sqlite3"
             with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as conn:
                 versions = [r[0] for r in conn.execute(
                     "SELECT version_no FROM plan_versions WHERE plan_id=? ORDER BY version_no", (plan_id,))]

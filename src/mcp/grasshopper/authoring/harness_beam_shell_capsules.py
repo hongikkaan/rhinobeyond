@@ -68,16 +68,16 @@ mass_out = output_inst(assemble[2], 'Mass')
 lineelem_pts = output_inst(lineelem[2], 'Points')
 assert disp_out and mass_out and lineelem_pts, (disp_out, mass_out, lineelem_pts)
 add_params(root, [
-    (PARAM_CURVE, 'Curve', G_LINES, 'ALMOND_IN_LINES',
-     'Almond harness: beam axis curves in metres.', None),
-    (PARAM_NUMBER, 'Number', G_LOAD, 'ALMOND_IN_LOAD_KN',
-     'Almond harness: vertical point load in kN at every node (Unit-Z factor).', None),
-    (PARAM_POINT, 'Point', G_SUP, 'ALMOND_IN_SUPPORTS',
-     'Almond harness: support positions in metres; validator supplies lowest-Z nodes when empty.', None),
-    (PARAM_NUMBER, 'Number', G_DISP, 'ALMOND_OUT_DISP_MM',
-     'Almond harness: max displacement from Analyse (cm).', disp_out),
-    (PARAM_NUMBER, 'Number', G_MASS, 'ALMOND_OUT_MASS_KG',
-     'Almond harness: structural mass [kg].', mass_out),
+    (PARAM_CURVE, 'Curve', G_LINES, 'RHINOBEYOND_IN_LINES',
+     'RhinoBeyond harness: beam axis curves in metres.', None),
+    (PARAM_NUMBER, 'Number', G_LOAD, 'RHINOBEYOND_IN_LOAD_KN',
+     'RhinoBeyond harness: vertical point load in kN at every node (Unit-Z factor).', None),
+    (PARAM_POINT, 'Point', G_SUP, 'RHINOBEYOND_IN_SUPPORTS',
+     'RhinoBeyond harness: support positions in metres; validator supplies lowest-Z nodes when empty.', None),
+    (PARAM_NUMBER, 'Number', G_DISP, 'RHINOBEYOND_OUT_DISP_MM',
+     'RhinoBeyond harness: max displacement from Analyse (cm).', disp_out),
+    (PARAM_NUMBER, 'Number', G_MASS, 'RHINOBEYOND_OUT_MASS_KG',
+     'RhinoBeyond harness: structural mass [kg].', mass_out),
 ])
 n1 = rewire_input(lineelem[2], 'Line', G_LINES)
 n2 = rewire_input(unitz[2], 'Factor', G_LOAD)
@@ -102,16 +102,16 @@ disp_out = output_inst(analyse[2], 'Maximum Displacement')
 mass_out = output_inst(assemble[2], 'Mass')
 assert disp_out and mass_out, (disp_out, mass_out)
 add_params(root, [
-    (PARAM_MESH, 'Mesh', G_MESH, 'ALMOND_IN_MESH',
-     'Almond harness: shell mesh in metres (breps are meshed by the runner).', None),
-    (PARAM_NUMBER, 'Number', G_LOAD, 'ALMOND_IN_LOAD_KNM2',
-     'Almond harness: area load factor, drives the Unit-Z load vector.', None),
-    (PARAM_POINT, 'Point', G_SUP, 'ALMOND_IN_SUPPORTS',
-     'Almond harness: support positions in metres; validator supplies lowest-Z nodes when empty.', None),
-    (PARAM_NUMBER, 'Number', G_DISP, 'ALMOND_OUT_DISP_MM',
-     'Almond harness: max displacement from Analyse (cm).', disp_out),
-    (PARAM_NUMBER, 'Number', G_MASS, 'ALMOND_OUT_MASS_KG',
-     'Almond harness: structural mass [kg].', mass_out),
+    (PARAM_MESH, 'Mesh', G_MESH, 'RHINOBEYOND_IN_MESH',
+     'RhinoBeyond harness: shell mesh in metres (breps are meshed by the runner).', None),
+    (PARAM_NUMBER, 'Number', G_LOAD, 'RHINOBEYOND_IN_LOAD_KNM2',
+     'RhinoBeyond harness: area load factor, drives the Unit-Z load vector.', None),
+    (PARAM_POINT, 'Point', G_SUP, 'RHINOBEYOND_IN_SUPPORTS',
+     'RhinoBeyond harness: support positions in metres; validator supplies lowest-Z nodes when empty.', None),
+    (PARAM_NUMBER, 'Number', G_DISP, 'RHINOBEYOND_OUT_DISP_MM',
+     'RhinoBeyond harness: max displacement from Analyse (cm).', disp_out),
+    (PARAM_NUMBER, 'Number', G_MASS, 'RHINOBEYOND_OUT_MASS_KG',
+     'RhinoBeyond harness: structural mass [kg].', mass_out),
 ])
 n1 = rewire_input(surfelem[2], 'Mesh', G_MESH)
 n2 = 0

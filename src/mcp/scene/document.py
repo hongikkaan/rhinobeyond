@@ -5,7 +5,7 @@ import ntpath
 import os
 from hashlib import sha256
 
-from almond_mcp.scene.holons import CHANGE_MEMBERSHIP, ComponentsStore
+from rhinobeyond.scene.holons import CHANGE_MEMBERSHIP, ComponentsStore
 
 MAX_REGISTRY_BYTES = 2 * 1024 * 1024
 _GROUP_BATCH_LIMIT = 64

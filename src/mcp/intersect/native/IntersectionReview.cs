@@ -11,7 +11,7 @@ using Rhino.Display;
 using Rhino.DocObjects;
 using Rhino.Geometry;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     /// <summary>Context and native-Isolate captures of one live pair.</summary>
     public static class IntersectionReview

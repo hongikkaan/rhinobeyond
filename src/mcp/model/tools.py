@@ -4,12 +4,12 @@ import uuid
 
 from pydantic import StrictBool
 
-from almond_mcp.managed_paths import bound_model_path
-from almond_mcp.model import face_edit, modeling_policy, modeling_setup
-from almond_mcp.query_output import query_output, select_fields, select_records, validate_field_groups
-from almond_mcp.standalone import needs_document
-from almond_mcp.tool_declarations import public_tool
-from almond_mcp.tool_response import error_payload, script_result
+from rhinobeyond.managed_paths import bound_model_path
+from rhinobeyond.model import face_edit, modeling_policy, modeling_setup
+from rhinobeyond.query_output import query_output, select_fields, select_records, validate_field_groups
+from rhinobeyond.standalone import needs_document
+from rhinobeyond.tool_declarations import public_tool
+from rhinobeyond.tool_response import error_payload, script_result
 
 
 GROUPS = {

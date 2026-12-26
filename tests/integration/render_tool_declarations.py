@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 from mcp.client.session import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
 
-from almond_mcp import paths
+from rhinobeyond import paths
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -53,9 +53,9 @@ def render_catalogs(beyond, terminal):
 def isolated_environment(directory, checkout=ROOT):
     env = dict(os.environ)
     for variable in env.copy():
-        if variable.startswith(("ALMOND_", "ALMONDRHINO_", "RHINO_MCP_")):
+        if variable.startswith(("RHINOBEYOND_", "RHINO_MCP_", "ALMOND_", "ALMONDRHINO_")):
             del env[variable]
-    env.update(ALMOND_TEST_ROOT=str(directory), RHINO_MCP_STATE_DB=str(directory / "direct.sqlite3"),
+    env.update(RHINOBEYOND_TEST_ROOT=str(directory), RHINO_MCP_STATE_DB=str(directory / "direct.sqlite3"),
                PYTHONPATH=os.pathsep.join(str(checkout / path) for path in ("src/mcp", "src/runtime", "src/runtime/beyond")),
                FASTMCP_CHECK_FOR_UPDATES="off")
     for variable in paths.LIBRARY_DIRS:
@@ -69,7 +69,7 @@ def stdio_parameters(route, directory, checkout=ROOT, *, model_name="disposable.
     env = isolated_environment(directory, checkout)
     if route == "beyond":
         entry = ["-c", "import os; from pathlib import Path; from codex_host import main; "
-                       "main(Path(os.environ['ALMOND_TEST_ROOT']))"]
+                       "main(Path(os.environ['RHINOBEYOND_TEST_ROOT']))"]
     elif route == "beyond_asset_fixture":
         entry = [str(ROOT / "tests/integration/beyond_asset_stdio_fixture.py")]
     elif route == "terminal":
@@ -79,7 +79,7 @@ def stdio_parameters(route, directory, checkout=ROOT, *, model_name="disposable.
         model.touch(exist_ok=False)
         entry = [str(ROOT / "tests/integration/bound_server_fixture.py"), model.name]
     elif route == "standalone":
-        entry = ["-m", "almond_mcp"]
+        entry = ["-m", "rhinobeyond"]
     else:
         raise ValueError(f"Unsupported stdio route: {route}")
     return StdioServerParameters(command=sys.executable, args=["-B", "-X", "utf8", "-u", *entry],

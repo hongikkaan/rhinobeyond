@@ -4,7 +4,7 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using Rhino;
 using Rhino.Geometry;
-using RhinoAlmondBridge;
+using RhinoBeyondBridge;
 
 var root = Directory.CreateDirectory(Path.GetFullPath(args.Single())).FullName;
 var manifestPath = Path.Combine(root, "stairs.capsule.json");
@@ -33,6 +33,14 @@ Require(completed.Value<string>("status") == "ok" &&
     completed["baked_guids"].Values<string>().SequenceEqual(successDoc.Objects.Select(id => id.ToString())),
     "The capsule request did not report the objects baked in its bound document.");
 
+var ambiguousSeed = MakeDefinition();
+ambiguousSeed.Objects.Add(new Output("RHINOBEYOND_IN_SEED"));
+ambiguousSeed.Objects.Add(new Output("ALMOND_IN_SEED"));
+GH_DocumentIO.Next = ambiguousSeed;
+var rejectedSeed = runner.Run(manifestPath, new JObject(), 60, 17);
+Require(rejectedSeed.Error?.Contains("Conflicting seed ports") == true && successDoc.Objects.Count == 2,
+    "Ambiguous seed ports must not trigger a bake.");
+
 // The handrail fails to bake after the stringer has been added. The user's model already has a curve.
 var (original, existing, rolledBack) = RunFailedBake(Recovery.Available);
 Require(rolledBack.Status == "error" && rolledBack.MutationState == "rolled_back" &&
@@ -49,10 +57,10 @@ Require(original.Undos == 1 && original.RedoClears == 1 && repair.Undos == 1 && 
     "Only a successful nonempty recovery may clear Redo.");
 var empty = new RhinoDoc { UndoSucceeds = true };
 empty.Objects.Add(Guid.NewGuid());
-var failure = AlmondEngine.NativeUndoRecord.Run(empty, "empty", () => throw new InvalidOperationException());
+var failure = RhinoBeyond.Engine.NativeUndoRecord.Run(empty, "empty", () => throw new InvalidOperationException());
 Require(!failure.Success && empty.Undos == 0 && empty.RedoClears == 0 && empty.Objects.Count == 1,
     "An empty failure consumed prior history.");
-var changedOwner = AlmondEngine.NativeUndoRecord.Run(empty, "ours", () =>
+var changedOwner = RhinoBeyond.Engine.NativeUndoRecord.Run(empty, "ours", () =>
 {
     empty.EndUndoRecord(empty.CurrentUndoRecordSerialNumber);
     empty.BeginUndoRecord("someone else");

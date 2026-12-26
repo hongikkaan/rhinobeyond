@@ -4,8 +4,8 @@ import math
 
 from shapely.errors import GEOSException
 
-from almond_mcp.tool_response import DocumentConnectionRequired, document_required, error_payload
-from almond_mcp.tool_declarations import public_tool
+from rhinobeyond.tool_response import DocumentConnectionRequired, document_required, error_payload
+from rhinobeyond.tool_declarations import public_tool
 
 from .admission import invalid_exits
 from .footprint import MM_PER_M, XY_TOLERANCE_MM, Z_TOLERANCE_MM, floor_footprint

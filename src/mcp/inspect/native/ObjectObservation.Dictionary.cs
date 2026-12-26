@@ -1,7 +1,7 @@
 using System;
 using Rhino.Collections;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     public static partial class ObjectObservation
     {

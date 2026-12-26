@@ -48,7 +48,7 @@
       "color": [120, 120, 120],
       "plot_color": [90, 90, 90],
       "plot_weight_mm": 0.13,
-      "linetype": "ALMOND Hidden"
+      "linetype": "RHINOBEYOND Hidden"
     },
     {
       "path": "Drawing::AxoOVERHEAD",
@@ -56,7 +56,7 @@
       "color": [130, 130, 130],
       "plot_color": [100, 100, 100],
       "plot_weight_mm": 0.13,
-      "linetype": "ALMOND DashDot"
+      "linetype": "RHINOBEYOND DashDot"
     },
     {
       "path": "Drawing::AxoENTOURAGE",

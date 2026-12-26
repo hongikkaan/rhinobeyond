@@ -1,13 +1,13 @@
 using System.Drawing;
 using Rhino;
 using Rhino.DocObjects;
-using RhinoAlmondBridge;
+using RhinoBeyondBridge;
 
 internal static class Program
 {
     private static int Main(string[] args)
     {
-        string work = args.Length > 0 ? args[0] : Path.Combine(Path.GetTempPath(), "almond-drawing-style-test");
+        string work = args.Length > 0 ? args[0] : Path.Combine(Path.GetTempPath(), "rhinobeyond-drawing-style-test");
         Directory.CreateDirectory(work);
         string manifestPath = Path.Combine(work, "linetypes.json");
         File.WriteAllText(manifestPath, """

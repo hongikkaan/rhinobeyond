@@ -5,8 +5,8 @@ from inspect import signature
 import json
 from typing import Any
 from uuid import UUID
-from almond_mcp.managed_paths import VERBATIM_FIELDS, relative_output
-from almond_mcp.tool_response import error_payload, transform_response
+from rhinobeyond.managed_paths import VERBATIM_FIELDS, relative_output
+from rhinobeyond.tool_response import error_payload, transform_response
 
 
 class InvalidFieldGroups(ValueError):

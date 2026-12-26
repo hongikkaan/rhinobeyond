@@ -6,13 +6,15 @@ discovers arbitrary project folders, starts a worker, or sends a Rhino command.
 from pathlib import Path
 import re
 
+from retained_records import recovery_locations, retained_schema
+
 
 _TOKEN = re.compile(r"[0-9a-f]{32}\Z")
 
 
-def _locations(binding):
+def retained_locations(binding):
     from project import connection_paths, STORAGE_PROTOCOL
-    if (not isinstance(binding, dict) or binding.get('schema') != 'almond-project'
+    if (not isinstance(binding, dict) or not retained_schema(binding, 'project')
             or binding.get('storage_protocol') != STORAGE_PROTOCOL
             or type(binding.get('pid')) is not int or binding['pid'] <= 0
             or not str(binding.get('process_start_ticks', '')).isascii()
@@ -24,10 +26,7 @@ def _locations(binding):
             or not 0 < int(binding['document_serial']) <= 0xFFFFFFFF):
         raise ValueError('Retained execution binding has an invalid native identity.')
     locations = connection_paths(binding['model_path'], binding['label'], binding['token'], recovery=True)
-    for field in ('storage', 'temp', 'session_dir', 'ready_path', 'call_root'):
-        if Path(str(binding.get(field, ''))).resolve() != Path(locations[field]):
-            raise ValueError('Retained execution binding has an invalid ' + field + '.')
-    return locations
+    return recovery_locations(binding, locations)
 
 
 def read_bound_execution(binding, arguments, *, operation_id=None):
@@ -36,20 +35,21 @@ def read_bound_execution(binding, arguments, *, operation_id=None):
     include_diagnostics = arguments.pop('include_diagnostics', False)
     if type(include_diagnostics) is not bool:
         raise ValueError('include_diagnostics must be a boolean.')
-    locations = _locations(binding)
+    locations = retained_locations(binding)
     from project import read_json, STORAGE_PROTOCOL
-    from almond_mcp.script.output import execution_output
+    from rhinobeyond.script.output import execution_output
     from rhinocode import RhinocodeExecution
     from process_identity import process_identity_alive
     current = read_json(locations['ready_path'])
-    if (current.get('schema') != 'almond-project' or current.get('storage_protocol') != STORAGE_PROTOCOL
+    if (not retained_schema(current, 'project') or current.get('storage_protocol') != STORAGE_PROTOCOL
             or current.get('token') != binding['token'] or current.get('label') != binding['label']
             or current.get('pid') != binding['pid']
             or str(current.get('process_start_ticks')) != str(binding['process_start_ticks'])
             or str(current.get('document_serial')) != str(binding['document_serial'])
             or Path(str(current.get('model_path', ''))).resolve() != Path(binding['model_path']).resolve()):
         raise ValueError('Retained execution target changed; no result can be attributed to this binding.')
-    _locations(current)
+    if retained_locations(current) != locations:
+        raise ValueError("Retained execution storage changed.")
     result = RhinocodeExecution(binding, locations).get_execution(**arguments)
     if operation_id is not None and result.get('operation_id') != operation_id:
         raise ValueError('Retained execution does not match the current operation.')
@@ -64,12 +64,14 @@ class ExecutionRecoveryStore:
         self.directory = Path(data).absolute() / 'execution-locators'
 
     def remember(self, binding, *, connection_id):
-        _locations(binding)
+        if binding.get("schema") != "rhinobeyond-project":
+            raise ValueError("Only a current session may publish a new execution locator.")
+        retained_locations(binding)
         from project import write_json
         from storage_cleanup import plain_descendant
         path = plain_descendant(self.directory / (binding['token'] + '.json'), self.directory.parent)
         self.directory.mkdir(parents=True, exist_ok=True)
-        record = dict(schema='almond-execution-locator', version=1, binding=dict(binding),
+        record = dict(schema='rhinobeyond-execution-locator', version=1, binding=dict(binding),
                       connection_id=connection_id)
         write_json(path, record)
 
@@ -86,11 +88,11 @@ class ExecutionRecoveryStore:
             try:
                 plain_descendant(path, self.directory.parent)
                 record = read_json(path)
-                if (record.get('schema') != 'almond-execution-locator' or type(record.get('version')) is not int
+                if (not retained_schema(record, 'execution-locator') or type(record.get('version')) is not int
                         or record['version'] != 1 or record.get('connection_id') != connection_id):
                     continue
                 binding = record.get('binding')
-                locations = _locations(binding)
+                locations = retained_locations(binding)
                 if binding['token'] != path.stem:
                     continue
             except (OSError, ValueError, KeyError, TypeError):

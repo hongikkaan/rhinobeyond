@@ -4,7 +4,7 @@ import re
 import sys
 from pathlib import Path
 
-from almond_mcp.drawing.standard import STANDARD_D, STANDARD_D_ID, STANDARD_D_LAYERS
+from rhinobeyond.drawing.standard import STANDARD_D, STANDARD_D_ID, STANDARD_D_LAYERS
 
 
 _RESERVED_D_PATHS = {path.casefold() for path in STANDARD_D_LAYERS} | {"d", "d::plansection"}

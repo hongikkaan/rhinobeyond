@@ -13,8 +13,8 @@ import numpy as np
 import shapely
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl
 
-from almond_mcp.asset.files import bytes_sha256 as sha, file_sha256 as file_sha
-from almond_mcp.asset.asset_passport import read_glb_chunks
+from rhinobeyond.asset.files import bytes_sha256 as sha, file_sha256 as file_sha
+from rhinobeyond.asset.asset_passport import read_glb_chunks
 
 ENGINE_VERSION = 2
 MAX_TRIANGLES = 250_000
@@ -240,10 +240,10 @@ def write_dxf(path: Path, view: dict, asset_id: str):
     import ezdxf
     doc = ezdxf.new("R2010")
     doc.units = 4  # INSUNITS millimetres; DXF geometry always full size.
-    doc.layers.new("ALMOND-DRAW-PROFILE", dxfattribs={"color": 7, "lineweight": 25})
+    doc.layers.new("RHINOBEYOND-DRAW-PROFILE", dxfattribs={"color": 7, "lineweight": 25})
     for ring in view["rings"]:
         doc.modelspace().add_lwpolyline(ring["points"][:-1], close=True,
-                                      dxfattribs={"layer": "ALMOND-DRAW-PROFILE"})
+                                      dxfattribs={"layer": "RHINOBEYOND-DRAW-PROFILE"})
     doc.header["$PROJECTNAME"] = asset_id
     doc.saveas(path)
 
@@ -254,7 +254,7 @@ def sheet_svg(views, scale, metadata, title):
              '<rect width="420" height="297" fill="white"/>',
              f'<metadata>{html.escape(json.dumps(metadata))}</metadata>',
              '<g font-family="Arial, sans-serif" fill="#20252b">',
-             f'<text x="15" y="21" font-size="6">ALMOND / {html.escape(title[:65])}</text>',
+             f'<text x="15" y="21" font-size="6">RHINOBEYOND / {html.escape(title[:65])}</text>',
              f'<text x="15" y="30" font-size="3.5">Mesh silhouettes / 1:{scale} / measured geometry / mm</text>']
     for i, view in enumerate(views):
         x0, y0, x1, y1 = view["bounds_mm"]

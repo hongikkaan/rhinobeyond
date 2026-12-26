@@ -8,10 +8,10 @@ from typing import Callable, Mapping, TYPE_CHECKING
 
 from fastmcp import FastMCP
 
-from almond_mcp.feature_context import FeatureContext
+from rhinobeyond.feature_context import FeatureContext
 
 if TYPE_CHECKING:
-    from almond_mcp.asset.exchange_runtime import ExchangeReports
+    from rhinobeyond.asset.exchange_runtime import ExchangeReports
 
 
 @dataclass(frozen=True)
@@ -29,16 +29,16 @@ def create_server(
     exchange_reports: Callable[[], ExchangeReports] | None = None,
     response_mode: str = "structured_only",
 ) -> ServerApplication:
-    from almond_mcp.asset.category_menu import AssetCategoryMenu
-    from almond_mcp.asset.library_index import AssetLibraryIndexer
-    from almond_mcp.drawing.library import DrawingRecipeIndexer
-    from almond_mcp.asset.exchange_runtime import local_exchange_reports
-    from almond_mcp.grasshopper.library import LibraryIndexer, _sync_capsule_library
-    from almond_mcp.research.library import ConstructionLibrary, HistoryLibrary
-    from almond_mcp.model.library import MaterialLibrary
-    from almond_mcp.retrieval_store import AlmondStore
-    from almond_mcp.registration import FEATURE_MODULES
-    from almond_mcp.tool_declarations import PublicToolBoundary
+    from rhinobeyond.asset.category_menu import AssetCategoryMenu
+    from rhinobeyond.asset.library_index import AssetLibraryIndexer
+    from rhinobeyond.drawing.library import DrawingRecipeIndexer
+    from rhinobeyond.asset.exchange_runtime import local_exchange_reports
+    from rhinobeyond.grasshopper.library import LibraryIndexer, _sync_capsule_library
+    from rhinobeyond.research.library import ConstructionLibrary, HistoryLibrary
+    from rhinobeyond.model.library import MaterialLibrary
+    from rhinobeyond.retrieval_store import RhinoBeyondStore
+    from rhinobeyond.registration import FEATURE_MODULES
+    from rhinobeyond.tool_declarations import PublicToolBoundary
 
     drawing = library_dirs["RHINO_MCP_DRAWING_ASSET_DIR"]
     diagram = library_dirs["RHINO_MCP_DIAGRAM_ASSET_DIR"]
@@ -58,7 +58,7 @@ def create_server(
     history = HistoryLibrary(library_dirs["RHINO_MCP_HISTORY_DIR"])
     features = FeatureContext(
         _send_and_receive=send,
-        retrieval_store=AlmondStore(state_db),
+        retrieval_store=RhinoBeyondStore(state_db),
         LIBRARY_DIR=grasshopper,
         DRAWING_LIBRARY_DIR=drawing,
         GENERATED_LIBRARY_DIR=generated,
@@ -84,14 +84,14 @@ def create_server(
     })
     _sync_capsule_library(features.retrieval_store, capsules)
 
-    mcp = FastMCP("Almond")
-    mcp._mcp_server.description = "Almond는 Rhino 문서의 건축 설계·모델링·도면 작업과 분석·검증 도구를 제공합니다."
+    mcp = FastMCP("RhinoBeyond")
+    mcp._mcp_server.description = "RhinoBeyond는 Rhino 문서의 건축 설계·모델링·도면 작업과 분석·검증 도구를 제공합니다."
     boundary = PublicToolBoundary(response_mode=response_mode)
     mcp.add_middleware(boundary)
     for module in FEATURE_MODULES:
         import_module(module).register(mcp, features)
     if send is None:
-        from almond_mcp.standalone import StandaloneTools
+        from rhinobeyond.standalone import StandaloneTools
         mcp.add_middleware(StandaloneTools(boundary.standalone_rules))
     mcp.add_middleware(AssetCategoryMenu(library_dirs))
     return ServerApplication(mcp, features)

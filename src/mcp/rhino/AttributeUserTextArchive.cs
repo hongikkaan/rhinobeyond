@@ -9,7 +9,7 @@ using Rhino.DocObjects;
 using Rhino.FileIO;
 using Rhino.Runtime;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     // Rhino 8 ON_UserStringList archive, via public CommonObject.ToJSON/FromBase64String.
     // Format: https://github.com/mcneel/opennurbs/blob/8.x/opennurbs_userdata.cpp

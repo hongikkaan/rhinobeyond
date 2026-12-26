@@ -5,7 +5,7 @@ from uuid import UUID
 
 from fastmcp.tools import ToolResult
 
-from almond_mcp.managed_paths import bound_model_path
+from rhinobeyond.managed_paths import bound_model_path
 
 
 def _reply(body, detail=""):

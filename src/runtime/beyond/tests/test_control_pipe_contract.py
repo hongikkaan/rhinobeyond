@@ -10,8 +10,8 @@ from winpipe import ControlError, PipeControl
 
 def test_pipe_authenticates_and_releases_original_owner():
     async def scenario():
-        sdk = os.environ["ALMOND_TEST_DOTNET"]
-        server = os.environ["ALMOND_PIPE_TEST_HOST"]
+        sdk = os.environ["RHINOBEYOND_TEST_DOTNET"]
+        server = os.environ["RHINOBEYOND_PIPE_TEST_HOST"]
         child = await asyncio.create_subprocess_exec(
             sdk, server, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
         )
@@ -21,7 +21,7 @@ def test_pipe_authenticates_and_releases_original_owner():
             foreign = uuid4().hex
             bad_token = PipeControl({**advertisement, "access_token": "incorrect"})
             try:
-                with pytest.raises(ControlError, match="Invalid AlmondRhino control token"):
+                with pytest.raises(ControlError, match="Invalid RhinoBeyond control token"):
                     await bad_token.request("attach", session_token=foreign)
             finally:
                 await bad_token.close()

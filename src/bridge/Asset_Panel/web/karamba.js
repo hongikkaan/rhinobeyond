@@ -1,3 +1,4 @@
+import {readPreference, savePreference} from './preferences.mjs';
 import {finite,metricState,utilizationFor,utilizationColour,projectPoint,engineLabel,stabilityState,deflectionText,reviewDisplay} from './analysis-view.mjs';
 const el=id=>document.getElementById(id);
 const token=new URLSearchParams(location.search).get('bridge')||'';
@@ -26,18 +27,18 @@ const settings=()=>{
 const SHELL_NOTE='The native engine analyses line members: select only the centre-line curves and support points, or switch the engine to Karamba3D for shells.';
 const HINTS=[
   [/shell element/i,SHELL_NOTE],
-  [/at most 200/i,'Join short segments into continuous curves (Almond splits them at every crossing), or check part of the structure.'],
+  [/at most 200/i,'Join short segments into continuous curves (RhinoBeyond splits them at every crossing), or check part of the structure.'],
   [/library blocks/i,'Select the structural centre lines and support points, not furniture blocks.'],
   [/finish the current rhino command|rhino was busy/i,'Press Esc in Rhino to end the running command, then try again.'],
   [/still running/i,'Wait for the current run to finish.'],
   [/document units/i,'Set standard document units in Rhino (Options > Units), then capture again.'],
-  [/local solver startup failed|registered Almond checkout|could not start the native solver|engine unavailable/i,'Restore the registered Almond checkout and prepare its Python environment using the installation guide, then press Check engines.'],
+  [/local solver startup failed|registered RhinoBeyond checkout|could not start the native solver|engine unavailable/i,'Restore the registered RhinoBeyond checkout and prepare its Python environment using the installation guide, then press Check engines.'],
   [/geometry changed|recapture|model changed/i,'The geometry changed after capture: click Use Rhino selection again on the Model tab.'],
   [/mechanism|unstable|singular/i,'Part of the frame can move freely: add support points, or use Fixed restraints or Rigid joints on the Supports tab.'],
   [/no (curve|structural|exported|geometry)/i,'Select the structural centre lines in Rhino, then Use Rhino selection on the Model tab.'],
   [/faces|simplify/i,'Use a simpler surface or mesh, or draw centre lines instead.'],
   [/wall thickness/i,'On the Model tab, make the CHS wall less than half its diameter.']];
-function hintFor(text){const h=HINTS.find(([re])=>re.test(text||''));return h?h[1]:'Read the warnings on the Results tab, or Troubleshooting in the Almond structure tutorial.';}
+function hintFor(text){const h=HINTS.find(([re])=>re.test(text||''));return h?h[1]:'Read the warnings on the Results tab, or Troubleshooting in the RhinoBeyond structure tutorial.';}
 function message(text,state='info',hint) {
   el('analysis-message').textContent=text;el('analysis-status').dataset.state=state;
   const tip=state==='error'?(hint??hintFor(text)):hint;
@@ -50,7 +51,7 @@ function showCodes(list) {
   if(!list?.profiles?.length)return;
   codes=list;
   let saved=el('analysis-code').value;
-  try{saved=localStorage.getItem('almond-design-code')||saved;}catch{}
+  saved=readPreference('code')??saved;
   el('analysis-code').replaceChildren(...list.profiles.map(p=>{
     const o=document.createElement('option');o.value=p.id;
     o.textContent=p.name+(p.verified?'':' · unverified');return o;}));
@@ -59,7 +60,6 @@ function showCodes(list) {
 }
 function codeControls() {
   const id=el('analysis-code').value,p=codes?.profiles?.find(x=>x.id===id),uls=el('analysis-uls');
-  try{localStorage.setItem('almond-design-code',id);}catch{}
   const fixed=!p||id==='off'||p.uls_expression!=='either';
   uls.disabled=fixed;if(fixed)uls.value='';
   uls.options[0].textContent=p?'Code default · '+(id==='off'?'unfactored':p.uls_expression==='either'?p.uls_default:p.uls_expression):'Code default';
@@ -88,12 +88,12 @@ function advancedSummary() {
 }
 // The workspace in tabs; Run and its status line stay in view below them.
 const TABS=['model','loads','supports','code','results'];
-function showTab(name) {
+function showTab(name, remember=true) {
   for(const t of TABS){const on=t===name,b=el('tab-'+t);b.setAttribute('aria-selected',String(on));b.tabIndex=on?0:-1;el('pane-'+t).hidden=!on;}
-  try{localStorage.setItem('almond-structure-tab',name);}catch{}
+  if(remember)savePreference('tab',name);
 }
 document.querySelectorAll('[data-tab]').forEach(b=>b.addEventListener('click',()=>showTab(b.dataset.tab)));
-// In the Rhino panel the Almond header is pinned to the top as well: pin the tab bar just below it.
+// In the Rhino panel the RhinoBeyond header is pinned to the top as well: pin the tab bar just below it.
 const masthead=document.querySelector('.masthead');
 function pinTabs(){const pinned=masthead&&getComputedStyle(masthead).position==='sticky';
   document.documentElement.style.setProperty('--tabs-top',(pinned?masthead.offsetHeight:0)+'px');}
@@ -110,7 +110,6 @@ function engineControls() {
   shell.disabled=nativeEngine;
   if(nativeEngine&&el('analysis-type').value==='shell')el('analysis-type').value='frame';
   el('analysis-run').textContent=nativeEngine?'Run native analysis ↗':'Run Karamba analysis ↗';
-  try{localStorage.setItem('almond-structure-engine',engine());}catch{}
   advancedSummary();
 }
 function controls() {
@@ -140,12 +139,16 @@ function request(action) {
   if(action==='capture')captureNote('Select structural geometry in Rhino…');
   message(action==='analyze'?(input.engine==='native'?'Exporting the model from Rhino…':'Running Karamba in Rhino…'):
     action==='capture'?'Select structural geometry in Rhino…':action==='status'?'Checking engines…':'Working in Rhino…','busy');
-  location.href='/almond-action/'+token+'/karamba/'+action+'?data='+encodeURIComponent(JSON.stringify(input));
+  location.href='/rhinobeyond-action/'+token+'/karamba/'+action+'?data='+encodeURIComponent(JSON.stringify(input));
 }
 document.querySelectorAll('[data-analysis]').forEach(b=>{if(b.dataset.analysis!=='analyze')b.addEventListener('click',()=>request(b.dataset.analysis));});
 el('analysis-form').addEventListener('submit',e=>{e.preventDefault();request('analyze');});
-el('analysis-code').addEventListener('change',codeControls);
+el('analysis-code').addEventListener('change',()=>{
+  savePreference('code',el('analysis-code').value);
+  codeControls();
+});
 el('analysis-engine').addEventListener('change',()=>{
+  savePreference('engine',engine());
   engineControls();
   if(report){dirty=true;el('analysis-stale').hidden=false;message('Engine changed. Run analysis again to update the results.','warn');}
   controls();draw();
@@ -193,7 +196,7 @@ function renderReadiness(){
   el('loads-required').hidden=items.find(i=>i.key==='loads').state!=='need';
   return items.every(i=>i.state==='ok');
 }
-window.almondAnalysisReceive = payload => {
+window.rhinoBeyondAnalysisReceive = payload => {
   if(payload.kind==='progress'){message(payload.message,'busy');return;}          // still busy: the solver is running
   if(payload.kind==='native_status'){
     showCodes(payload.design_codes);
@@ -252,7 +255,7 @@ function nativeFacts(r,nat){
   if(r.asset_loads)facts.push(r.asset_loads.applied+' placed model'+(r.asset_loads.applied===1?'':'s')+' as loads · '+r.asset_loads.total_kn.toFixed(1)+' kN');
   if(m.deflection_combination)facts.push('Deflection at '+m.deflection_combination+' · members checked at '+(m.combinations||[]).slice(1).map(c=>c.name).join(', '));
   if(finite(m.reactions_kn))facts.push('Support reactions '+m.reactions_kn.toFixed(1)+' kN (SLS) · '+m.nodes+' nodes · '+m.elements+' elements · '+m.solve_ms+' ms');
-  if(nat.version)facts.push('Solver almond-mcp '+nat.version);
+  if(nat.version)facts.push('Solver rhinobeyond '+nat.version);
   return facts;
 }
 // The run's outcome in the status line: green within the checks, amber indicative, red exceeded or unstable.
@@ -355,16 +358,17 @@ function draw() {
     ' · Self-weight '+(input.self_weight?'on':'off')+' · '+(input.fixed_rotations?'Fixed':'Pinned')+' supports';
   el('result-legend').hidden=!el('toggle-utilization').checked||!report||dirty;
 }
-try{const saved=localStorage.getItem('almond-structure-engine');if(saved==='karamba'||saved==='native')el('analysis-engine').value=saved;}catch{}
+const savedEngine=readPreference('engine');
+if(savedEngine==='karamba'||savedEngine==='native')el('analysis-engine').value=savedEngine;
 engineControls();codeControls();
 el('analysis-settings').addEventListener('input',advancedSummary);
 el('analysis-settings').addEventListener('change',advancedSummary);
 // an invalid value on another tab would stop Run with nothing in view: show its tab
 el('analysis-form').addEventListener('invalid',e=>{const pane=e.target.closest('[data-pane]');if(pane)showTab(pane.dataset.pane);},true);
-let savedTab='model';try{savedTab=localStorage.getItem('almond-structure-tab')||'model';}catch{}
-showTab(TABS.includes(savedTab)?savedTab:'model');
+const savedTab=readPreference('tab');
+showTab(TABS.includes(savedTab)?savedTab:'model',false);
 el('analysis-native-note').hidden=native;
-if(!native) message('Open AlmondStructure inside Rhino to select geometry and run the solver.','info');
+if(!native) message('Open BeyondStructure inside Rhino to select geometry and run the solver.','info');
 // Check the local engines once when the workspace is first shown.
 function firstVisit(){if(native&&!checked&&location.hash==='#karamba'){checked=true;setTimeout(()=>{if(!busy)request('status');},300);}}
 addEventListener('hashchange',firstVisit);firstVisit();

@@ -10,11 +10,11 @@ from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "src" / "mcp"))
-from almond_mcp import __version__
-from almond_mcp.asset.asset_repository import AssetRepository, UI_ROOT
-from almond_mcp.asset.asset_passport import audit_library
-from almond_mcp.asset.drafting import audit_package
-from almond_mcp.asset.generation.document_generation_sources import build_register
+from rhinobeyond import __version__
+from rhinobeyond.asset.asset_repository import AssetRepository, UI_ROOT
+from rhinobeyond.asset.asset_passport import audit_library
+from rhinobeyond.asset.drafting import audit_package
+from rhinobeyond.asset.generation.document_generation_sources import build_register
 
 
 def build_bundle(destination: Path):

@@ -33,7 +33,7 @@ def test_doctor_checks_local_environment(tmp_path):
         (tmp_path / f"RHINO_MCP_{name}_ASSET_DIR" / "manifest.json").write_text('{"assets": []}')
 
     def doctor():
-        return subprocess.run([sys.executable, "-m", "almond_mcp", "doctor"], env=env,
+        return subprocess.run([sys.executable, "-m", "rhinobeyond", "doctor"], env=env,
                               cwd=ROOT, capture_output=True, text=True, timeout=45)
 
     healthy = doctor()
@@ -57,8 +57,8 @@ def test_default_server_requires_document(tmp_path, standalone_tool_names):
     params = stdio_parameters("standalone", tmp_path)
     # An inherited path alone cannot authorize a request to this model.
     probe = block_network(tmp_path, params.env)
-    params.env["ALMOND_MODEL_PATH"] = str(tmp_path / "private.3dm")
-    params.env["ALMOND_PROJECT_ROOT"] = str(tmp_path)
+    params.env["RHINOBEYOND_MODEL_PATH"] = str(tmp_path / "private.3dm")
+    params.env["RHINOBEYOND_PROJECT_ROOT"] = str(tmp_path)
     (tmp_path / "source.3dm").write_bytes(b"fixture")
     library = tmp_path / "RHINO_MCP_DRAWING_ASSET_DIR"
 
@@ -70,7 +70,7 @@ def test_default_server_requires_document(tmp_path, standalone_tool_names):
             assert f"공용 도구 {len(listed)}개" in (ROOT / "src/mcp/SPEC.md").read_text(encoding="utf-8")
             assert len((await client.list_resources()).resources) == 1
             assert len((await client.list_resource_templates()).resource_templates) == 6
-            catalogue = await client.read_resource("almond://assets/catalogue")
+            catalogue = await client.read_resource("rhinobeyond://assets/catalogue")
             assert json.loads(catalogue.contents[0].text)["library_id"] == "model_assets"
             local = await client.call_tool("scene_07-list", {})
             assert local.structured_content["scenes"] == []
@@ -101,7 +101,7 @@ def test_default_server_requires_document(tmp_path, standalone_tool_names):
 
 def test_workspace_tools_require_document_connection(tmp_path):
     params = stdio_parameters("standalone", tmp_path)
-    params.env["ALMOND_MODEL_PATH"] = str(tmp_path / "inherited.3dm")
+    params.env["RHINOBEYOND_MODEL_PATH"] = str(tmp_path / "inherited.3dm")
 
     async def call(client, name, *, legacy=False, **request):
         args = {"request": request} if legacy else request

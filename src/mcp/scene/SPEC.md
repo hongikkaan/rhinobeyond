@@ -47,7 +47,7 @@ When an upsert (new or existing Holon) or explicit sync moves a link, it require
 
 Unlinking a Holon from the Scene preserves the registration receipt, not the Scene link. Undoing the unlink and then the registration allows the proven ordinary link to return even without an intermediate sync. Redoing both leaves the link absent. An explicit ordinary group removal also vetoes an old transfer whose acknowledgement never reached the DB; a new explicit ordinary add clears that veto. Sync rejects with `scene_group_limit` before any writes if its net changes would restore new ordinary links beyond the per-Scene/document limit. Check `direct_group_ids` before deciding what to detach.
 
-The DB owns Scene names. The public tools report `display_sync` separately and do not write `Almond.SceneNames` while the display projection's Undo/Redo behavior is unverified. Neither read tools nor sync write the display key; other documents are not opened or written.
+The DB owns Scene names. The public tools report `display_sync` separately and do not write `RhinoBeyond.SceneNames` while the display projection's Undo/Redo behavior is unverified. Neither read tools nor sync write the display key; other documents are not opened or written.
 
 If Scene discovery finds a native child whose parent is not cached and is outside that Scene, alignment rejects before all DB writes with `component_scope_incomplete`, `missing_parent_holon_ids` and a concrete next action. Align the listed parent IDs or their Scene first, then retry the child Scene; Scene discovery never silently expands into ancestors in another Scene. These recovery cases preserve every cached row until complete scoped proof is available.
 

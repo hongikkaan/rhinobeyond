@@ -27,7 +27,7 @@ Write-Verbose "Dashboard source: $PSScriptRoot"
 if ($PickFile -and -not $Database) {
     Add-Type -AssemblyName System.Windows.Forms
     $picker = New-Object System.Windows.Forms.OpenFileDialog
-    $picker.Title = 'Almond - Select SQLite DB (read only)'
+    $picker.Title = 'RhinoBeyond - Select SQLite DB (read only)'
     $picker.Filter = 'SQLite (*.sqlite3;*.sqlite;*.db)|*.sqlite3;*.sqlite;*.db|All files (*.*)|*.*'
     try {
         if ($picker.ShowDialog() -ne [System.Windows.Forms.DialogResult]::OK) { return }

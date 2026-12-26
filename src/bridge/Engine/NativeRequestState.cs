@@ -1,4 +1,4 @@
-namespace AlmondEngine;
+namespace RhinoBeyond.Engine;
 
 // One generation. All transitions and receipt snapshots share BoundBridge's lock.
 internal sealed class NativeRequestState

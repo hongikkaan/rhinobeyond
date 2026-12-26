@@ -63,7 +63,7 @@ def process_identity_from_handle(pid: int, handle) -> dict:
 
 def process_identity(pid: int) -> dict:
     if sys.platform != "win32":
-        raise RuntimeError("AlmondRhino requires Windows.")
+        raise RuntimeError("RhinoBeyond requires Windows.")
     with _query_process(pid) as handle:
         return process_identity_from_handle(pid, handle)
 

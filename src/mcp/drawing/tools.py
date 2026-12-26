@@ -1,11 +1,11 @@
 """Drawing presentation tools without a Sheet database registry."""
-from almond_mcp.tool_response import error_payload
-from almond_mcp.standalone import needs_document
-from almond_mcp.tool_declarations import public_tool
-from almond_mcp.capture.capture_artifacts import capture_directory
-from almond_mcp.drawing.standard import STANDARD_D, STANDARD_D_ID, STANDARD_D_LAYERS, StandardDLayerPath
-from almond_mcp.drawing import plan_section as section_operations
-from almond_mcp.managed_paths import bound_model_path, project_path, relative_path
+from rhinobeyond.tool_response import error_payload
+from rhinobeyond.standalone import needs_document
+from rhinobeyond.tool_declarations import public_tool
+from rhinobeyond.capture.capture_artifacts import capture_directory
+from rhinobeyond.drawing.standard import STANDARD_D, STANDARD_D_ID, STANDARD_D_LAYERS, StandardDLayerPath
+from rhinobeyond.drawing import plan_section as section_operations
+from rhinobeyond.managed_paths import bound_model_path, project_path, relative_path
 from pydantic import StrictBool, StrictFloat, StrictInt
 from typing import Literal
 from inspect import Parameter, signature
@@ -41,7 +41,7 @@ def _ensure_managed_export_target(path: Path, managed_produced: Path, managed_tm
     in_tmp = resolved.is_relative_to(managed_tmp) and resolved != managed_tmp
     if not (in_produced or in_tmp):
         raise ValueError(
-            "output_path must stay inside .almond/produced/ (active Plan folder) or .almond/tmp/. "
+            "output_path must stay inside .rhinobeyond/produced/ (active Plan folder) or .rhinobeyond/tmp/. "
             "Pass a filename only to save into the active Plan artifact folder."
         )
 
@@ -101,7 +101,7 @@ def register(mcp, context):
         except socket.timeout:
             return json.dumps(error_payload("Applying drawing style timed out."))
         except ConnectionRefusedError:
-            return json.dumps(error_payload('Rhino bridge is unavailable. Start RhinoAlmondBridge first.'))
+            return json.dumps(error_payload('Rhino bridge is unavailable. Start RhinoBeyondBridge first.'))
         except Exception as exc:
             return json.dumps(error_payload(f"Drawing style application failed: {exc}"))
 
@@ -125,7 +125,7 @@ def register(mcp, context):
         except socket.timeout:
             return json.dumps(error_payload("Hatch pattern import timed out."))
         except ConnectionRefusedError:
-            return json.dumps(error_payload('Rhino bridge is unavailable. Start RhinoAlmondBridge first.'))
+            return json.dumps(error_payload('Rhino bridge is unavailable. Start RhinoBeyondBridge first.'))
         except Exception as exc:
             return json.dumps(error_payload(f"Hatch pattern import failed: {exc}"))
 
@@ -190,15 +190,15 @@ def register(mcp, context):
                 if len(set(normalized_ids)) != len(normalized_ids):
                     raise ValueError("layout_ids must not contain duplicates.")
 
-            project_root_env = os.environ.get("ALMOND_PROJECT_ROOT", "")
+            project_root_env = os.environ.get("RHINOBEYOND_PROJECT_ROOT", "")
             root = Path(project_root_env).resolve() if project_root_env else Path(model_path).resolve().parent
-            managed_produced = (root / ".almond" / "produced").resolve()
-            managed_tmp = (root / ".almond" / "tmp").resolve()
+            managed_produced = (root / ".rhinobeyond" / "produced").resolve()
+            managed_tmp = (root / ".rhinobeyond" / "tmp").resolve()
             if not isinstance(output_path, str):
                 raise ValueError("output_path must be a string.")
             raw_output = output_path.strip()
             if not raw_output:
-                if project_root_env and (os.environ.get("ALMOND_ARTIFACT_DIR") or os.environ.get("ALMOND_CAPTURE_ROOT")):
+                if project_root_env and (os.environ.get("RHINOBEYOND_ARTIFACT_DIR") or os.environ.get("RHINOBEYOND_CAPTURE_ROOT")):
                     directory, _ = capture_directory()
                     rel_dir = directory.relative_to(root)
                     destination = project_path((rel_dir / f"layouts-{uuid.uuid4().hex[:8]}.pdf").as_posix(), base=root)
@@ -219,11 +219,11 @@ def register(mcp, context):
                 else:
                     if any(part == ".." for part in candidate.parts):
                         raise ValueError("Use a relative path inside the managed project/artifact folder.")
-                    if candidate.parts[:1] == (".almond",):
+                    if candidate.parts[:1] == (".rhinobeyond",):
                         destination = project_path(raw_output, base=root)
                     else:
-                        artifact_dir = os.environ.get("ALMOND_ARTIFACT_DIR", "").strip()
-                        capture_root = os.environ.get("ALMOND_CAPTURE_ROOT", "").strip()
+                        artifact_dir = os.environ.get("RHINOBEYOND_ARTIFACT_DIR", "").strip()
+                        capture_root = os.environ.get("RHINOBEYOND_CAPTURE_ROOT", "").strip()
                         if artifact_dir:
                             artifact_base = Path(artifact_dir)
                             if artifact_base.is_absolute() or artifact_base.drive:
@@ -245,7 +245,7 @@ def register(mcp, context):
                                 base_rel = capture_base.parent / "exports"
                             destination = project_path((base_rel / raw_output).as_posix(), base=root)
                         else:
-                            destination = project_path((Path(".almond/tmp/exports") / raw_output).as_posix(), base=root)
+                            destination = project_path((Path(".rhinobeyond/tmp/exports") / raw_output).as_posix(), base=root)
             _ensure_managed_export_target(destination, managed_produced, managed_tmp)
             destination.parent.mkdir(parents=True, exist_ok=True)
             rel_destination = destination.relative_to(root).as_posix()
@@ -287,7 +287,7 @@ def register(mcp, context):
         except socket.timeout:
             return json.dumps(error_payload("Layout PDF export timed out.", error_code="bridge_timeout"))
         except ConnectionRefusedError:
-            return json.dumps(error_payload("Rhino bridge is unavailable. Start RhinoAlmondBridge first.", error_code="bridge_unavailable"))
+            return json.dumps(error_payload("Rhino bridge is unavailable. Start RhinoBeyondBridge first.", error_code="bridge_unavailable"))
         except Exception as exc:
             return json.dumps(error_payload(f"Layout PDF export failed: {exc}", error_code="layout_pdf_export_failed"))
 
@@ -341,7 +341,7 @@ def register(mcp, context):
         except socket.timeout:
             return json.dumps(error_payload("Resolving PlanSection sources timed out.", error_code="bridge_timeout"))
         except ConnectionRefusedError:
-            return json.dumps(error_payload("Rhino bridge is unavailable. Start RhinoAlmondBridge first.", error_code="bridge_unavailable"))
+            return json.dumps(error_payload("Rhino bridge is unavailable. Start RhinoBeyondBridge first.", error_code="bridge_unavailable"))
         except Exception as exc:
             return json.dumps(error_payload(f"Resolving PlanSection sources failed: {exc}", error_code="plan_section_sources_error"))
 

@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Rhino;
 
-namespace AlmondEngine;
+namespace RhinoBeyond.Engine;
 
 internal readonly record struct NativeRequestIdentity(string ModelPath, uint DocumentSerial,
     string SessionToken, string OperationId, string RequestId);
@@ -23,7 +23,7 @@ internal sealed class RhinoBridgeTarget : IBridgeTarget
     internal RhinoBridgeTarget()
     {
         provider = Rhino.PlugIns.PlugIn.Find(PluginId) as IBridgeProvider
-            ?? throw new InvalidOperationException("Load a compatible RhinoAlmondBridge plugin first.");
+            ?? throw new InvalidOperationException("Load a compatible RhinoBeyondBridge plugin first.");
         handler = provider.RequestHandler ?? throw new InvalidOperationException("The Bridge is not initialized.");
     }
 

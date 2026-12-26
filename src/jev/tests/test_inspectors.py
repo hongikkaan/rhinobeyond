@@ -300,7 +300,7 @@ def test_audit_claims_readonly_sqlite_and_cli_subcommand(tmp_path):
         )
         conn.execute(
             "INSERT INTO generation_plans VALUES (?, ?, ?, ?, ?)",
-            ("plan_demo", "좌측 GF 슬래브", 2, ".almond/produced/plan_demo", ""),
+            ("plan_demo", "좌측 GF 슬래브", 2, ".rhinobeyond/produced/plan_demo", ""),
         )
         conn.execute(
             "INSERT INTO plan_versions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -313,7 +313,7 @@ def test_audit_claims_readonly_sqlite_and_cli_subcommand(tmp_path):
                 "진입 레벨 정합",
                 json.dumps(["in.png"]),
                 json.dumps(["missing_out.pdf", "bad_model.3dm"]),
-                ".almond/produced/plan_demo/v02",
+                ".rhinobeyond/produced/plan_demo/v02",
                 "",
                 "in_progress",
             ),
@@ -353,7 +353,7 @@ def test_audit_claims_readonly_sqlite_and_cli_subcommand(tmp_path):
     }.issubset(codes)
     assert out["deterministic_facts"]["plotbox"]["overflow_m"] == [0.0, 43.55]
 
-    # 2) Pure local_only CLI subcommand runs cleanly without OpenGateway even under ALMOND_TEST_ROOT
+    # 2) Pure local_only CLI subcommand runs cleanly without OpenGateway even under RHINOBEYOND_TEST_ROOT
     local_spec = {
         "intersect_summary": {"intersections": 0, "unassessed_pairs": 172, "assessment": "partial"},
         "layer_names": ["M::1F::벽", "TempLayer_Bad"],
@@ -366,7 +366,7 @@ def test_audit_claims_readonly_sqlite_and_cli_subcommand(tmp_path):
     }
     spec_file = tmp_path / "local_claims_spec.json"
     spec_file.write_text(json.dumps(local_spec, ensure_ascii=False), encoding="utf-8")
-    env = dict(os.environ, ALMOND_TEST_ROOT=str(tmp_path))
+    env = dict(os.environ, RHINOBEYOND_TEST_ROOT=str(tmp_path))
     proc = subprocess.run(
         [sys.executable, "-E", "-s", "-B", "-X", "utf8", str(ROOT / "rb_judge.py"), "claims", str(spec_file)],
         capture_output=True,

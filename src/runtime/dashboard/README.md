@@ -1,4 +1,4 @@
-# Almond Project Dashboard
+# RhinoBeyond Project Dashboard
 
 프로젝트 상태 파일에서 **Status**를, SQLite DB에서 **File·Scene·Holon·Phase·Plan**을 읽는 로컬 Dashboard입니다. DB와 Rhino 모델을 수정하지 않습니다.
 
@@ -7,7 +7,7 @@
 이 Dashboard 체크아웃의 루트에서 PowerShell로 실행합니다.
 
 ```powershell
-& '.\src\runtime\Almond DB Dashboard.cmd'
+& '.\src\runtime\RhinoBeyond DB Dashboard.cmd'
 ```
 
 DB를 선택하면 브라우저가 열립니다. 독립 창의 기본 주소는 `http://127.0.0.1:18765/`입니다. 실행기는 일회용 로컬 HTML을 통해 인증한 뒤 주소에 토큰을 붙이지 않고 대시보드를 엽니다. 다른 Windows 가상 데스크톱에서도 같은 브라우저 프로필의 새 탭에 위 주소(포트를 바꿨다면 터미널에 표시된 주소)를 입력하면 같은 DB가 열립니다. 인증된 탭을 하나 이상 열어 두세요. 새 탭에서 조회가 시작되면 처음 탭은 닫아도 됩니다. DB를 바꾸면 같은 서버의 다른 탭에서도 새로고침해 주세요.
@@ -27,13 +27,13 @@ Windows에서 **`http://127.0.0.1:18765/`** 를 북마크하세요. 같은 Windo
 독립 실행기는 Git으로 원본 저장소를 찾아 그곳의 기존 Python을 선택하고, 실행한 워크트리의 Dashboard 소스를 읽습니다. Python 환경을 새로 만들거나 복사하지 않습니다. 원본 `.venv`, `venv`, `data/development/.venv`, `src/engine/.venv` 순서로 선택하며 `-Development`는 원본 개발 환경을 명시합니다. Rhino 패널은 로드된 Bridge가 속한 체크아웃의 `src/engine/.venv`와 Dashboard 소스를 사용하며, 다른 체크아웃을 탐색하지 않습니다.
 
 ```powershell
-./src/runtime/dashboard.ps1 -Database 'C:\프로젝트\.almond\scene.sqlite3'
+./src/runtime/dashboard.ps1 -Database 'C:\프로젝트\.rhinobeyond\scene.sqlite3'
 ./src/runtime/dashboard.ps1 -NoBrowser
 ```
 
-새 RHP가 배포된 환경에서는 **AlmondDashboard** 명령으로 같은 화면을 Rhino 패널 안에서 엽니다. Rhino의 기본 명령 탐색을 사용하고, 패널은 명령을 처음 실행할 때 등록됩니다. Almond 홈에는 Dashboard 버튼을 추가하지 않습니다. 패널은 Rhino 표준 도킹·분리 동작을 사용합니다. 같은 명령은 기존 패널을 다시 열며, DB를 재선택할 때 기존 소유 서버를 정리해 중복 없이 교체합니다. 마지막 Dashboard 패널을 닫으면 해당 패널이 시작한 조회 프로세스만 정리합니다. Rhino나 모델링 MCP 연결을 시작하는 기능은 아닙니다.
+새 RHP가 배포된 환경에서는 **BeyondDashboard** 명령으로 같은 화면을 Rhino 패널 안에서 엽니다. Rhino의 기본 명령 탐색을 사용하고, 패널은 명령을 처음 실행할 때 등록됩니다. RhinoBeyond 홈에는 Dashboard 버튼을 추가하지 않습니다. 패널은 Rhino 표준 도킹·분리 동작을 사용합니다. 같은 명령은 기존 패널을 다시 열며, DB를 재선택할 때 기존 소유 서버를 정리해 중복 없이 교체합니다. 마지막 Dashboard 패널을 닫으면 해당 패널이 시작한 조회 프로세스만 정리합니다. Rhino나 모델링 MCP 연결을 시작하는 기능은 아닙니다.
 
-Rhino 진입은 현재 저장된 문서의 기존 프로젝트 DB를 자동 선택합니다. 문서 활성화·저장·닫기에서 맥락을 갱신하며, 미저장 문서·DB 없음·읽기 실패는 상태로 알리고 이전 문서 화면을 숨깁니다. DB를 새로 만들지 않습니다. 정상 로드 후에는 Rhino 패널의 상태 영역이 접히고 웹 화면이 패널 전체를 사용합니다. 실제 선택 DB 이름·경로는 웹 화면에서 확인합니다. 수동으로 다른 DB를 열었더라도 `AlmondDashboard`를 다시 실행하면 현재 문서 DB로 돌아갑니다. 오류 화면에서는 **현재 문서 DB 다시 열기**를 사용할 수 있습니다. 일반 패널 숨김·표시는 현재 조회 상태를 유지합니다.
+Rhino 진입은 현재 저장된 문서의 기존 프로젝트 DB를 자동 선택합니다. 문서 활성화·저장·닫기에서 맥락을 갱신하며, 미저장 문서·DB 없음·읽기 실패는 상태로 알리고 이전 문서 화면을 숨깁니다. DB를 새로 만들지 않습니다. 정상 로드 후에는 Rhino 패널의 상태 영역이 접히고 웹 화면이 패널 전체를 사용합니다. 실제 선택 DB 이름·경로는 웹 화면에서 확인합니다. 수동으로 다른 DB를 열었더라도 `BeyondDashboard`를 다시 실행하면 현재 문서 DB로 돌아갑니다. 오류 화면에서는 **현재 문서 DB 다시 열기**를 사용할 수 있습니다. 일반 패널 숨김·표시는 현재 조회 상태를 유지합니다.
 
 RHP 소스 수정·빌드·등록·실제 로드는 별개입니다. 개발 워크트리를 Rhino에 등록하지 않으며, 배포 절차는 [저장소 지침](../../../AGENTS.md)을 따릅니다.
 
@@ -84,7 +84,7 @@ Plan 헤더 왼쪽에는 Phase, 파일, 복사 가능한 Plan ID와 제목이 �
 
 Plan은 파일·Phase·Scene·검색 조건에 맞는 드롭다운에서 한 개를 선택합니다. 연결된 Plan 비교는 처음 열거나 다시 방문할 때 접혀 있고 비교 대상은 비어 있습니다. Plan 상세와 Input Refs, Output Refs도 제목을 눌러 펼칩니다. 연결된 Plan 비교에서 첫 줄은 **부모 / 자식**, 둘째 줄은 **직전 / 다음**, 셋째 줄은 **이 Plan이 의존하는 작업 / 이 Plan에 의존하는 작업**입니다. 왼쪽 아래는 현재 Plan의 `depends_on` 목록이고 오른쪽 아래는 현재 Plan을 `depends_on`에 등록한 작업입니다. 어느 칸에서든 하나를 선택하면 아래 비교 카드가 바뀝니다. 관계가 없는 칸에는 ‘없음’이 표시됩니다. 본문에서 선택한 Plan은 같은 DB에서 탐색·새로고침 후에도 복원됩니다. Phase·Scene 페이지에서는 파일 필터를, Holon 페이지에서는 파일+Scene 필터를 조합할 수 있습니다.
 
-입출력 참조에서 파일·Layout·Named View 등을 확인합니다. 상대경로는 DB가 들어 있는 폴더를 기준으로 하며 DB가 `.almond` 안에 있으면 그 상위 폴더를 기준으로 합니다.
+입출력 참조에서 파일·Layout·Named View 등을 확인합니다. 상대경로는 DB가 들어 있는 폴더를 기준으로 하며 DB가 `.rhinobeyond` 또는 이전 버전의 프로젝트 저장 폴더 안에 있으면 그 상위 폴더를 기준으로 합니다.
 
 standalone 웹과 Rhino 패널은 같은 읽기 전용 화면을 사용합니다. 넓은 웹에서는 왼쪽 탐색과 Plan 나란히 비교를 유지합니다. 900px 이하에서는 여섯 도메인을 상단 탐색으로 모으고 File·Scene·Holon·Phase 목록을 필드 이름이 붙은 카드로 바꿉니다. 긴 참조는 줄바꿈하고 본문을 세로로 스크롤합니다.
 
@@ -94,7 +94,7 @@ standalone 웹과 Rhino 패널은 같은 읽기 전용 화면을 사용합니다
 
 [`display.py`](display.py)가 목록 열·카드 영역·상세 투영과 필터·상태·관계 라벨을 정의합니다. 웹은 선택 DB의 도메인 지원 여부와 함께 내려온 표시 정의를 사용합니다. 목록에 저장 열을 추가할 때는 해당 뷰의 `columns`에 `stored=True`로 명시하고, 상세에 표시하려면 `detail`에 정의합니다. Plan 카드의 `tasks.body`는 `owner="version"`과 `owner="plan"`으로 회차별 값과 Plan 공통 값을 구분합니다. 내부 조회 키는 `tasks`입니다. 브라우저는 허용된 표시 형식과 텍스트 렌더링을 사용합니다.
 
-선택한 기존 파일을 `mode=ro`·`query_only=ON`으로 엽니다. `AlmondStore` 초기화나 migration, DB 생성·편집 API를 호출하지 않습니다. 기존 호환 뷰도 파일에 남아 있으면 보존합니다. `immutable`을 사용하지 않아 커밋된 WAL 자료를 포함합니다.
+선택한 기존 파일을 `mode=ro`·`query_only=ON`으로 엽니다. `RhinoBeyondStore` 초기화나 migration, DB 생성·편집 API를 호출하지 않습니다. 기존 호환 뷰도 파일에 남아 있으면 보존합니다. `immutable`을 사용하지 않아 커밋된 WAL 자료를 포함합니다.
 
 [DB 선택](selection.py)은 새 파일의 스키마를 읽은 뒤에만 현재 파일을 교체합니다. 파일 선택을 취소하거나 새 파일을 읽지 못하면 기존 DB를 유지합니다. [조회 엔진](database.py)은 같은 읽기 트랜잭션 안에서만 스키마 정보를 공유합니다. [Plan 관계](plan_relations.py)는 파일 배정과 작업 간 연결을 구분합니다. [화면 상태](web/state.js)는 문서의 기본 파일과 사용자가 고른 파일, 새 화면에 반영할 요청을 구분합니다. 패널은 주소에서 인증 조각을 지운 뒤에도 문서의 파일명 쿼리를 유지합니다.
 

@@ -2,10 +2,10 @@
 import json
 from uuid import UUID
 
-from almond_mcp.capture.scope_resolution import resolve_scene_object_ids
-from almond_mcp.inspect.context_query import display_mode_menu_error
-from almond_mcp.managed_paths import bound_model_path
-from almond_mcp.tool_response import error_payload
+from rhinobeyond.capture.scope_resolution import resolve_scene_object_ids
+from rhinobeyond.inspect.context_query import display_mode_menu_error
+from rhinobeyond.managed_paths import bound_model_path
+from rhinobeyond.tool_response import error_payload
 
 
 def execute(send, name, *, scale_percent=75, include_usage=False, display_mode="", labels=False,

@@ -48,7 +48,7 @@ BLOCKED_OPEN_SUFFIXES = frozenset({
 
 def project_root_for_database(db_path: Path) -> Path:
     resolved = db_path.expanduser().resolve()
-    if resolved.parent.name.lower() == ".almond":
+    if resolved.parent.name.lower() in {".rhinobeyond", ".almond"}:
         return resolved.parent.parent.resolve()
     return resolved.parent.resolve()
 
@@ -124,7 +124,7 @@ def pick_database_file():
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new()
 Add-Type -AssemblyName System.Windows.Forms
 $picker = New-Object System.Windows.Forms.OpenFileDialog
-$picker.Title = 'Almond - Select SQLite DB'
+$picker.Title = 'RhinoBeyond - Select SQLite DB'
 $picker.Filter = 'SQLite (*.sqlite3;*.sqlite;*.db)|*.sqlite3;*.sqlite;*.db|All files (*.*)|*.*'
 try {
     if ($picker.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
@@ -168,7 +168,7 @@ class DashboardServer(ThreadingHTTPServer):
         self.launch_deadline = time.monotonic() + 120
         with tempfile.NamedTemporaryFile("w", suffix=".html", encoding="utf-8", delete=False) as page:
             self.launch_path = Path(page.name)
-            page.write(f'<!doctype html><meta charset="utf-8"><title>Almond Dashboard</title>'
+            page.write(f'<!doctype html><meta charset="utf-8"><title>RhinoBeyond Dashboard</title>'
                        f'<form method="post" action="{self.origin}/">'
                        f'<input type="hidden" name="launch" value="{self.launch_code}"></form>'
                        '<script>document.forms[0].submit()</script>')
@@ -236,7 +236,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._reply(403, {
                 "error_code": "dashboard_auth",
                 "error": ("서버에 연결됐지만 이 탭의 인증 정보가 없습니다. 같은 브라우저 프로필에서 실행기가 연 탭을 확인하세요. "
-                          "모두 닫았다면 Almond DB Dashboard.cmd를 다시 실행해 DB를 선택하세요."
+                          "모두 닫았다면 RhinoBeyond DB Dashboard.cmd를 다시 실행해 DB를 선택하세요."
                           if self.server.tab_channel else "대시보드 인증이 만료되었습니다. 패널을 다시 열어 주세요."),
             })
             return False
@@ -430,7 +430,7 @@ def _serve(server):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Almond SQLite 읽기 전용 대시보드")
+    parser = argparse.ArgumentParser(description="RhinoBeyond SQLite 읽기 전용 대시보드")
     parser.add_argument("database", nargs="?", help="SQLite DB 파일 경로")
     parser.add_argument("--port", type=int, default=18765, help="기본값: 18765 (0은 자동 선택)")
     parser.add_argument("--no-browser", action="store_true")
@@ -443,7 +443,7 @@ def main(argv=None):
         # The embedded Rhino panel reads its private launch URL from a pipe.
         embedded = args.no_browser and args.port == 0
         address = server.url if embedded else server.origin + "/"
-        print(f"Almond DB Dashboard: {address}", flush=True)
+        print(f"RhinoBeyond DB Dashboard: {address}", flush=True)
         print("읽기 전용 · 종료: 이 창에서 Ctrl+C", flush=True)
         if not embedded:
             launch = server.prepare_launch()

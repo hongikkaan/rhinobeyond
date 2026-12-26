@@ -10,7 +10,7 @@
    - 렌더링 키: `base_color`(RGB 정수 3개 `0..255`), `metallic`·`roughness`·`opacity`(각각 숫자 `0..1`).
 3. 저장 후 인덱스를 다시 읽도록 세션을 재연결한다.
    - beyond: `connect_04-disconnect` tool로 해제한 뒤 `connect_02-session` tool로 같은 문서에 다시 연결한다.
-   - RhinoTerminal: `/exit` 후 같은 문서에서 `almond`를 다시 시작한다.
+   - RhinoTerminal: `/exit` 후 `codex` 또는 `agy`를 다시 시작하고 같은 문서에 연결한다.
 4. 재연결 후 `model_04-list_materials` tool의 `query`에 새 `material_id`를 넣어 등록을 확인한 뒤 `model_01-assign_material` tool로 지정한다.
 
 ## 2. 구법 (`construction_detail` · `research_01-get_construction_guidance`)

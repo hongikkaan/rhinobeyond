@@ -25,22 +25,22 @@ def check_source(root: Path) -> None:
             or url.scheme != "file" or url.netloc not in {"", "localhost"}
             or Path(url2pathname(url.path)).resolve() != root):
         raise RuntimeError("The solver's editable installation must point to its registered checkout.")
-    spec = importlib.util.find_spec("almond_mcp")
+    spec = importlib.util.find_spec("rhinobeyond")
     if spec is None or not spec.origin or Path(spec.origin).resolve() not in {
-            source / "almond_mcp.py", source / "__init__.py"}:
+            source / "rhinobeyond.py", source / "__init__.py"}:
         raise RuntimeError("The solver import resolves outside its registered checkout.")
-    import almond_mcp
-    if (Path(almond_mcp.__file__).resolve() != source / "__init__.py"
-            or [Path(path).resolve() for path in almond_mcp.__path__] != [source]):
+    import rhinobeyond
+    if (Path(rhinobeyond.__file__).resolve() != source / "__init__.py"
+            or [Path(path).resolve() for path in rhinobeyond.__path__] != [source]):
         raise RuntimeError("The solver package loaded from another source.")
 
 
 def main() -> int:
     try:
         check_source(Path(__file__).resolve().parents[2])
-        from almond_mcp.runtime.library_paths import configure_library_paths
+        from rhinobeyond.runtime.library_paths import configure_library_paths
         configure_library_paths()
-        from almond_mcp.analysis.structure_study import main as run
+        from rhinobeyond.analysis.structure_study import main as run
         sys.stdin.reconfigure(encoding="utf-8-sig")
         sys.stdout.reconfigure(encoding="utf-8")
         return run(sys.stdin, sys.stdout)

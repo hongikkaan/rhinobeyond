@@ -1,6 +1,6 @@
 using Rhino;
 
-namespace AlmondEngine;
+namespace RhinoBeyond.Engine;
 
 /// <summary>The authenticated UI-thread request, independent of its transport envelope.</summary>
 public sealed record BridgeDispatchContext(RhinoDoc Document, string ModelPath, uint DocumentSerial,

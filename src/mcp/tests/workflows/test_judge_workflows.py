@@ -1,4 +1,4 @@
-"""Offline workflow tests for almond_mcp.judge public tools (judge_01..judge_05)."""
+"""Offline workflow tests for rhinobeyond.judge public tools (judge_01..judge_05)."""
 from __future__ import annotations
 
 import json
@@ -12,10 +12,10 @@ from PIL import Image, ImageDraw
 import pypdfium2 as pdfium
 import pytest
 
-from almond_mcp.capture import tools as capture_tools
-from almond_mcp.judge import opengateway_decisions as decisions
-from almond_mcp.judge import tools as judge_tools
-from almond_mcp.public_names import PUBLIC_TOOL_NAMES
+from rhinobeyond.capture import tools as capture_tools
+from rhinobeyond.judge import opengateway_decisions as decisions
+from rhinobeyond.judge import tools as judge_tools
+from rhinobeyond.public_names import PUBLIC_TOOL_NAMES
 
 
 @pytest.fixture(autouse=True)
@@ -24,8 +24,8 @@ def no_gateway(monkeypatch, tmp_path):
     https = Mock(side_effect=AssertionError("unexpected HTTPS connection"))
     monkeypatch.setattr(decisions, "_token", token)
     monkeypatch.setattr(decisions.http.client, "HTTPSConnection", https)
-    monkeypatch.setenv("ALMOND_TEST_ROOT", str(tmp_path))
-    monkeypatch.setenv("ALMOND_JUDGE_ALLOW_SEND", "0")
+    monkeypatch.setenv("RHINOBEYOND_TEST_ROOT", str(tmp_path))
+    monkeypatch.setenv("RHINOBEYOND_JUDGE_ALLOW_SEND", "0")
     yield
     token.assert_not_called()
     https.assert_not_called()
@@ -116,12 +116,12 @@ def test_public_tool_names_avoid_double_underscore_and_length_overflow():
         assert "__" not in public_name, public_name
         normalized = public_name.replace("-", "_")
         assert "__" not in normalized, public_name
-        # Longest client namespace prefix is mcp__rhino_almond__ (19 chars); OpenAI/MCP limit is 64.
-        assert len(f"mcp__rhino_almond__{normalized}") <= 64, public_name
+        # Longest client namespace prefix is mcp__rhinobeyond__ (18 chars); OpenAI/MCP limit is 64.
+        assert len(f"mcp__rhinobeyond__{normalized}") <= 64, public_name
 
 
 def test_judge_01_review_path_containment_and_offline_guard(tmp_path, monkeypatch, call_tool):
-    monkeypatch.setenv("ALMOND_PROJECT_ROOT", str(tmp_path))
+    monkeypatch.setenv("RHINOBEYOND_PROJECT_ROOT", str(tmp_path))
     server = FastMCP("Judge review")
     judge_tools.register(server, SimpleNamespace(_send_and_receive=lambda _raw: "{}"))
 
@@ -141,8 +141,8 @@ def test_judge_01_review_path_containment_and_offline_guard(tmp_path, monkeypatc
     bad_reply, bad_meta = call_tool(server, "judge_01-review", request=bad_media_req)
     assert bad_reply.is_error and bad_meta["error_code"] == "invalid_media"
 
-    # Offline test guard blocks live transmission when ALMOND_TEST_ROOT is active
-    monkeypatch.setenv("ALMOND_TEST_ROOT", str(tmp_path))
+    # Offline test guard blocks live transmission when RHINOBEYOND_TEST_ROOT is active
+    monkeypatch.setenv("RHINOBEYOND_TEST_ROOT", str(tmp_path))
     guarded_reply, guarded_meta = call_tool(server, "judge_01-review", request=req)
     assert guarded_reply.is_error and guarded_meta["error_code"] == "offline_test_guard"
 
@@ -158,7 +158,7 @@ def test_judge_01_review_path_containment_and_offline_guard(tmp_path, monkeypatc
 
 
 def test_judge_02_inspect_pdf_and_zoom_image_interop(tmp_path, monkeypatch, call_tool):
-    monkeypatch.setenv("ALMOND_PROJECT_ROOT", str(tmp_path))
+    monkeypatch.setenv("RHINOBEYOND_PROJECT_ROOT", str(tmp_path))
     (tmp_path / "out").mkdir()
     p1 = _sheet()
     p2_removed = Image.new("RGB", (1200, 848), (255, 255, 255))
@@ -206,7 +206,7 @@ def test_judge_02_inspect_pdf_and_zoom_image_interop(tmp_path, monkeypatch, call
 
 
 def test_judge_03_feedback_and_04_view_tools(tmp_path, monkeypatch, call_tool):
-    monkeypatch.setenv("ALMOND_PROJECT_ROOT", str(tmp_path))
+    monkeypatch.setenv("RHINOBEYOND_PROJECT_ROOT", str(tmp_path))
     _sheet().save(tmp_path / "base.png")
     _sheet(red_x=True, blue_circle=True).save(tmp_path / "fb.png")
     _sheet().save(tmp_path / "after.png")
@@ -268,11 +268,11 @@ def test_judge_03_feedback_and_04_view_tools(tmp_path, monkeypatch, call_tool):
 
 @pytest.fixture
 def claims_db(tmp_path, monkeypatch):
-    monkeypatch.setenv("ALMOND_PROJECT_ROOT", str(tmp_path))
-    almond_dir = tmp_path / ".almond"
-    almond_dir.mkdir()
+    monkeypatch.setenv("RHINOBEYOND_PROJECT_ROOT", str(tmp_path))
+    rhinobeyond_dir = tmp_path / ".rhinobeyond"
+    rhinobeyond_dir.mkdir()
 
-    db_path = almond_dir / "scene.sqlite3"
+    db_path = rhinobeyond_dir / "scene.sqlite3"
     conn = sqlite3.connect(str(db_path))
     try:
         conn.execute(
@@ -287,7 +287,7 @@ def claims_db(tmp_path, monkeypatch):
         )
         conn.execute(
             "INSERT INTO generation_plans VALUES (?, ?, ?, ?, ?)",
-            ("plan_p1", "1층 구축", 1, ".almond/produced/plan_p1", ""),
+            ("plan_p1", "1층 구축", 1, ".rhinobeyond/produced/plan_p1", ""),
         )
         conn.execute(
             "INSERT INTO plan_versions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -300,7 +300,7 @@ def claims_db(tmp_path, monkeypatch):
                 "근거",
                 "[]",
                 json.dumps(["file: existing_submit.pdf"]),
-                ".almond/produced/plan_p1/01",
+                ".rhinobeyond/produced/plan_p1/01",
                 "",
                 "running",
             ),

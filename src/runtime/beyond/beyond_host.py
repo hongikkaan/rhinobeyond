@@ -1,4 +1,4 @@
-"""The beyond MCP host for local AlmondRhino connections."""
+"""The beyond MCP host for local RhinoBeyond connections."""
 from __future__ import annotations
 
 import asyncio
@@ -20,13 +20,13 @@ from mcp.client.session import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
 from mcp.server.lowlevel.server import Server
 from mcp.server.stdio import stdio_server
-from almond_mcp.context.policy import policy_result
-from almond_mcp.modeling_guidance import startup_instructions
-from almond_mcp.output_contracts import public_tool_contract
-from almond_mcp.asset.category_menu import TOOLS as CATEGORY_TOOLS, category_examples, category_input_schema
-from almond_mcp.model.face_edit import unconfirmed as unconfirmed_face_edit
-from almond_mcp.drawing.plan_section import unconfirmed_result as unconfirmed_plan_section
-from almond_mcp.tool_response import without_duplicate_text
+from rhinobeyond.context.policy import policy_result
+from rhinobeyond.modeling_guidance import startup_instructions
+from rhinobeyond.output_contracts import public_tool_contract
+from rhinobeyond.asset.category_menu import TOOLS as CATEGORY_TOOLS, category_examples, category_input_schema
+from rhinobeyond.model.face_edit import unconfirmed as unconfirmed_face_edit
+from rhinobeyond.drawing.plan_section import unconfirmed_result as unconfirmed_plan_section
+from rhinobeyond.tool_response import without_duplicate_text
 
 from host_runtime import (DATA, PYTHON, ROOT, VERSION, WORKER_STATE_TOOL, check_contract, catalog_identity,
                           load_catalog, validate_worker_tools)
@@ -37,8 +37,9 @@ from capture_menu import apply_menu_schema, common_mode_ids
 from execution_recovery import ExecutionRecoveryStore, read_bound_execution
 from execution_invocation import GET_EXECUTION, ExecutionInvocations, Invocation, json_result, error_result, result_dict
 from session_close import SessionCloser
+from retained_records import session_environment
 
-DESCRIPTION = 'beyond는 AlmondRhino를 통해 Rhino의 건축 설계·모델링·도면 작업과 연결 관리를 제공합니다.'
+DESCRIPTION = 'beyond는 RhinoBeyond를 통해 Rhino의 건축 설계·모델링·도면 작업과 연결 관리를 제공합니다.'
 RESPONSE_STRUCTURED_ONLY = "structured_only"
 RESPONSE_INCLUDE_TEXT = "include_text"
 UNSAVED_DOCUMENT = ("Save this Rhino document as a local .3dm, then refresh "
@@ -120,7 +121,7 @@ def _membership_guide_connection(result: types.CallToolResult, connection_id: st
 def exposed_tools(catalog: dict, *, mode_ids=()) -> list[types.Tool]:
     worker_tools = {tool["name"]: tool for tool in catalog["tools"]}
     if worker_tools.keys() & set(MANAGEMENT_TOOLS):
-        raise RuntimeError("Management tool name collides with Almond.")
+        raise RuntimeError("Management tool name collides with RhinoBeyond.")
     tools = []
     for name in (*worker_tools, *MANAGEMENT_TOOLS):
         contract = public_tool_contract(name)
@@ -205,7 +206,7 @@ def host_lease(data: Path, record: dict):
         except OSError as exc:
             if exc.errno not in (32, 33):
                 raise
-            raise HostInUse("A legacy/previous Almond stdio host is active. Finish its work and restart that MCP client to load the updated adapter.") from exc
+            raise HostInUse("A legacy/previous RhinoBeyond stdio host is active. Finish its work and restart that MCP client to load the updated adapter.") from exc
         key = _host_lock_key(record)
         try:
             leases.enter_context(ExclusiveFile(directory / (key + ".lock")))
@@ -241,7 +242,7 @@ class Worker:
         self.owner = None
 
     async def start(self):
-        self.owner = asyncio.create_task(self._own(), name="Almond worker")
+        self.owner = asyncio.create_task(self._own(), name="RhinoBeyond worker")
         await asyncio.shield(self.ready)
 
     async def _own(self):
@@ -250,8 +251,8 @@ class Worker:
             args=["-B", "-u", str(ROOT / "external_worker.py"), "--session",
                   self.binding["ready_path"], "--port", str(self.binding["port"]),
                   "--connection-id", self.connection_id],
-            env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1", ALMONDRHINO_SESSION_TOKEN=self.binding["token"],
-                     ALMONDRHINO_CATALOG_ID=catalog_identity(self.catalog)),
+            env=dict(session_environment(os.environ), PYTHONDONTWRITEBYTECODE="1", RHINOBEYOND_WORKER_SESSION_TOKEN=self.binding["token"],
+                     RHINOBEYOND_WORKER_CATALOG_ID=catalog_identity(self.catalog)),
             cwd=str(ROOT),
         )
         try:
@@ -299,8 +300,8 @@ class Worker:
 
     async def call(self, name: str, arguments: dict, *, caller_request_id=None):
         if self.session is None:
-            raise RuntimeError("Almond worker is disconnected.")
-        meta = {"almond/caller_request_id": caller_request_id} if caller_request_id else None
+            raise RuntimeError("RhinoBeyond worker is disconnected.")
+        meta = {"rhinobeyond/caller_request_id": caller_request_id} if caller_request_id else None
         return await self.session.call_tool(name, arguments, meta=meta)
 
     async def state(self):
@@ -501,7 +502,7 @@ class Broker:
 
     async def start_session(self, model_path: str, request_id: str):
         if self.closing:
-            raise RuntimeError("Almond external host is closing.")
+            raise RuntimeError("RhinoBeyond external host is closing.")
         if not isinstance(request_id, str) or not request_id.strip() or len(request_id) > 128:
             raise ValueError("A nonempty request_id of at most 128 characters is required.")
         attempt = self.starts.get(request_id)
@@ -552,7 +553,7 @@ class Broker:
         now = time.time()
         if not conn.connected_at:
             conn.connected_at = now
-        client_label = os.environ.get("ALMOND_CLIENT_NAME") or Path(sys.argv[0]).stem or "beyond"
+        client_label = os.environ.get("RHINOBEYOND_CLIENT_NAME") or Path(sys.argv[0]).stem or "beyond"
         payload = {
             "host_id": conn.host_id,
             "model_path": conn.binding.get("model_path", ""),
@@ -624,7 +625,7 @@ class Broker:
 
     async def connect(self, host_id: str, model_path: str, takeover: bool = False):
         if self.closing:
-            raise RuntimeError("Almond external host is closing.")
+            raise RuntimeError("RhinoBeyond external host is closing.")
         self.contract_check(self.catalog)
         if host_id in self.host_connections:
             conn = self.connections[self.host_connections[host_id]]
@@ -656,7 +657,7 @@ class Broker:
         self.host_connections[host_id] = connection_id
         def ensure_open():
             if self.closing or conn.closing:
-                raise RuntimeError("Almond external host closed while this connection was starting.")
+                raise RuntimeError("RhinoBeyond external host closed while this connection was starting.")
 
         async with conn.lock:
             try:
@@ -678,6 +679,9 @@ class Broker:
                     raise RuntimeError(
                         f"Rhino is currently {description.get('state')}: {description.get('reason') or 'waiting for previous session cleanup.'}"
                     )
+                # Reject unresolved project storage before native attachment creates a generation.
+                from project import project_paths
+                project_paths(current_model, create=False)
                 conn.binding = await conn.control.request(
                     "attach", model_path=model_path, document_serial=description["document_serial"],
                     pid=record["pid"], process_start_ticks=record["process_start_ticks"], session_token=conn.token)
@@ -685,7 +689,7 @@ class Broker:
                 if (conn.binding.get("storage_protocol") != 2 or
                         not conn.binding.get("session_dir") or not conn.binding.get("ready_path")
                         or not conn.binding.get("call_root")):
-                    raise RuntimeError("This Rhino plugin does not support shared storage sessions. Load the updated AlmondRhino build.")
+                    raise RuntimeError("This Rhino plugin does not support shared storage sessions. Load the updated RhinoBeyond build.")
                 if self.watcher is None:
                     self.watcher = self.watcher_factory(self.binding_changed)
                 await self.watcher.add(connection_id, conn.binding)
@@ -805,8 +809,8 @@ class Broker:
             raise RuntimeError("A call is still running. Wait for its result before disconnecting.")
         result = await self._dispose(conn)
         if not result["released"]:
-            raise RuntimeError("Almond worker closed; Rhino is retaining ownership until native work drains. "
-                               "Check the document and Almond connection status before reconnecting. " + result["reason"])
+            raise RuntimeError("RhinoBeyond worker closed; Rhino is retaining ownership until native work drains. "
+                               "Check the document and RhinoBeyond connection status before reconnecting. " + result["reason"])
         reply = {"released": True}
         if result["reason"]:
             reply["reason"] = result["reason"]
@@ -841,7 +845,7 @@ class Broker:
                     raise ValueError("connect_04-disconnect tool takes no arguments.")
                 return json_result(await asyncio.shield(self.spawn(self.disconnect(connection_id))), name)
             if name not in self.worker_tool_names:
-                raise RuntimeError("Unknown Almond tool.")
+                raise RuntimeError("Unknown RhinoBeyond tool.")
             if name == "script_03-get_execution" and arguments.get("request_id"):
                 binding = await asyncio.to_thread(self.recovery_store.find_binding, arguments["request_id"],
                                                   connection_id=connection_id)

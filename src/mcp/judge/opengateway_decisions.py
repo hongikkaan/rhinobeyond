@@ -188,7 +188,7 @@ def _token() -> str:
 
 
 def _post(body: bytes) -> dict:
-    if os.environ.get("ALMOND_TEST_ROOT") and os.environ.get("ALMOND_JUDGE_ALLOW_SEND") != "1":
+    if os.environ.get("RHINOBEYOND_TEST_ROOT") and os.environ.get("RHINOBEYOND_JUDGE_ALLOW_SEND") != "1":
         raise JudgeError("offline_test_guard", "오프라인 검사 환경에서는 외부 OpenGateway 전송이 차단됩니다.")
     token = _token()
     conn = http.client.HTTPSConnection("apis.opengateway.ai", timeout=45)

@@ -76,9 +76,13 @@ public class Script
         var meshes = objects.Where(o => o.Geometry is Mesh).Select(o => (Mesh)o.Geometry).ToArray();
         var parts = objects.Select(o => {
             var box = o.Geometry.GetBoundingBox(true); var mesh = o.Geometry as Mesh;
+            var currentPath = o.Attributes.GetUserString("rhinobeyond:source_component_path");
+            var originalPath = o.Attributes.GetUserString("almond:source_component_path");
+            if (currentPath != null && originalPath != null && currentPath != originalPath)
+                throw new Exception("Conflicting source component paths");
             return new {
                 object_id = o.Id.ToString(), name = o.Name, type = o.ObjectType.ToString(),
-                component_path = o.Attributes.GetUserString("almond:source_component_path"),
+                component_path = currentPath ?? originalPath,
                 block_definition = o is InstanceObject instance ? instance.InstanceDefinition.Name : null,
                 block_member_count = o is InstanceObject block ? (int?)block.InstanceDefinition.GetObjects().Length : null,
                 layer = d.Layers[o.Attributes.LayerIndex].FullPath,
@@ -205,7 +209,7 @@ public class Script
             .Select(view => prefix + "-" + view + ".png")
             .Select(name => new { file = name, sha256 = Hash(Path.Combine(config.job_dir, name)) }).ToArray();
         Write(Path.Combine(config.job_dir, config.stage + ".json"), new {
-            schema = "almond-asset-preparation/v2", status = "passed", stage = config.stage,
+            schema = "rhinobeyond-asset-preparation/v2", status = "passed", stage = config.stage,
             operation_id = config.operation_id, source_sha256 = config.source_sha256,
             summary = summary, previews = previews
         });

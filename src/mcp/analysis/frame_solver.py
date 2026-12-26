@@ -768,7 +768,7 @@ _ALPHA = {"a0": 0.13, "a": 0.21, "b": 0.34, "c": 0.49, "d": 0.76}
 def member_utilization(er: ElementResult, e: Element, gamma_m0: float = 1.0, gamma_m1: float = 1.0,
                        plastic: bool = False) -> None:
     """Element-level screening check, EN 1993-1-1 simplified (strength checks only for timber/concrete).
-    Almond's validation replaces it for steel members with the per-member checks in ec3.py (section
+    RhinoBeyond's validation replaces it for steel members with the per-member checks in ec3.py (section
     class, both buckling axes, Annex B interaction); this one remains for direct frame_solver use:
     - cross-section 6.2.1(7): |N|/N_Rd + |My|/M_Rd,y + |Mz|/M_Rd,z (CHS: resultant moment),
       elastic moduli by default (conservative, any class but 4), plastic when ``plastic`` and

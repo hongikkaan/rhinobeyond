@@ -1,5 +1,5 @@
 {
-  "source_sha256": "9da9114b10c62ece6af8236204d0773d1063a59f793362154f003ff5482d2389",
+  "source_sha256": "a2b733b4b464abdd5d8d3552cb2ef7a9fb3e88d26bfb0562bfede7cf23f6a71a",
   "operations": {
     "search_drawing_assets": "asset_00-search_list",
     "get_drawing_asset": "asset_01-get",
@@ -2037,7 +2037,7 @@
           },
           "artifact_name": {
             "type": "string",
-            "description": "선택적 폴더명 재정의. 생략하면 `parent_plan` 계층에 따라 `.almond/produced/<file_id>/<상위 plan_id>/<plan_id>`를 자동 사용. 버전 번호(`01`/`v01`/`Version_01` 등)는 입력 불가."
+            "description": "선택적 폴더명 재정의. 생략하면 `parent_plan` 계층에 따라 `.rhinobeyond/produced/<file_id>/<상위 plan_id>/<plan_id>`를 자동 사용. 버전 번호(`01`/`v01`/`Version_01` 등)는 입력 불가."
           },
           "grounding": {
             "anyOf": [{"type":"string"}, {"type":"null"}],
@@ -2219,7 +2219,7 @@
               },
               "plan_artifact_dir": {
                 "type": "string",
-                "description": "버전별 폴더를 담는 Plan 루트(`.almond/produced/<상위 plan_id>/<plan_id>`)."
+                "description": "버전별 폴더를 담는 Plan 루트(`.rhinobeyond/produced/[<file_id>/]<상위 plan_id>/<plan_id>`)."
               },
               "previous_id": {"anyOf": [{"type":"string"},{"type":"null"}]},
               "scene_ids": {"type": "array", "items": {"type":"string"}},
@@ -2504,7 +2504,7 @@
           },
           "output_refs": {
             "anyOf": [{"type":"array","items":{"type":"string"}}, {"type":"null"}],
-            "description": "이번 Plan 버전에서 만들어 제출한 구체적 설계 산출물 배열(전체 교체). 예: `file: .almond/produced/<file_id>/plan_xxx/01/review.pdf`, `layout: 1F_PLAN`, `named view: Entry_Iso`. 작업 중인 `.3dm` 프로젝트 모델 파일은 여기에 넣지 말고 `file_name`에 등록한다. 생략·`null`은 유지, `[]`는 비운다."
+            "description": "이번 Plan 버전에서 만들어 제출한 구체적 설계 산출물 배열(전체 교체). 예: `file: .rhinobeyond/produced/<file_id>/plan_xxx/01/review.pdf`, `layout: 1F_PLAN`, `named view: Entry_Iso`. 작업 중인 `.3dm` 프로젝트 모델 파일은 여기에 넣지 말고 `file_name`에 등록한다. 생략·`null`은 유지, `[]`는 비운다."
           },
           "parent_plan": {
             "anyOf": [{"type":"array","items":{"type":"string"}}, {"type":"null"}],
@@ -7888,7 +7888,7 @@
                 }
               ]
             },
-            "description": "`ALMOND_IN_` 포트 이름과 `input_ports`의 타입·단위·필수 조건을 사용한다."
+            "description": "기존 감사 대상 정의의 `ALMOND_IN_` 포트 이름과 `input_ports`의 타입·단위·필수 조건을 사용한다."
           },
           "seed": {"anyOf": [{"type":"integer"},{"type":"null"}], "description": "확률적 정의에만 정수 시드 사용"},
           "timeout_s": {"type": "number", "description": "솔버 시간 한도(초). 0 초과, 600 이하. · 기본값 60.0", "default": 60}
@@ -8267,7 +8267,7 @@
           "connection_id": {"type": "string", "pattern": "^[0-9a-f]{32}$", "minLength": 32, "maxLength": 32},
           "output_path": {
             "type": "string",
-            "description": "`.almond/produced/` 또는 `.almond/tmp/` 내부의 .pdf 저장 경로. 상대경로는 활성 Plan 폴더(미지정 시 `.almond/tmp/exports/`) 기준. 생략 시 활성 Plan/연결 임시 폴더에 저장."
+            "description": "`.rhinobeyond/produced/` 또는 `.rhinobeyond/tmp/` 내부의 .pdf 저장 경로. 상대경로는 활성 Plan 폴더(미지정 시 `.rhinobeyond/tmp/exports/`) 기준. 생략 시 활성 Plan/연결 임시 폴더에 저장."
           },
           "layout_names": {
             "anyOf": [{"type":"array","items":{"type":"string"}}, {"type":"null"}],
@@ -8428,7 +8428,7 @@
       }
     },
     "drawing_10-manage_detail": {
-      "description": "Layout 위의 Detail 뷰포트를 생성·수정·삭제한다. 용지 경계(mm)·축척·Named View·표시 모드·클리핑 평면·잠금 상태를 Rhino Undo 기록 안에서 적용하고 갱신된 Detail 메타데이터를 반환한다. `create`에서 `clipping_plane_ids`가 비어 있지 않고 `display_mode`를 생략하면 비-PlanSection 클리핑/3D 뷰용 `AGENT_Section`을 자동 적용한다(PlanSection 2D 도면은 Recipe의 `ALMOND Drawing` 등을 지정).",
+      "description": "Layout 위의 Detail 뷰포트를 생성·수정·삭제한다. 용지 경계(mm)·축척·Named View·표시 모드·클리핑 평면·잠금 상태를 Rhino Undo 기록 안에서 적용하고 갱신된 Detail 메타데이터를 반환한다. `create`에서 `clipping_plane_ids`가 비어 있지 않고 `display_mode`를 생략하면 설치된 `AGENT_Section`을 사용할 수 있으면 자동 적용한다. 사용할 수 없으면 Rhino 기본 모드를 유지하고 경고를 반환한다. PlanSection 2D 도면에는 해당 문서에서 사용 가능한 Recipe 표시 모드 이름 또는 ID를 지정한다.",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -8447,7 +8447,7 @@
           "named_view": {"type": "string", "description": "적용할 Named View 이름 또는 ID."},
           "display_mode": {
             "type": "string",
-            "description": "적용할 표시 모드 이름 또는 ID. PlanSection 2D는 Recipe 모드(`ALMOND Drawing`), 비-PlanSection 클리핑/3D는 `AGENT_Section` 권장(`create`에서 `clipping_plane_ids` 지정 시 기본 자동 적용)."
+            "description": "적용할 표시 모드 이름 또는 ID. PlanSection 2D는 해당 문서에 설치된 Recipe 표시 모드, 비-PlanSection 클리핑/3D는 `AGENT_Section` 권장(`create`에서 `clipping_plane_ids` 지정 시 사용 가능한 경우 자동 적용)."
           },
           "clipping_plane_ids": {
             "anyOf": [{"type":"array","items":{"type":"string"}}, {"type":"null"}],
@@ -9510,14 +9510,14 @@
       }
     },
     "judge_05-audit_claims": {
-      "description": "완료 보고 직전 또는 여러 지시를 받았을 때 현재 프로젝트 `.almond/scene.sqlite3`의 Plan 기록(`output_refs` 실존·`.3dm` 혼입·`takeaways` 성격)을 읽기 전용으로 확인한다. 최종 PDF의 SHA-256 영수증과 미검수 페이지, intersect_01-find tool의 미판정 쌍(`unassessed_pairs`), 레이어 명명 규약(`M::*`, `D::*`, `ASSETS::ASSETS`), 플롯박스 초과 치수를 대조한다. 후보 항목·보고문·조회한 회차에서 질문이 생기면 지시 맥락, 후보 항목, 보고문, 로컬 대조 결과와 해당 Plan 요약을 OpenGateway의 `sionic-ai/decider-4b`에 보내 적용 범위와 과장 보고 여부를 점검한다. Plan에 지정한 회차나 활성 회차가 없으면 `plan_version_not_found`와 회차 번호를 알리고 그 회차의 질문과 요약을 제외한다. 남은 질문이 없으면 전송 없이 `local_only`로 반환한다.",
+      "description": "완료 보고 직전 또는 여러 지시를 받았을 때 현재 프로젝트 `.rhinobeyond/scene.sqlite3`의 Plan 기록(`output_refs` 실존·`.3dm` 혼입·`takeaways` 성격)을 읽기 전용으로 확인한다. 최종 PDF의 SHA-256 영수증과 미검수 페이지, intersect_01-find tool의 미판정 쌍(`unassessed_pairs`), 레이어 명명 규약(`M::*`, `D::*`, `ASSETS::ASSETS`), 플롯박스 초과 치수를 대조한다. 후보 항목·보고문·조회한 회차에서 질문이 생기면 지시 맥락, 후보 항목, 보고문, 로컬 대조 결과와 해당 Plan 요약을 OpenGateway의 `sionic-ai/decider-4b`에 보내 적용 범위와 과장 보고 여부를 점검한다. Plan에 지정한 회차나 활성 회차가 없으면 `plan_version_not_found`와 회차 번호를 알리고 그 회차의 질문과 요약을 제외한다. 남은 질문이 없으면 전송 없이 `local_only`로 반환한다.",
       "input_schema": {
         "type": "object",
         "properties": {
           "connection_id": {"type": "string", "pattern": "^[0-9a-f]{32}$", "minLength": 32, "maxLength": 32},
           "plan_id": {
             "anyOf": [{"type":"string"}, {"type":"null"}],
-            "description": "현재 프로젝트 .almond/scene.sqlite3에서 읽기 전용으로 검증할 Plan ID."
+            "description": "현재 프로젝트 .rhinobeyond/scene.sqlite3에서 읽기 전용으로 검증할 Plan ID."
           },
           "version_no": {
             "anyOf": [{"type":"integer"}, {"type":"null"}],

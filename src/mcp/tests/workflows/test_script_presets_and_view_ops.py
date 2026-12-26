@@ -4,10 +4,10 @@ from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
-from almond_mcp.capture import manipulation
-from almond_mcp.drawing import plan_section
-from almond_mcp.script import source as script_source
-from almond_mcp.script import tools as script_tools
+from rhinobeyond.capture import manipulation
+from rhinobeyond.drawing import plan_section
+from rhinobeyond.script import source as script_source
+from rhinobeyond.script import tools as script_tools
 
 
 def test_plan_section_strips_stray_quotes_from_uuid_keys():

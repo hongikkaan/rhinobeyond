@@ -2,7 +2,7 @@ using System;
 using System.IO;
 using System.Security.Cryptography;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     internal static class AssetFileHash
     {

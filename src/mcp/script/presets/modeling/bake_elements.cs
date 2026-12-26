@@ -1,5 +1,5 @@
 // Preset: modeling/bake_elements.cs
-// Runs inside Almond RhinoCode C# statement-body wrapper (doc, result_json, project_root, artifact_dir, JObject, JArray, Formatting are in scope).
+// Runs inside RhinoBeyond RhinoCode C# statement-body wrapper (doc, result_json, project_root, artifact_dir, JObject, JArray, Formatting are in scope).
 // Idempotent 2D/3D element baker: tags created objects with UserText (rb:batch_id, rb:elem_id, rb:bake_mode, rb:elem_kind)
 // and deletes/replaces prior baked geometry for the same batch_id/elem_id on re-bake (2d <-> 3d without leftover artifacts).
 var p = JObject.Parse(/*__PRESET_PARAMS_JSON__*/"{}");

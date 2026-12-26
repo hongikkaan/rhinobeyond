@@ -1,6 +1,6 @@
-# Almond in Rhino: the Structure workspace
+# RhinoBeyond in Rhino: the Structure workspace
 
-This tutorial shows how to check a structure inside Rhino 8 with Almond. You draw the frame, set the loads, run the analysis, and read where it bends, how hard each member works and whether it could buckle. Change a size and check again in seconds.
+This tutorial shows how to check a structure inside Rhino 8 with RhinoBeyond. You draw the frame, set the loads, run the analysis, and read where it bends, how hard each member works and whether it could buckle. Change a size and check again in seconds.
 
 It covers the Rhino panel. Every step can also be driven by Claude or another MCP client (see [Use it from Claude](#8-use-it-from-claude)).
 
@@ -14,14 +14,14 @@ It covers the Rhino panel. Every step can also be driven by Claude or another MC
 
 Follow [AGENTS.md](../../../../AGENTS.md) for the personal checkout's first installation and updates.
 The registered `plugin-runtime` contains the ready-to-load RHP and dependencies.
-The panel uses the registered checkout's Python environment and solver launcher. See the [solver installation contract](../SPEC.md#in-the-almond-panel).
+The panel uses the registered checkout's Python environment and solver launcher. See the [solver installation contract](../SPEC.md#in-the-rhinobeyond-panel).
 See the [Rhino quickstart](../../asset/guides/rhino-archive-quickstart.md) for panel operation and the optional MCP workflow.
 
 ## 1. Draw the structure as lines
 
-Almond analyses **centre lines**: one curve for each beam and each column, meeting at the joints. Keep them on their own layer.
+RhinoBeyond analyses **centre lines**: one curve for each beam and each column, meeting at the joints. Keep them on their own layer.
 
-| What you draw | What Almond does with it |
+| What you draw | What RhinoBeyond does with it |
 |---|---|
 | Curves (lines, polylines, arcs) | Members. Crossing curves are split at every crossing, so a continuous arch or beam drawn as one curve becomes several members. |
 | Rhino **point** objects | Supports. Without points, the lowest nodes become the supports. |
@@ -42,9 +42,9 @@ The panel's **Override beam section** sets one tube size for every member and ta
 
 ## 2. Open the Structure workspace
 
-Type `AlmondStructure` in Rhino's command line, or run `Almond` and click **Structure**. The panel opens beside the viewport, on the **Model** tab, and checks its engines. Wait for **Native engine ready** under the engine choice.
+Type `BeyondStructure` in Rhino's command line, or run `Beyond` and click **Structure**. The panel restores your last tab and checks its engines. Select **Model** to begin. Wait for **Native engine ready** under the engine choice.
 
-Leave **Engine** on **Almond native · built in**. Choose Karamba3D only for shells and surfaces.
+Leave **Engine** on **RhinoBeyond native · built in**. Choose Karamba3D only for shells and surfaces.
 
 ## 3. Capture the frame
 
@@ -77,7 +77,7 @@ The workspace is split into five tabs. **Run** and its status line stay in view 
 | **Loads** | Total imposed load | 0 kN | One extra load shared over the free nodes. Use 0 when you give floor loads. |
 | | Floor imposed load, build-up | 2.0 and 1.0 kN/m² | People and furniture (Q); the floor's own weight (G). |
 | | Include self-weight | On | The members' own weight. |
-| | Loads from placed Almond models | Off | Adds the real weight of placed library items, such as a filled bath. |
+| | Loads from placed RhinoBeyond models | Off | Adds the real weight of placed library items, such as a filled bath. |
 | **Supports** | Restraint | Pinned | The cautious choice; *Fixed* also restrains rotation. |
 | | Connections | Rigid joints | *Simple · pinned beam ends* for typical bolted steel or timber. |
 | | Support locations | Points, else lowest nodes | *Require selected points* refuses a model without support points. |
@@ -114,7 +114,7 @@ Under the results:
 
 ## 6. Every member: the Results panel
 
-Click **Open full results ↗**, or type `AlmondResults`. The **Almond Results** panel opens as a tab beside the Almond panel and refreshes after every run. Both panels have their own icon in Rhino's panel strip: the red **a** for Almond, and the sheet with three bars for Almond Results.
+Click **Open full results ↗**, or type `BeyondResults`. The **RhinoBeyond Results** panel opens as a tab beside the RhinoBeyond panel and refreshes after every run. Use the panel titles to distinguish RhinoBeyond from RhinoBeyond Results.
 
 | Tab | What it lists |
 |---|---|
@@ -135,7 +135,7 @@ Click **Open full results ↗**, or type `AlmondResults`. The **Almond Results**
 - **Steel is the checked case.** Concrete, timber and aluminium are **indicative**: forces, deflection and stability are computed, but their own codes (EN 1992, EN 1995, EN 1999) are not applied, so there is no capacity pass/fail. Excess deflection and instability still fail.
 - **Gravity loads only.** Self-weight, floors, people, placed items, and the code's sway imperfection. Wind is not checked yet. Snow is entered by you as an area or total load.
 - **Not yet covered:** member bow imperfections (EN 1993 5.3.2(6)), the shear check 6.2.6, and Class 4 (slender) sections, which fail as "not covered" rather than pass unchecked.
-- **National Annexes.** Only the Eurocode recommended values ship. A practice can add its country's annex as a profile file (`%LOCALAPPDATA%\Almond\design-codes`); unchecked values are flagged. See [Design codes](../PROFILES-SPEC.md).
+- **National Annexes.** Only the Eurocode recommended values ship. A practice can add its country's annex as a profile file (`%LOCALAPPDATA%\RhinoBeyond\design-codes`); unchecked values are flagged. See [Design codes](../PROFILES-SPEC.md).
 
 ## 8. Use it from Claude
 
@@ -153,7 +153,7 @@ In the Karamba workspace, **?** beside a heading opens the guide to supports and
 | You see | Do this |
 |---|---|
 | Native engine unavailable | Check the reported path and restore the registered checkout's Python environment with `src/mcp/rebuild_environment.ps1`. Follow the normal shutdown and update procedure in the root AGENTS.md, then click **Check engines**. |
-| Local solver source mismatch | The installed Almond package points to a wheel or another checkout. Rebuild the Python environment from the registered checkout; the panel requires that checkout's editable source. |
+| Local solver source mismatch | The installed RhinoBeyond package points to a wheel or another checkout. Rebuild the Python environment from the registered checkout; the panel requires that checkout's editable source. |
 | Nothing captured | The structural layer is probably hidden. Show it, select the curves, and capture again. |
 | "Select at most 200 structural objects per study" | Join segments into continuous curves (step 1), or check part of the structure. |
 | "The model changed" | You edited the geometry after capturing. Click **Use Rhino selection** again. |

@@ -13,7 +13,7 @@ using Rhino.DocObjects;
 using Rhino.FileIO;
 using Rhino.Geometry;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     public class FurnitureAssetManager
     {
@@ -32,7 +32,7 @@ namespace RhinoAlmondBridge
         public FurnitureAssetManager(
             string libraryRoot,
             string layerPath = "ASSETS::ASSETS",
-            string blockPrefix = "ALMOND",
+            string blockPrefix = "RHINOBEYOND",
             string assetType = "library_asset",
             string displayName = "furniture",
             IEnumerable<string> allowedExtensions = null)
@@ -158,6 +158,14 @@ namespace RhinoAlmondBridge
                     definitionName += "::LINK::" + PathIdentity(fullPath) + "::" + doc.ModelUnitSystem;
                 }
                 var definition = FindDefinition(doc, definitionName);
+                var previousName = ModelKeyReader.PreviousBlock(definitionName);
+                if (previousName != null)
+                {
+                    var previous = FindDefinition(doc, previousName);
+                    if (definition != null && previous != null)
+                        throw new InvalidOperationException("Conflicting current and previous asset definitions: " + definitionName);
+                    definition ??= previous;
+                }
                 if (linkedModel && definition != null)
                     RequireLinkedDefinition(definition, fullPath, sourceUnits);
 
@@ -242,8 +250,8 @@ namespace RhinoAlmondBridge
                 attributes.LayerIndex = DocumentLayers.Ensure(doc, _layerPath);
                 if (linkedModel)
                 {
-                    attributes.SetUserString("almond.asset_source", fullPath);
-                    attributes.SetUserString("almond.metadata_scope", "source_at_placement");
+                    attributes.SetUserString("rhinobeyond.asset_source", fullPath);
+                    attributes.SetUserString("rhinobeyond.metadata_scope", "source_at_placement");
                 }
                 if (!onPage && destination?.Space == ActiveSpace.ModelSpace && doc.Views.ActiveView is RhinoPageView)
                 {
@@ -621,8 +629,8 @@ namespace RhinoAlmondBridge
         {
             var attributes = new ObjectAttributes { Name = request.Name ?? request.AssetId };
             attributes.SetUserString("asset_id", request.AssetId ?? "");
-            attributes.SetUserString("almond.asset_type", _assetType);
-            attributes.SetUserString("almond.metadata", request.Metadata?.ToString(Formatting.None) ?? "{}");
+            attributes.SetUserString("rhinobeyond.asset_type", _assetType);
+            attributes.SetUserString("rhinobeyond.metadata", request.Metadata?.ToString(Formatting.None) ?? "{}");
             return attributes;
         }
 

@@ -1,10 +1,10 @@
-"""Structural validation history on the shared AlmondStore connection/schema."""
+"""Structural validation history on the shared RhinoBeyondStore connection/schema."""
 from __future__ import annotations
 
 import json
 from typing import Any
 
-from almond_mcp.store_common import _json, _utc_now
+from rhinobeyond.store_common import _json, _utc_now
 
 _VALIDATION_COLUMNS = """
     id INTEGER PRIMARY KEY AUTOINCREMENT, ran_at TEXT NOT NULL,

@@ -11,7 +11,7 @@ from owned_process import authorize_owned, launch_owned, read_owned_exit
 from project import process_start_ticks, read_json
 
 
-pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="Almond supervises a Windows process tree")
+pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="RhinoBeyond supervises a Windows process tree")
 
 
 def _wait_for(check, timeout=15):

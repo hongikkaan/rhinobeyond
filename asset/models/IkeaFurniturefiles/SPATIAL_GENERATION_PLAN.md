@@ -41,7 +41,7 @@ Primitive-generated assets use the same contract as downloaded blocks.
 8. Validate physical collisions and functional clearances before placement.
 9. Label it clearly as generated rather than IKEA-authored.
 
-## Proposed AlmondMCP tools
+## Proposed RhinoBeyond tools
 
 - `inspect_room`
 - `measure_asset_bounds`

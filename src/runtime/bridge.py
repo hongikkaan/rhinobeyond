@@ -2,7 +2,7 @@
 """Manage the document-bound Engine listener started by rhino_start.py."""
 from __future__ import print_function
 
-STICKY_KEY = "Almond.extra_bridge"
+STICKY_KEY = "RhinoBeyond.extra_bridge"
 
 
 def load_engine():
@@ -11,9 +11,9 @@ def load_engine():
 
     # Both the storage lease and its listener use the Bridge installation's Engine.
     source = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    dll = os.path.join(source, "rhp", "RhinoAlmondBridge", "plugin-runtime", "Almond.Engine.dll")
+    dll = os.path.join(source, "rhp", "RhinoBeyondBridge", "plugin-runtime", "RhinoBeyond.Engine.dll")
     if not os.path.isfile(dll):
-        raise RuntimeError("Committed Almond runtime is missing: " + dll)
+        raise RuntimeError("Committed RhinoBeyond runtime is missing: " + dll)
     return Assembly.LoadFrom(dll)
 
 
@@ -177,7 +177,7 @@ class RhinoBackend(object):
 
     def create(self, port):
         assembly = load_engine()
-        kind = assembly.GetType("AlmondEngine.BoundBridge", True)
+        kind = assembly.GetType("RhinoBeyond.Engine.BoundBridge", True)
         arguments = self.System.Array[self.System.Object]([
             self.System.Int32(port), self.session_path, self.token, self.model_path,
             self.System.UInt32(self.document_serial)])

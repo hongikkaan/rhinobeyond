@@ -29,7 +29,7 @@ sys.addaudithook(offline)
 def _fetch(environment, tmp_path, *options):
     return subprocess.run(
         [sys.executable, "-B", "-X", "utf8", "-c",
-         NO_NETWORK + '\nfrom almond_mcp.cli import main\nraise SystemExit(main())',
+         NO_NETWORK + '\nfrom rhinobeyond.cli import main\nraise SystemExit(main())',
          "fetch-assets", *options],
         cwd=tmp_path, env=environment, capture_output=True, text=True, encoding="utf8",
         timeout=45,

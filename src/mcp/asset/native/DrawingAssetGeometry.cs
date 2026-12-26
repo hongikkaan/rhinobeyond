@@ -11,7 +11,7 @@ using Rhino.DocObjects;
 using Rhino.FileIO;
 using Rhino.Geometry;
 
-namespace RhinoAlmondBridge
+namespace RhinoBeyondBridge
 {
     /// <summary>Normalize and measure a staged 3DM without changing the active document.</summary>
     public static class DrawingAssetGeometry
@@ -157,7 +157,7 @@ namespace RhinoAlmondBridge
                 if (AssetFileHash.Compute(source) != inputHash || AssetFileHash.Compute(normalized) != sourceHash)
                     throw new IOException("The source 3DM changed during extraction; registration was not published.");
                 var metadata = new JObject {
-                    ["schema"] = "almond-triangles/v1", ["units"] = "mm", ["up_axis"] = "z", ["origin"] = "preserved",
+                    ["schema"] = "rhinobeyond-triangles/v1", ["units"] = "mm", ["up_axis"] = "z", ["origin"] = "preserved",
                     ["source_units"] = sourceUnits,
                     ["input_sha256"] = inputHash, ["source_sha256"] = sourceHash, ["triangle_count"] = triangles.Count,
                     ["bounds_mm"] = new JArray(bounds.Min.X, bounds.Min.Y, bounds.Min.Z, bounds.Max.X, bounds.Max.Y, bounds.Max.Z)

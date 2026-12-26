@@ -1,7 +1,7 @@
-"""Keep personal assets in AppData when Almond is installed from this checkout."""
+"""Keep personal assets in AppData when RhinoBeyond is installed from this checkout."""
 import os
 
-from almond_mcp import __version__, paths
+from rhinobeyond import __version__, paths
 
 
 def bound_library_dirs() -> dict[str, str]:
@@ -14,6 +14,7 @@ def bound_library_dirs() -> dict[str, str]:
         if explicit := os.environ.get(variable):
             result[variable] = explicit
             continue
+        paths.check_default(paths.user_data_dir(), name, variable)
         target = paths.user_data_dir() / name
         if name in {"GeneratedAssetfiles", "Draftingfiles"}:
             target = target / "releases" / __version__

@@ -5,7 +5,7 @@ import asyncio
 from jsonschema import Draft202012Validator
 import pytest
 
-from almond_mcp.output_contracts import public_tool_contract
+from rhinobeyond.output_contracts import public_tool_contract
 from execution_invocation import json_result
 import offline_rhino
 from offline_rhino import ATTACH, OfflineRhino, broker_for, value

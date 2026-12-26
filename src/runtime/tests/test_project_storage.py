@@ -12,8 +12,8 @@ import pytest
 from fastmcp import Client, FastMCP
 from mcp.shared.exceptions import MCPError
 
-from almond_mcp.scene.tools import register as register_scenes
-from almond_mcp.retrieval_store import AlmondStore
+from rhinobeyond.scene.tools import register as register_scenes
+from rhinobeyond.retrieval_store import RhinoBeyondStore
 from mcp_server import main as run_worker
 from project import (
     ExclusiveFile, SharedStorageLease, STORAGE_PROTOCOL, connection_paths, process_start_ticks, project_paths, read_binding, read_json, write_json,
@@ -24,7 +24,7 @@ from storage_cleanup import cleanup_retired_sessions, migrate_database
 from workspace import Workspace
 
 
-pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="Almond runtime uses Windows file leases")
+pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="RhinoBeyond runtime uses Windows file leases")
 
 
 def _connect(root, model_name, slot):
@@ -40,14 +40,14 @@ def test_failed_worker_configure_releases_locks(tmp_path, monkeypatch):
     pid = os.getpid()
     port = 5501
     write_json(paths["ready_path"], {
-        "schema": "almond-project", "token": token, "label": "A", "port": port,
+        "schema": "rhinobeyond-project", "token": token, "label": "A", "port": port,
         "storage_protocol": STORAGE_PROTOCOL, "valid": True, "document_serial": 1,
         "pid": pid, "process_start_ticks": process_start_ticks(pid),
         **{key: paths[key] for key in ("model_path", "storage", "temp", "session_dir", "ready_path")},
     })
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("ALMOND_PROJECT_ROOT", str(tmp_path))
-    monkeypatch.setenv("ALMOND_MODEL_PATH", paths["model_path"])
+    monkeypatch.setenv("RHINOBEYOND_PROJECT_ROOT", str(tmp_path))
+    monkeypatch.setenv("RHINOBEYOND_MODEL_PATH", paths["model_path"])
 
     async def reject_worker(mcp, args, binding, locations, runtime):
         # A worker adapter can use the shared DB gate after initialization.
@@ -69,8 +69,8 @@ def test_retiring_one_connection_keeps_the_other_and_shared_work(tmp_path):
     proof = "the drawing belongs to this Version"
 
     with SharedStorageLease(storage), SharedStorageLease(storage), StoreGate(storage):
-        first = Workspace(paths_a, AlmondStore(paths_a["state_db"]))
-        second = Workspace(paths_b, AlmondStore(paths_b["state_db"]))
+        first = Workspace(paths_a, RhinoBeyondStore(paths_a["state_db"]))
+        second = Workspace(paths_b, RhinoBeyondStore(paths_b["state_db"]))
         plan_id = first.store.create_plan(goal="Record the lobby proposal")["plan_id"]
         first.set_working(plan_id, artifact_name="261126_lobby")
         second.set_working(plan_id)
@@ -100,14 +100,14 @@ def test_retiring_one_connection_keeps_the_other_and_shared_work(tmp_path):
 
 def test_set_working_switches_plan_and_versions(tmp_path):
     _, paths = _connect(tmp_path, "Study.3dm", "A")
-    store = AlmondStore(paths["state_db"])
+    store = RhinoBeyondStore(paths["state_db"])
     workspace = Workspace(paths, store)
     first_id = store.create_plan(grounding="Lobby baseline", goal="Review lobby")["plan_id"]
     second_id = store.create_plan(grounding="Courtyard baseline", goal="Review courtyard")["plan_id"]
 
     v1 = workspace.set_working(first_id, artifact_name="261211_lobby")
     assert v1["version_no"] == 1
-    assert v1["artifact_dir"] == ".almond/produced/261211_lobby/01"
+    assert v1["artifact_dir"] == ".rhinobeyond/produced/261211_lobby/01"
     assert (tmp_path / v1["artifact_dir"]).is_dir()
     assert workspace.current()["plan_id"] == first_id
 
@@ -121,7 +121,7 @@ def test_set_working_switches_plan_and_versions(tmp_path):
     assert v2["grounding"] == "Lobby baseline" and v2["goal"] == "Review lobby"
     assert v2["feedback"] == ""
     assert store.get_plan(first_id, version_no=1)["feedback"] == "Widen entrance"
-    assert v2["artifact_dir"] == ".almond/produced/261211_lobby/02"
+    assert v2["artifact_dir"] == ".rhinobeyond/produced/261211_lobby/02"
     assert (tmp_path / v2["artifact_dir"]).is_dir()
     with pytest.raises(ValueError, match="additional versions"):
         workspace.rename("261211_renamed", first_id)
@@ -129,7 +129,7 @@ def test_set_working_switches_plan_and_versions(tmp_path):
 
 def test_conflicting_artifact_rename_preserves_both_folders_and_references(tmp_path):
     _, paths = _connect(tmp_path, "Study.3dm", "A")
-    store = AlmondStore(paths["state_db"])
+    store = RhinoBeyondStore(paths["state_db"])
     workspace = Workspace(paths, store)
     owner = store.create_plan(goal="Prepare the drawing")["plan_id"]
     reader = store.create_plan(goal="Review the drawing")["plan_id"]
@@ -209,19 +209,19 @@ def test_duplicate_timeout_fences_scene_add(tmp_path, monkeypatch, settled_by):
         sender.send(loses_reply, json.dumps(removal).encode("utf-8"))
 
     # Earlier idle acknowledgement from this same operation never releases a later frame.
-    native = {"schema": "almond-native", "storage_protocol": STORAGE_PROTOCOL, "token": token,
+    native = {"schema": "rhinobeyond-native", "storage_protocol": STORAGE_PROTOCOL, "token": token,
               "operation_id": batch.operation_id, "request_id": uuid4().hex, "phase": "listening",
               "sequence": 1, "pending": 0, "completion_status": "completed"}
     write_json(session / "native.json", native)
 
-    store = AlmondStore(tmp_path / "scene.sqlite3")
+    store = RhinoBeyondStore(tmp_path / "scene.sqlite3")
 
     def add_objects(model_name, requested, *, blocked=False):
         other_token, other_paths = _connect(tmp_path, model_name, "B")
         write_json(Path(other_paths["session_dir"]) / "worker.json", identity)
         receiver = ProjectRuntime(SimpleNamespace(token=other_token), identity, other_paths)
         monkeypatch.setattr(receiver, "validate", lambda: None)
-        monkeypatch.setenv("ALMOND_MODEL_PATH", other_paths["model_path"])
+        monkeypatch.setenv("RHINOBEYOND_MODEL_PATH", other_paths["model_path"])
         scene = store.create_scene("Review")
         native_calls = []
 
@@ -280,14 +280,14 @@ def test_retiring_duplicate_marker(tmp_path, published):
     storage, session = Path(paths["storage"]), Path(paths["session_dir"])
     identity = {"pid": os.getpid(), "process_start_ticks": process_start_ticks(os.getpid())}
     write_json(paths["ready_path"], {"valid": False, "token": token, **identity})
-    intent = {"schema": "almond-duplicate-removal", "storage_protocol": STORAGE_PROTOCOL, "token": token,
+    intent = {"schema": "rhinobeyond-duplicate-removal", "storage_protocol": STORAGE_PROTOCOL, "token": token,
               "rhino": identity, "model_path": paths["model_path"], "object_id": str(uuid4()),
               "operation_id": uuid4().hex, "request_id": uuid4().hex}
     (session / ("duplicate-removal.json.new-" + uuid4().hex)).write_text("{", encoding="utf-8")
     if published:
         write_json(session / "duplicate-removal.json", intent)
 
-    native = {"schema": "almond-native", "storage_protocol": STORAGE_PROTOCOL, "token": token,
+    native = {"schema": "rhinobeyond-native", "storage_protocol": STORAGE_PROTOCOL, "token": token,
               "operation_id": intent["operation_id"], "request_id": uuid4().hex, "phase": "listening",
               "pending": 0, "sequence": 1, "completion_status": "completed"}
     write_json(session / "native.json", native)
@@ -357,7 +357,7 @@ def _make_runtime_server(root, model_name, slot, *, store, monkeypatch, queue_ti
 
 def test_parallel_sessions_run_db_and_artifact_tools_concurrently(tmp_path, monkeypatch):
     _, paths_seed = _connect(tmp_path, "Seed.3dm", "C")
-    store = AlmondStore(paths_seed["state_db"])
+    store = RhinoBeyondStore(paths_seed["state_db"])
     entered_a = asyncio.Event()
     entered_b = asyncio.Event()
 
@@ -407,7 +407,7 @@ def test_parallel_sessions_run_db_and_artifact_tools_concurrently(tmp_path, monk
 
 def test_rename_artifact_folder_waits_exclusively_against_active_writers(tmp_path, monkeypatch):
     _, paths_seed = _connect(tmp_path, "Seed.3dm", "C")
-    store = AlmondStore(paths_seed["state_db"])
+    store = RhinoBeyondStore(paths_seed["state_db"])
     writer_entered = asyncio.Event()
     release_writer = asyncio.Event()
     rename_entered = asyncio.Event()
@@ -468,14 +468,14 @@ def test_rename_artifact_folder_waits_exclusively_against_active_writers(tmp_pat
 
 def test_unconfirmed_artifact_write_still_blocks_other_session(tmp_path, monkeypatch):
     _, paths_seed = _connect(tmp_path, "Seed.3dm", "C")
-    store = AlmondStore(paths_seed["state_db"])
+    store = RhinoBeyondStore(paths_seed["state_db"])
     token_a, paths_a = _connect(tmp_path, "Lobby.3dm", "A")
     identity = {"pid": os.getpid(), "process_start_ticks": process_start_ticks(os.getpid())}
     session_a = Path(paths_a["session_dir"])
     write_json(session_a / "worker.json", identity)
     write_json(session_a / "ready.json", {"token": token_a, **identity})
     write_json(session_a / "artifact-write.json", {
-        "schema": "almond-operation", "storage_protocol": STORAGE_PROTOCOL,
+        "schema": "rhinobeyond-operation", "storage_protocol": STORAGE_PROTOCOL,
         "token": token_a, "operation_id": uuid4().hex,
         "worker_pid": identity["pid"], "worker_start_ticks": identity["process_start_ticks"],
         "state": "unconfirmed", "artifact_write": True,
@@ -511,7 +511,7 @@ def test_unconfirmed_artifact_write_still_blocks_other_session(tmp_path, monkeyp
 
 def test_artifact_lock_silent_retry_succeeds_without_wait_output(tmp_path, monkeypatch):
     _, paths_seed = _connect(tmp_path, "Seed.3dm", "C")
-    store = AlmondStore(paths_seed["state_db"])
+    store = RhinoBeyondStore(paths_seed["state_db"])
     token_a, paths_a = _connect(tmp_path, "Lobby.3dm", "A")
     identity = {"pid": os.getpid(), "process_start_ticks": process_start_ticks(os.getpid())}
     session_a = Path(paths_a["session_dir"])
@@ -519,7 +519,7 @@ def test_artifact_lock_silent_retry_succeeds_without_wait_output(tmp_path, monke
     write_json(session_a / "ready.json", {"token": token_a, **identity})
     lock_file = session_a / "artifact-write.json"
     write_json(lock_file, {
-        "schema": "almond-operation", "storage_protocol": STORAGE_PROTOCOL,
+        "schema": "rhinobeyond-operation", "storage_protocol": STORAGE_PROTOCOL,
         "token": token_a, "operation_id": uuid4().hex,
         "worker_pid": identity["pid"], "worker_start_ticks": identity["process_start_ticks"],
         "state": "unconfirmed", "artifact_write": True,
@@ -556,18 +556,18 @@ def test_artifact_lock_silent_retry_succeeds_without_wait_output(tmp_path, monke
 
 def test_rhinocode_only_unconfirmed_allows_other_session_parallel_writes_but_blocks_rename(tmp_path, monkeypatch):
     _, paths_seed = _connect(tmp_path, "Seed.3dm", "C")
-    store = AlmondStore(paths_seed["state_db"])
+    store = RhinoBeyondStore(paths_seed["state_db"])
     token_a, paths_a = _connect(tmp_path, "Community.3dm", "A")
     identity = {"pid": os.getpid(), "process_start_ticks": process_start_ticks(os.getpid())}
     session_a = Path(paths_a["session_dir"])
     write_json(session_a / "worker.json", identity)
     write_json(session_a / "ready.json", {"token": token_a, **identity})
     write_json(session_a / "native.json", {
-        "schema": "almond-native", "storage_protocol": STORAGE_PROTOCOL,
+        "schema": "rhinobeyond-native", "storage_protocol": STORAGE_PROTOCOL,
         "token": token_a, "phase": "listening", "pending": 0,
     })
     write_json(session_a / "artifact-write.json", {
-        "schema": "almond-operation", "storage_protocol": STORAGE_PROTOCOL,
+        "schema": "rhinobeyond-operation", "storage_protocol": STORAGE_PROTOCOL,
         "token": token_a, "operation_id": uuid4().hex,
         "worker_pid": identity["pid"], "worker_start_ticks": identity["process_start_ticks"],
         "state": "unconfirmed", "artifact_write": True,
@@ -617,7 +617,7 @@ def test_workspace_dir_promotion_keeps_project_dir_and_storage_at_model_parent(t
 
     promoted = project_paths(model)
     assert promoted["project_dir"] == str(model_dir.resolve())
-    assert promoted["storage"] == str((model_dir / ".almond").resolve())
+    assert promoted["storage"] == str((model_dir / ".rhinobeyond").resolve())
     assert promoted["workspace_dir"] == str(project_root.resolve())
 
     kb_root = tmp_path / "DataAndKbProject"
@@ -647,13 +647,13 @@ def test_unconfirmed_native_lock_blocks_until_drained_then_reconciles_via_read_o
     identity = {"pid": pid, "process_start_ticks": process_start_ticks(pid)}
     write_json(session / "worker.json", identity)
     ready_payload = {
-        "schema": "almond-project", "token": token, "label": "A", "port": 5501,
+        "schema": "rhinobeyond-project", "token": token, "label": "A", "port": 5501,
         "storage_protocol": STORAGE_PROTOCOL, "valid": True, "document_serial": 1,
         **identity, **{k: paths[k] for k in ("model_path", "storage", "temp", "session_dir", "ready_path")},
     }
     write_json(paths["ready_path"], ready_payload)
     binding, locations = read_binding(paths["ready_path"], token)
-    store = AlmondStore(paths["state_db"])
+    store = RhinoBeyondStore(paths["state_db"])
     runtime = ProjectRuntime(SimpleNamespace(token=token, session=paths["ready_path"]), binding, locations)
     runtime.workspace = Workspace(locations, store)
 
@@ -666,7 +666,7 @@ def test_unconfirmed_native_lock_blocks_until_drained_then_reconciles_via_read_o
             timeout_once["raise"] = False
             raise TimeoutError("Bridge reply timed out.")
         write_json(session / "native.json", {
-            "schema": "almond-native",
+            "schema": "rhinobeyond-native",
             "storage_protocol": STORAGE_PROTOCOL,
             "token": token,
             "operation_id": envelope["operation_id"],
@@ -677,7 +677,7 @@ def test_unconfirmed_native_lock_blocks_until_drained_then_reconciles_via_read_o
             "completion_status": "completed",
         })
         return json.dumps({
-            "schema": "almond-native-response",
+            "schema": "rhinobeyond-native-response",
             "storage_protocol": STORAGE_PROTOCOL,
             "token": token,
             "operation_id": envelope["operation_id"],
@@ -722,9 +722,9 @@ def test_unconfirmed_native_lock_blocks_until_drained_then_reconciles_via_read_o
     # 2. Without native.json (or while pending=1/running or wrong operation_id), both read-only and mutations fail.
     for state in (
         None,
-        {"schema": "almond-native", "storage_protocol": STORAGE_PROTOCOL, "token": token,
+        {"schema": "rhinobeyond-native", "storage_protocol": STORAGE_PROTOCOL, "token": token,
          "operation_id": timed_out_op, "phase": "running", "pending": 1, "sequence": 1},
-        {"schema": "almond-native", "storage_protocol": STORAGE_PROTOCOL, "token": token,
+        {"schema": "rhinobeyond-native", "storage_protocol": STORAGE_PROTOCOL, "token": token,
          "operation_id": uuid4().hex, "phase": "listening", "pending": 0, "sequence": 1},
     ):
         if state is None:
@@ -741,7 +741,7 @@ def test_unconfirmed_native_lock_blocks_until_drained_then_reconciles_via_read_o
 
     # 3. Once native.json drains, mutations give actionable read-only guidance without running.
     write_json(session / "native.json", {
-        "schema": "almond-native", "storage_protocol": STORAGE_PROTOCOL, "token": token,
+        "schema": "rhinobeyond-native", "storage_protocol": STORAGE_PROTOCOL, "token": token,
         "operation_id": timed_out_op, "phase": "listening", "pending": 0, "sequence": 1,
         "completion_status": "completed",
     })
@@ -777,7 +777,7 @@ def test_unconfirmed_external_rhinocode_still_blocks_read_only_reconciliation(tm
     identity = {"pid": pid, "process_start_ticks": process_start_ticks(pid)}
     write_json(session / "worker.json", identity)
     ready_payload = {
-        "schema": "almond-project", "token": token, "label": "A", "port": 5501,
+        "schema": "rhinobeyond-project", "token": token, "label": "A", "port": 5501,
         "storage_protocol": STORAGE_PROTOCOL, "valid": True, "document_serial": 1,
         **identity, **{k: paths[k] for k in ("model_path", "storage", "temp", "session_dir", "ready_path")},
     }
@@ -792,7 +792,7 @@ def test_unconfirmed_external_rhinocode_still_blocks_read_only_reconciliation(tm
         "external_pending": True, "external_uncertain": True,
     }
     write_json(session / "native.json", {
-        "schema": "almond-native", "storage_protocol": STORAGE_PROTOCOL, "token": token,
+        "schema": "rhinobeyond-native", "storage_protocol": STORAGE_PROTOCOL, "token": token,
         "operation_id": op_id, "phase": "listening", "pending": 0, "sequence": 1,
     })
     monkeypatch.setattr("shared_store.rhinocode_settled", lambda _session: False)
@@ -817,14 +817,14 @@ def test_unconfirmed_external_rhinocode_still_blocks_read_only_reconciliation(tm
 
 def test_artifact_write_lock_is_scoped_per_model_for_parallel_writers(tmp_path, monkeypatch):
     _, paths_seed = _connect(tmp_path, "Seed.3dm", "C")
-    store = AlmondStore(paths_seed["state_db"])
+    store = RhinoBeyondStore(paths_seed["state_db"])
     token_a, paths_a = _connect(tmp_path, "Lobby.3dm", "A")
     identity = {"pid": os.getpid(), "process_start_ticks": process_start_ticks(os.getpid())}
     session_a = Path(paths_a["session_dir"])
     write_json(session_a / "worker.json", identity)
     write_json(session_a / "ready.json", {"token": token_a, **identity})
     write_json(session_a / "artifact-write.json", {
-        "schema": "almond-operation", "storage_protocol": STORAGE_PROTOCOL,
+        "schema": "rhinobeyond-operation", "storage_protocol": STORAGE_PROTOCOL,
         "token": token_a, "operation_id": uuid4().hex,
         "model_path": paths_a["model_path"],
         "worker_pid": identity["pid"], "worker_start_ticks": identity["process_start_ticks"],
@@ -863,7 +863,7 @@ def test_same_model_write_gate_serializes_concurrent_waiters_and_times_out(tmp_p
     from shared_store import ModelWriteGate
 
     _, paths_seed = _connect(tmp_path, "Seed.3dm", "C")
-    store = AlmondStore(paths_seed["state_db"])
+    store = RhinoBeyondStore(paths_seed["state_db"])
     active = 0
     max_active = 0
     order = []

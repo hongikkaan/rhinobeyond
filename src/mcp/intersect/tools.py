@@ -4,11 +4,11 @@ from typing import Literal
 from fastmcp.tools import ToolResult
 from pydantic import StrictBool, StrictInt
 
-from almond_mcp.inspect.object_inputs import DictionaryFilter
-from almond_mcp.intersect.queries import intersections
-from almond_mcp.intersect.workflow import Workflow
-from almond_mcp.standalone import needs_document
-from almond_mcp.tool_declarations import public_tool
+from rhinobeyond.inspect.object_inputs import DictionaryFilter
+from rhinobeyond.intersect.queries import intersections
+from rhinobeyond.intersect.workflow import Workflow
+from rhinobeyond.standalone import needs_document
+from rhinobeyond.tool_declarations import public_tool
 
 
 def register(mcp, context):

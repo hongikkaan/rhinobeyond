@@ -1,4 +1,4 @@
-"""Feature-owned Phase/Plan/Version SQL for the composed AlmondStore facade."""
+"""Feature-owned Phase/Plan/Version SQL for the composed RhinoBeyondStore facade."""
 
 from __future__ import annotations
 
@@ -6,9 +6,9 @@ import sqlite3
 import uuid
 from typing import Any
 
-from almond_mcp.plan.schema import default_plan_title, previous_reference
-from almond_mcp.plan.updates import PlanningUpdate, StringListPatch, apply_list_patch
-from almond_mcp.store_common import _decode, _json, _utc_now
+from rhinobeyond.plan.schema import default_plan_title, previous_reference
+from rhinobeyond.plan.updates import PlanningUpdate, StringListPatch, apply_list_patch
+from rhinobeyond.store_common import _decode, _json, _utc_now
 
 
 class PlanningStore:
@@ -26,7 +26,7 @@ class PlanningStore:
                 updated_at TEXT NOT NULL
             )
         """)
-        from almond_mcp.plan.schema import initialize_minute_timestamps, initialize_workflow
+        from rhinobeyond.plan.schema import initialize_minute_timestamps, initialize_workflow
         initialize_workflow(connection)
         phase_columns = {row["name"] for row in connection.execute("PRAGMA table_info(generation_phases)")}
         for column, declaration in (
@@ -86,10 +86,10 @@ class PlanningStore:
             )
         """)
 
-        from almond_mcp.scene.schema import initialize_file_relations
+        from rhinobeyond.scene.schema import initialize_file_relations
         initialize_file_relations(self, connection)
         initialize_minute_timestamps(connection)
-        from almond_mcp.plan.file_schema import migrate_plan_files
+        from rhinobeyond.plan.file_schema import migrate_plan_files
         migrate_plan_files(connection)
 
     @staticmethod
@@ -100,7 +100,7 @@ class PlanningStore:
 
     @staticmethod
     def _generation_status(value):
-        from almond_mcp.plan.schema import STATUSES
+        from rhinobeyond.plan.schema import STATUSES
         if not isinstance(value, str) or value.strip().lower() not in STATUSES:
             raise ValueError("Unsupported workflow status.")
         return value.strip().lower()
@@ -115,7 +115,7 @@ class PlanningStore:
 
     @staticmethod
     def _related_ids(values: list[str], kind: str = "plan") -> list[str]:
-        from almond_mcp.plan.schema import same_kind_ids
+        from rhinobeyond.plan.schema import same_kind_ids
         return same_kind_ids(values, kind)
 
     @staticmethod

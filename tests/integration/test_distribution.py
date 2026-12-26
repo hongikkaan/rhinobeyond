@@ -22,17 +22,18 @@ import sys
 
 installed = Path(sys.argv.pop(1))
 sys.path.insert(0, str(installed))
-from almond_mcp import __file__ as package
+from rhinobeyond import __file__ as package
 assert Path(package).is_relative_to(installed)
 distribution, = distributions(path=[str(installed)])
-entry, = (entry for entry in distribution.entry_points if entry.name == "rhinobeyond")
+entry, = (entry for entry in distribution.entry_points if entry.group == "console_scripts")
+assert (entry.name, entry.value) == ("rhinobeyond", "rhinobeyond.cli:main")
 raise SystemExit(entry.load()())
 """
 
 
 @pytest.fixture(scope="module")
 def wheel_install(tmp_path_factory):
-    tmp_path = tmp_path_factory.mktemp("almond-wheel")
+    tmp_path = tmp_path_factory.mktemp("rhinobeyond-wheel")
     env = isolated_environment(tmp_path / "state")
     env.update(TEMP=str(tmp_path), TMP=str(tmp_path), TMPDIR=str(tmp_path))
     env.pop("PYTHONPATH")
@@ -54,7 +55,7 @@ def test_installed_wheel_policy(tmp_path, wheel_install, standalone_tool_names):
     for key in ("RHINO_MCP_CONSTRUCTION_DIR", "RHINO_MCP_HISTORY_DIR", "RHINO_MCP_DRAFTING_DIR"):
         env.pop(key)
     installed = wheel_install
-    package = installed / "almond_mcp"
+    package = installed / "rhinobeyond"
     # Manual PDF needs the adjacent RhinoCore launcher in an installed distribution.
     section = Path("drawing/PlanSection")
     for name in ("PlanSection.py", "PlanSectionPDF.py", "PlanSectionPDF.ps1", "run_rhino_core.ps1"):
@@ -93,7 +94,7 @@ def test_installed_wheel_policy(tmp_path, wheel_install, standalone_tool_names):
             assert tools.keys() == standalone_tool_names
             assert len((await client.list_resources()).resources) == 1
             assert len((await client.list_resource_templates()).resource_templates) == 6
-            catalogue = await client.read_resource("almond://assets/catalogue")
+            catalogue = await client.read_resource("rhinobeyond://assets/catalogue")
             assert json.loads(catalogue.contents[0].text)["library_id"] == "model_assets"
             rejected = await client.call_tool("inspect_03-get_document_context", {})
             assert rejected.is_error
@@ -187,9 +188,9 @@ import sys
 
 installed = Path(sys.argv[1])
 sys.path.insert(0, str(installed))
-from almond_mcp.model import modeling_policy, modeling_setup
-from almond_mcp.features.modeling.modeling_policy import material_layer
-from almond_mcp.features.modeling.modeling_setup import material_script
+from rhinobeyond.model import modeling_policy, modeling_setup
+from rhinobeyond.features.modeling.modeling_policy import material_layer
+from rhinobeyond.features.modeling.modeling_setup import material_script
 
 assert Path(modeling_policy.__file__).is_relative_to(installed)
 assert material_layer is modeling_policy.material_layer
@@ -206,12 +207,12 @@ def test_installed_asset_authoring(tmp_path, wheel_install):
 import sys
 from pathlib import Path
 sys.path.insert(0, sys.argv[1])
-from almond_mcp.asset import preparation
+from rhinobeyond.asset import preparation
 from hashlib import sha256
-from almond_mcp.features.assets.drafting import file_sha
-from almond_mcp.features.assets.drawing_assets import register_prepared_3dm
-from almond_mcp.features.exchange.exchange import contract_paths
-assert contract_paths(Path.cwd(), "chair") == (Path.cwd() / "chair.glb", Path.cwd() / "chair.almond.json")
+from rhinobeyond.features.assets.drafting import file_sha
+from rhinobeyond.features.assets.drawing_assets import register_prepared_3dm
+from rhinobeyond.features.exchange.exchange import contract_paths
+assert contract_paths(Path.cwd(), "chair") == (Path.cwd() / "chair.glb", Path.cwd() / "chair.rhinobeyond.json")
 assert callable(register_prepared_3dm)
 assert preparation.TEMPLATES.is_relative_to(Path(sys.argv[1]))
 for name in ("merge.py.txt", "headless.cs.txt"):
@@ -224,7 +225,7 @@ for name in ("merge.py.txt", "headless.cs.txt"):
 
 
 def test_installed_wheel_grasshopper_parser(tmp_path, wheel_install):
-    assert not (wheel_install / "almond_mcp/grasshopper/authoring").exists()
+    assert not (wheel_install / "rhinobeyond/grasshopper/authoring").exists()
     env = isolated_environment(tmp_path / "state")
     env.pop("PYTHONPATH")
     fixture = tmp_path / "beam.ghx"
@@ -232,12 +233,12 @@ def test_installed_wheel_grasshopper_parser(tmp_path, wheel_install):
     entry = (
         "import runpy, sys; from pathlib import Path; "
         "installed = Path(sys.argv.pop(1)); sys.path.insert(0, str(installed)); "
-        "from almond_mcp import __file__ as package; assert Path(package).is_relative_to(installed); "
-        "from almond_mcp.grasshopper.ghx_parser import GHParser; "
-        "from almond_mcp.features.grasshopper.ghx_parser import GHParser as legacy; "
+        "from rhinobeyond import __file__ as package; assert Path(package).is_relative_to(installed); "
+        "from rhinobeyond.grasshopper.ghx_parser import GHParser; "
+        "from rhinobeyond.features.grasshopper.ghx_parser import GHParser as legacy; "
         "assert legacy is GHParser; parser = sys.argv.pop(1); runpy.run_module(parser, run_name='__main__')"
     )
-    for parser in ("almond_mcp.grasshopper.ghx_parser", "almond_mcp.features.grasshopper.ghx_parser"):
+    for parser in ("rhinobeyond.grasshopper.ghx_parser", "rhinobeyond.features.grasshopper.ghx_parser"):
         result = subprocess.run([sys.executable, "-I", "-B", "-c", entry, str(wheel_install), parser, str(fixture)],
                                 cwd=tmp_path, env=env, capture_output=True, text=True, check=True, timeout=45)
         context = json.loads(result.stdout)
@@ -249,7 +250,7 @@ def test_installed_wheel_grasshopper_parser(tmp_path, wheel_install):
 def test_asset_resources_from_search(tmp_path, wheel_install, route):
     # Follow real catalogue handles using the shipped drawings, models and previews.
     if route == "wheel":
-        package = wheel_install / "almond_mcp"
+        package = wheel_install / "rhinobeyond"
         params = StdioServerParameters(command=sys.executable, args=[
             "-I", "-B", "-X", "utf8", "-c", _ENTRY_POINT, str(wheel_install), "serve",
         ], cwd=tmp_path, env=isolated_environment(tmp_path / "state"))
@@ -264,7 +265,7 @@ def test_asset_resources_from_search(tmp_path, wheel_install, route):
 
     async def inspect():
         async with open_stdio(params) as (client, _):
-            assets = "almond://assets"
+            assets = "rhinobeyond://assets"
             asset_id = "gen-park-bench-1"
             uri = f"{assets}/{asset_id}"
             template = assets + "/{asset_id}"
@@ -274,7 +275,7 @@ def test_asset_resources_from_search(tmp_path, wheel_install, route):
             templates = (await client.list_resource_templates()).resource_templates
             assert {resource.uri_template for resource in templates} == {
                 template + suffix for suffix in ("/passport", "/preview", "/sources")
-            } | {assets + drawing_template, "almond://drawing" + drawing_template, "almond://repository/{asset_id}"}
+            } | {assets + drawing_template, "rhinobeyond://drawing" + drawing_template, "rhinobeyond://repository/{asset_id}"}
 
             async def tool(tool_name, **values):
                 result = await client.call_tool(tool_name, values)
@@ -306,7 +307,7 @@ def test_asset_resources_from_search(tmp_path, wheel_install, route):
             package = await tool("asset_00-search_list", asset_id=asset_id)
             svg = await resource_text(package["plan_svg_uri"])
             # Both advertised templates serve the same verified bundled representation.
-            assert await resource_text(f"almond://drawing/{asset_id}/drawing/plan/50") == svg
+            assert await resource_text(f"rhinobeyond://drawing/{asset_id}/drawing/plan/50") == svg
             view = next(view for view in record["drawing"]["views"] if view["view"] == "plan" and view["scale"] == 50)
             assert svg.encode() == Path(record["local_files"][view["svg"]]).read_bytes()
 
@@ -333,8 +334,8 @@ import sys
 root = Path(sys.argv[1])
 sys.path.insert(0, str(root))
 for module in ("native_structure", "frame_solver", "ec3", "floor_loads", "asset_loads", "design_codes", "structure_study"):
-    old = import_module(f"almond_mcp.features.structure.{module}")
-    assert old is import_module(f"almond_mcp.analysis.{module}")
+    old = import_module(f"rhinobeyond.features.structure.{module}")
+    assert old is import_module(f"rhinobeyond.analysis.{module}")
     assert Path(old.__file__).is_relative_to(root)
 """
     subprocess.run([sys.executable, "-I", "-B", "-c", check_imports, str(wheel_install)],
@@ -350,11 +351,11 @@ def test_installed_wheel_fetch_assets(tmp_path, wheel_install):
     for key in COMMUNITY_ENVS:
         (Path(env[key]) / "manifest.json").write_text('{"assets": []}', encoding="utf8")
 
-    package = wheel_install / "almond_mcp"
+    package = wheel_install / "rhinobeyond"
     source = package / "data/GeneratedAssetfiles"
     version, = (p.name.removeprefix("rhinobeyond-").removesuffix(".dist-info")
                 for p in wheel_install.glob("rhinobeyond-*.dist-info"))
-    dest = local_data / "Almond/GeneratedAssetfiles/releases" / version
+    dest = local_data / "RhinoBeyond/GeneratedAssetfiles/releases" / version
     if sys.platform == "darwin":
         dest = tmp_path / "generated"
         env[GENERATED_ENV] = str(dest)
